@@ -16,7 +16,11 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 | [04-connectivity-systems.md](04-connectivity-systems.md) | Tailscale、Iroh、ZeroTier、Nebula、libp2p 的连接机制 |
 | [05-custhub-analysis.md](05-custhub-analysis.md) | CustHub 现有能力的源码分析：继承什么、重新设计什么 |
 | [06-platforms.md](06-platforms.md) | macOS / Linux / Windows / OpenWrt / 移动端的网络栈与硬件能力 |
-| [hypotheses.md](hypotheses.md) | 待验证假设清单（每条有验证方法与状态） |
+| [core-model.md](core-model.md) | 从各系统提炼的核心模型候选（身份 / 会话 / 路径 / 通道），**候选不是结论** |
+| [key-design-questions.md](key-design-questions.md) | 收敛后的六个关键设计问题 K1–K6，每个写明证据与判定实验 |
+| [source-notes/](source-notes/) | 源码精读笔记 SN01–SN05（WireGuard 数据路径、Tailscale、noq、CustHub、Nebula） |
+| [verification-log.md](verification-log.md) | 二手说法回到一手来源的核验记录 |
+| [hypotheses.md](hypotheses.md) | 待验证假设清单（每条有验证方法与状态；被推翻的留档） |
 | [open-questions.md](open-questions.md) | 尚未回答的问题与设计空间的维度（不含结论） |
 | [experiments/](experiments/) | 实验记录：环境、命令、原始输出、解读 |
 
@@ -41,8 +45,8 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 4. **结论可推翻**：新证据与旧结论冲突时，不删旧条目，标注"已被 X 推翻"并保留原因。
 5. **实验优先**：任何"更快""更安全""更稳"的判断，最终都要落到 `experiments/` 里的可复现实验。
 
-## 现状（截至 2026-12-10）
+## 现状（截至 2026-12-10，第二轮）
 
-- 已完成第一轮资料收集与整理，覆盖六个方向。
-- 已有一条本地实测（Apple M3 Pro 上的 AEAD / X25519 / ML-KEM 速度），见 `experiments/E001`。
-- 大量判断仍是【他人结论】或【假设】，尚未在我们的目标硬件和场景下验证。
+- 第一轮：六个方向的资料收集与整理。
+- 第二轮：一手来源核验（verification-log）；五份源码精读笔记；四项实验（E001 Mac、E002 op、E003/E004 隧道吞吐与 CPU 分布）；推翻 1 条假设（H-DP-01）；提炼核心模型候选；问题收敛为 K1–K6。
+- 下一步围绕 K1–K6 的判定实验进行，不再扩张资料面。

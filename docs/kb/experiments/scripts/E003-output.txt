@@ -1,0 +1,57 @@
+kernel=6.8.0-117-generic perf=/usr/lib/linux-tools/6.8.0-117-generic/perf cpus=4
+veth           130.50 Gbit/s  host_cpu=99% remote_cpu=82%
+kernel-wg       10.50 Gbit/s  host_cpu=9% remote_cpu=13%
+== perf top symbols: kernel
+    39.95%  [k] chacha_4block_xor_neon                                     -      -            
+     9.24%  [k] poly1305_blocks_neon                                       -      -            
+     6.85%  [k] cpuidle_idle_call                                          -      -            
+     3.68%  [k] chacha_permute                                             -      -            
+     3.10%  [k] memset                                                     -      -            
+     1.84%  [k] __local_bh_enable_ip                                       -      -            
+     1.49%  [k] chacha_init_arch                                           -      -            
+     1.20%  [k] __arch_copy_to_user                                        -      -            
+     1.18%  [k] handle_softirqs                                            -      -            
+     1.16%  [k] do_csum                                                    -      -            
+     1.11%  [k] finish_task_switch.isra.0                                  -      -            
+     0.88%  [k] memmove                                                    -      -            
+     0.81%  [k] wg_peer_put                                                -      -            
+     0.80%  [k] __skb_to_sgvec                                             -      -            
+     0.74%  [k] arch_counter_get_cntvct                                    -      -            
+     0.71%  [k] __arch_copy_from_user                                      -      -            
+     0.70%  [k] wg_packet_decrypt_worker                                   -      -            
+     0.67%  [k] wg_packet_consume_data                                     -      -            
+     0.63%  [k] fib_table_lookup                                           -      -            
+     0.56%  [k] _raw_spin_lock_irq                                         -      -            
+     0.54%  [k] chacha_block_generic                                       -      -            
+wireguard-go     5.92 Gbit/s  host_cpu=4% remote_cpu=7%
+== perf top symbols: wggo
+    27.90%  [.] golang.org/x/crypto/chacha20.xorKeyStreamVX.abi0                                        -      -            
+    23.09%  [k] cpuidle_idle_call                                                                       -      -            
+    11.19%  [.] golang.org/x/crypto/internal/poly1305.updateGeneric                                     -      -            
+     5.25%  [.] runtime.memmove                                                                         -      -            
+     4.80%  [.] golang.zx2c4.com/wireguard/tun.checksumNoFold                                           -      -            
+     2.42%  [k] __arch_copy_to_user                                                                     -      -            
+     2.29%  [.] golang.org/x/crypto/chacha20.(*Cipher).XORKeyStream                                     -      -            
+     2.12%  [.] 0x00000000000006ac                                                                      -      -            
+     1.61%  [k] __arch_copy_from_user                                                                   -      -            
+     0.82%  [k] __wake_up_sync_key                                                                      -      -            
+     0.81%  [k] __pi_clear_page                                                                         -      -            
+     0.80%  [k] finish_task_switch.isra.0                                                               -      -            
+     0.62%  [.] sync.(*poolDequeue).popHead                                                             -      -            
+     0.58%  [.] golang.zx2c4.com/wireguard/conn.(*StdNetBind).putMessages                               -      -            
+     0.43%  [k] el0_svc                                                                                 -      -            
+     0.39%  [.] runtime.memclrNoHeapPointers                                                            -      -            
+     0.35%  [.] sync.(*poolChain).popTail                                                               -      -            
+     0.33%  [.] sync.(*Pool).pin                                                                        -      -            
+     0.33%  [.] internal/runtime/maps.(*Iter).Next                                                      -      -            
+     0.31%  [.] golang.zx2c4.com/wireguard/device.(*Peer).RoutineSequentialReceiver                     -      -            
+     0.30%  [.] golang.zx2c4.com/wireguard/tun.gsoSplit                                                 -      -            
+     0.29%  [.] golang.zx2c4.com/wireguard/conn.coalesceMessages                                        -      -            
+     0.28%  [.] golang.org/x/crypto/internal/poly1305.(*macGeneric).Write                               -      -            
+     0.27%  [.] runtime.mapaccess2                                                                      -      -            
+     0.24%  [.] sync.(*Pool).Get                                                                        -      -            
+tcp-segmentation-offload: on
+	tx-tcp-segmentation: on
+	tx-tcp-ecn-segmentation: off
+	tx-tcp-mangleid-segmentation: off
+== wireguard-go log (a)

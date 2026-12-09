@@ -19,7 +19,7 @@
 - 【事实】OpenWrt 路由器常见的 musl 静态链接、小闪存、小内存；CustHub 已证明 C 静态程序可覆盖 x86_64、arm64、armv5、mips、mipsel（S-IN-01）。
 - 【事实】op 路由器为 BPI-R4（MediaTek MT7988A，四核 Cortex-A73）。
 - 【他人结论 S-PL-05/06/07】MT7988 的 EIP-197 加密引擎在 MediaTek 的 feed 里有 look-aside 与 inline 两种模式，社区报告内核崩溃与探测失败；主线 OpenWrt 支持不成熟（详见 02 章 §3.3）。
-- 【假设 H-CR-01】op 的 Cortex-A73 具备 ARMv8 Crypto Extension，AES-256-GCM 在其上快于 ChaCha20-Poly1305。（需在 op 上测；会占用路由器 CPU，需征得同意后执行）
+- 【实测 E002】op 的 Cortex-A73 具备 AES、PMULL、SHA1、SHA2 指令（无 SHA3/SHA512）；大包 AES-256-GCM 约为 ChaCha20-Poly1305 的 2.8 倍，64 字节小包 ChaCha 快约 1.6 倍；ML-DSA-65 签名约 6 ms/次。
 
 ## 3. Windows
 

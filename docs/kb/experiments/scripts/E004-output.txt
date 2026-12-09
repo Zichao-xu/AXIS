@@ -1,0 +1,29 @@
+kernel=6.8.0-117-generic cpus=4
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp flagm2 frint i8mm bf16 bti afp rpres
+veth-plain             131.39 Gbit/s
+esp-aes256gcm            6.02 Gbit/s
+== top: esp-aes
+    51.85%  [k] cpuidle_idle_call                      -      -            
+     6.19%  [k] queued_spin_lock_slowpath              -      -            
+     4.70%  [k] handle_softirqs                        -      -            
+     4.20%  [k] pmull_gcm_enc_4x                       -      -            
+     2.79%  [k] pmull_gcm_ghash_4x                     -      -            
+     1.86%  [k] memset                                 -      -            
+     1.58%  [k] do_csum                                -      -            
+     1.36%  [k] memmove                                -      -            
+driver       : seqiv(rfc4106-gcm-aes-ce)
+driver       : rfc4106-gcm-aes-ce
+esp-chacha20poly1305     2.74 Gbit/s
+== top: esp-chacha
+    58.37%  [k] cpuidle_idle_call                                 -      -            
+    10.49%  [k] chacha_4block_xor_neon                            -      -            
+     4.72%  [k] handle_softirqs                                   -      -            
+     3.85%  [k] queued_spin_lock_slowpath                         -      -            
+     2.50%  [k] poly1305_blocks_neon                              -      -            
+     1.31%  [k] memset                                            -      -            
+     1.26%  [k] chacha_permute                                    -      -            
+     0.78%  [k] neon_poly1305_blocks.constprop.0                  -      -            
+kernel-wg               10.64 Gbit/s
+kernel-wg-udp64          0.14 Gbit/s
+esp-aes-udp64            0.07 Gbit/s
+esp-chacha-udp64         0.08 Gbit/s

@@ -109,6 +109,23 @@
 | S-PL-06 | BPI 论坛：MT7988 crypto-eip 驱动导致内核崩溃 | 社区 | 2026 | C | https://forum.banana-pi.org/t/crypto-eip-driver-crashed-the-kernel-on-mt7988a-bpi-r4/25998 |
 | S-PL-07 | MediaTek OpenWrt feed：EIP-197 look-aside / inline 提交 | 源码 | 2025 | B | https://git01.mediatek.com/plugins/gitiles/openwrt/feeds/mtk-openwrt-feeds/+/2df22aabc191893be5304c9ec6095360db3ecd23 |
 
+## 第二轮新增
+
+| 编号 | 资料 | 类型 | 日期 | 可信度 | 链接 |
+|---|---|---|---|---|---|
+| S-R2-01 | NIST IR 8547（Final）页面与 PDF | 标准文件 | 2026-10-27 | A | https://csrc.nist.gov/pubs/ir/8547/final |
+| S-R2-02 | Tailscale changelog（v1.106.3 / v1.106.4） | 官方 | 2026-12-02/03 | B | https://tailscale.com/changelog |
+| S-R2-03 | tailscale/wireguard-go 分叉（fa9c992，混合握手实现） | 源码 | 2026-12-05 | A | https://github.com/tailscale/wireguard-go |
+| S-R2-04 | Tailscale：Surpassing 10Gb/s over Tailscale | 官方博客 | 2023-04-13 | B | https://tailscale.com/blog/more-throughput |
+| S-R2-05 | Tailscale：Userspace isn't slow, some kernel interfaces are! | 官方博客 | 2022-12-13 | B | https://tailscale.com/blog/throughput-improvements |
+| S-R2-06 | RFC 10069 Managing Multiple Paths for a QUIC Connection | 标准 | 2026-11 | A | https://www.rfc-editor.org/info/rfc10069 |
+| S-R2-07 | noq 源码（192aa48）与发布博文 | 源码/官方博客 | 2026-03-19 / 2026-12-09 | A/B | https://github.com/n0-computer/noq |
+| S-R2-08 | draft-seemann-quic-nat-traversal | 草案（个人） | — | C | https://datatracker.ietf.org/doc/draft-seemann-quic-nat-traversal/ |
+| S-R2-09 | Nebula 源码（de4321e）：混合曲线、Hybrid IX、握手分片与 FEC | 源码 | 2026-12-07 | A | https://github.com/slackhq/nebula |
+| S-R2-10 | RFC 10073（复合签名 ML-DSA + Ed25519，Nebula 引用） | 标准（待核对标题） | 2026 | B | https://www.rfc-editor.org/info/rfc10073 |
+| S-R2-11 | DefinedNet/noise（Nebula 使用的混合 Noise 库，含 PQ_RESEARCH.md，未读） | 源码 | 2026-12-03 | B | https://github.com/DefinedNet/noise |
+| S-R2-12 | wireguard-go（b3bc704）、boringtun（6dcc889）源码 | 源码 | 2026 | A | 见 reference-implementations.md |
+
 ## 内部资料
 
 | 编号 | 资料 | 位置 |
