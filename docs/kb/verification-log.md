@@ -13,3 +13,6 @@
 | 2026-12-10 | noq 在 QUIC 内做 NAT 穿越 | 同上 + noq 源码 | **确认**。实现 n0 版本的 draft-seemann-quic-nat-traversal（个人草案，未定型）；帧见 SN03。 |
 | — | Rosenpass 白皮书细节 | 仅有第三方镜像 | **仍未核实**（未取得 rosenpass.eu 官方 PDF）。 |
 | — | 内核 VAES+AVX2 AES-GCM 是否随 6.19 发布 | — | **仍未核实**。 |
+| 2026-12-10 | Tailscale 的 IKhfs 构造有现成形式化证明 | Noise HFS 规范（S-R3-02）、RWC 2023 幻灯片（S-R3-03）、检索 | **未找到**针对 IKhfs 的专门证明。HFS 规范为非官方草稿；PQNoise 给出通用 KEM 化模式的证明，但未确认覆盖 hfs 组合。两条消息的**全混合**握手有 SN06 的符号模型证明。 |
+| 2026-12-10 | Rosenpass 混合方案是几条消息 | S-R3-01 第 7 节 | **确认（他人结论）**：WG + 旁路 PQ 握手，共 4 条消息，每 2 分钟刷新 PSK。 |
+| 2026-12-10 | 后量子握手报文能否放进 1280 | S-R3-01 表 8 | **确认受限**：ML-KEM-768 的混合发起报文 1540 字节（含 IPv6+UDP 头），超 1280；单包只能用 ML-KEM-512 + McEliece 静态密钥。Tailscale 的 1348 字节（UDP 负载）同样超 IPv6 最小 MTU。 |

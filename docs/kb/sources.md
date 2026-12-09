@@ -125,6 +125,10 @@
 | S-R2-10 | RFC 10073（复合签名 ML-DSA + Ed25519，Nebula 引用） | 标准（待核对标题） | 2026 | B | https://www.rfc-editor.org/info/rfc10073 |
 | S-R2-11 | DefinedNet/noise（Nebula 使用的混合 Noise 库，含 PQ_RESEARCH.md，未读） | 源码 | 2026-12-03 | B | https://github.com/DefinedNet/noise |
 | S-R2-12 | wireguard-go（b3bc704）、boringtun（6dcc889）源码 | 源码 | 2026 | A | 见 reference-implementations.md |
+| S-R3-01 | Lafourcade, Mahmoud, Ruhault, Taleb：A Tale of Two Worlds, a Formal Story of WireGuard Hybridization（USENIX Security 2025） | 论文（全文已读，SN06） | 2025-08 | A | https://www.usenix.org/system/files/usenixsecurity25-lafourcade.pdf |
+| S-R3-02 | Noise HFS 扩展规范（KEM 混合前向安全，revision 1，非官方） | 规范草稿 | 2018-11-17 | B | https://github.com/noiseprotocol/noise_hfs_spec |
+| S-R3-03 | Post-Quantum Noise（RWC 2023 报告幻灯片；完整论文为 PQNoise，见 S-CR-10） | 报告 | 2023 | B | https://iacr.org/submit/files/slides/2023/rwc/rwc2023/52/slides.pdf |
+| S-R3-04 | ePrint 2026/2480：经外部 TLS 1.3 控制通道为 WireGuard 分发 PSK（只读摘要） | 预印本 | 2026 | C | https://eprint.iacr.org/2026/2480 |
 
 ## 内部资料
 
