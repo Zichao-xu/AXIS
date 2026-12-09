@@ -2,7 +2,7 @@
 
 独立、可嵌入、高性能、安全的通用连接引擎，统一承载 Xtrim、CustHub 及未来项目的连接需求。加密隧道是它的基础，不是它的能力边界。
 
-**当前阶段：研究。** 先系统收集资料、建立认知，再基于第一性原理审视设计空间；不写正式实现，不提前确定算法、协议、模块划分或代码规模。以 WireGuard 为基准而非终点，以证据为依据而非偏好；所有技术选择最终都要通过实验验证。
+**当前阶段：最小安全传输核心的实验性实现。** 只做对标 WireGuard 的安全传输核心；第一版数据加密定为 AES-256-GCM（docs/kb/decisions/D001），实验代码在 `lab/`（可丢弃），用实测结果决定最终设计。打洞、中继、多路径等外围能力暂不做。以 WireGuard 为基准而非终点，以证据为依据而非偏好；所有技术选择最终都要通过实验验证。
 
 - 知识库：[`docs/kb/`](docs/kb/README.md)（资料总表、参考实现索引、六个方向的整理、待验证假设、开放问题、实验记录）
 - 证据分级：事实 / 实测 / 他人结论 / 推断 / 假设 / 传闻，见知识库说明
@@ -14,6 +14,7 @@
 | `wolfguard/` | [wolfSSL/wolfGuard](https://github.com/wolfSSL/wolfGuard) | `ebf6933645bc92ad2bba9c42b6d96a4b7db32897` | GPL-2.0 | WireGuard 的 AES 版：AEAD 由 XChaCha20-Poly1305 换成 AES-256-GCM，ECDH 换成 SECP256R1，摘要换成 SHA2-256。含 Linux 内核模块 `wolfguard.ko` 与配置工具 `wg-fips`，依赖 wolfSSL。**与标准 WireGuard 不互通。** |
 | `mlkem-native/` | [pq-code-package/mlkem-native](https://github.com/pq-code-package/mlkem-native) | v2.1.0 `4d69d6b0358e678e3a694ea1bb8404a41770f68e` | Apache-2.0 / ISC / MIT 任选 | ML-KEM（FIPS 203，后量子密钥交换），C90，带 x86 / AArch64 汇编；`mlkem/mlkem_native.c` 单文件即可编译 |
 | `mldsa-native/` | [pq-code-package/mldsa-native](https://github.com/pq-code-package/mldsa-native) | v2.1.0 `c9999d77599a9f0f0281ad745ad59a83f177b22c` | Apache-2.0 / ISC / MIT 任选 | ML-DSA（FIPS 204，后量子签名），同上；`mldsa/mldsa_native.c` 单文件即可编译 |
+| `libaegis/` | [aegis-aead/libaegis](https://github.com/aegis-aead/libaegis) | `9cbf48a77c32184b0695e7f87389add8c862adc0` | MIT | AEGIS-128L/256 及多路版本的 C 实现，运行时按 CPU 选 AES-NI / VAES / ARM Crypto；作为 AES-256-GCM 的性能挑战者 |
 | `custhub-punch/` | custhub（Zichao-xu/custhub） | `d1e8b90`（custhub 38） | GPL-3.0 | custhub 的打洞与 NAT 相关代码：`punch.c` TCP 同时打开打洞、`udp.c` UDP 打洞与 KCP 可靠链路、`nat.c` NAT 类型检测、`upnp.c` UPnP 端口映射、`mesh.h` 共用声明；`vendor/` 为 KCP（MIT）。**原样摘出，依赖 custhub 其余模块，不能单独编译。** |
 
 ## 加密方向（初步想法，尚未论证，详见 docs/kb/03-cryptography.md）

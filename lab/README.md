@@ -1,0 +1,9 @@
+# lab/：实验性实现（可丢弃）
+
+这里的代码只为回答 `docs/kb/` 里的具体问题，不是 AXIS 的正式代码结构。每个子目录对应知识库里的实验编号。
+
+| 目录 | 实验 | 内容 |
+|---|---|---|
+| `dpbench/` | E007 | 数据面流水线微基准：AEAD（OpenSSL AES-256-GCM / ChaCha20-Poly1305、libaegis AEGIS-256 系列、最小 AArch64 AES-GCM）× 包长 × 批大小 × 线程数；重放窗口加锁粒度 |
+
+构建：`make -C lab/dpbench dpbench`（macOS，Homebrew openssl@3）；`make -C lab/dpbench dpbench-op`（op：zig 交叉编译到 aarch64-linux-musl，运行时用路由器自带 libcrypto）。扫描：`lab/dpbench/sweep.sh ./dpbench "1 2 4 8"`。

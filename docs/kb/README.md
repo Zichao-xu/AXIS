@@ -17,6 +17,7 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 | [05-custhub-analysis.md](05-custhub-analysis.md) | CustHub 现有能力的源码分析：继承什么、重新设计什么 |
 | [06-platforms.md](06-platforms.md) | macOS / Linux / Windows / OpenWrt / 移动端的网络栈与硬件能力 |
 | [core-minimal.md](core-minimal.md) | **本阶段主文档**：对标 WireGuard 的最小安全传输核心，优势 A1–A6、关键问题 C1–C7 |
+| [decisions/](decisions/) | adams 拍板的决定（D001：第一版用 AES-256-GCM） |
 | [core-model.md](core-model.md) | 从各系统提炼的核心模型候选（身份 / 会话 / 路径 / 通道），**候选不是结论** |
 | [key-design-questions.md](key-design-questions.md) | 收敛后的六个关键设计问题 K1–K6，每个写明证据与判定实验 |
 | [source-notes/](source-notes/) | 源码与论文精读笔记 SN01–SN06（WireGuard 数据路径、Tailscale、noq、CustHub、Nebula、混合 WireGuard 形式化分析） |
@@ -54,8 +55,9 @@ AXIS 的长期目标不变，但现阶段只研究"核心的核心"：**对标 W
 - 已有的外围资料（04、05 章，SN02–SN04 的路径部分，core-model.md，K1/K4/K5/K6）保留归档，不再推进。
 - 主文档改为 [core-minimal.md](core-minimal.md)。
 
-## 现状（截至 2026-12-10，第三轮）
+## 现状（截至 2026-12-10，第四轮）
 
 - 第一轮：六个方向的资料收集与整理。
 - 第二轮：一手来源核验（verification-log）；五份源码精读笔记；四项实验（E001 Mac、E002 op、E003/E004 隧道吞吐与 CPU 分布）；推翻 1 条假设（H-DP-01）；提炼核心模型候选；问题收敛为 K1–K6。
 - 第三轮：范围收窄到最小核心；精读 USENIX 2025 混合 WireGuard 形式化分析（SN06）；实验 E005（无 AES 指令时的 AEAD）、E006（路径 MTU 单样本）；问题收敛为 C1–C7（core-minimal.md），其中 C1（握手单包 vs 认证抗量子）与 C2（AEAD 部署面）是决定性取舍。
+- 第四轮：D001 定 AES-256-GCM，进入实验性实现（`lab/dpbench`）。E007：op 上小包瓶颈是每包走 OpenSSL 接口的固定开销（509 ns，直接调用 141 ns）；批处理若只是循环无收益；多核近线性（4 核 17 Gb/s）；重放窗口须按批加锁。E008：EIP-197 只能从内核用，用户态无通道。

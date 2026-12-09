@@ -129,6 +129,8 @@
 | S-R3-02 | Noise HFS 扩展规范（KEM 混合前向安全，revision 1，非官方） | 规范草稿 | 2018-11-17 | B | https://github.com/noiseprotocol/noise_hfs_spec |
 | S-R3-03 | Post-Quantum Noise（RWC 2023 报告幻灯片；完整论文为 PQNoise，见 S-CR-10） | 报告 | 2023 | B | https://iacr.org/submit/files/slides/2023/rwc/rwc2023/52/slides.pdf |
 | S-R3-04 | ePrint 2026/2480：经外部 TLS 1.3 控制通道为 WireGuard 分发 PSK（只读摘要） | 预印本 | 2026 | C | https://eprint.iacr.org/2026/2480 |
+| S-R4-01 | Banana Pi 论坛：BPI-R4 crypto-eip inline 设置 IPsec 时内核崩溃（look-aside 模式被联发科禁用） | 社区 | 2026 | C | https://forum.banana-pi.org/t/solved-crypto-eip-driver-not-crypto-safexcel-crashed-the-kernel-on-mt7988a-bpi-r4/25998 |
+| S-R4-02 | libaegis（Frank Denis），9cbf48a | 源码 | 2026-12-01 | A | https://github.com/aegis-aead/libaegis |
 
 ## 内部资料
 
