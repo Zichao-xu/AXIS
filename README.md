@@ -11,6 +11,7 @@ WireGuard 回家的连通层：让没有公网条件的用户也能把设备连�
 
 ## 注意
 
-- 两份代码许可证不同：wolfGuard 是 GPL-2.0（来自 Linux 内核的 WireGuard，按 GPL-2.0-only 处理），custhub 是 GPL-3.0。二者**不能合编进同一个二进制**；将来要结合，只能作为独立进程或模块之间通过接口通信。
+- custhub 的代码作者是本项目作者本人，在 AXIS 里可以改用任何许可证，不构成限制；附带的 KCP 是 MIT。
+- 真正的限制在 wolfGuard：它是 GPL-2.0，而它依赖的 wolfSSL 是 GPL-3.0。因此 wolfGuard 只作参考（算法替换方案、握手改法），不直接拿来编译；需要 AES 版时，优先在 wireguard-go 里改用 Go 标准库的 AES-GCM（BSD 许可，有硬件加速）。
 - wolfGuard 只提供 Linux 内核实现，没有 macOS / Windows / 手机可用的用户态版本。
 - 上游更新时按上表的版本号对比后再同步，同步记录写在提交信息里。
