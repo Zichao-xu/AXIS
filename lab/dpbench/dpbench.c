@@ -33,13 +33,15 @@
 #include "aegis256x2.h"
 #include "aegis256x4.h"
 #include "own_gcm.h"
+#include "ilv_gcm.h"
+#include "osslk_gcm.h"
 
 #define HDR 16
 #define TAG 16
 #define MAXPKT 9216
 
-enum alg { A_AESGCM, A_CHACHA, A_AEGIS256, A_AEGIS256X2, A_AEGIS256X4, A_OWNGCM, N_ALGS };
-static const char *alg_names[] = {"aes256gcm", "chacha20poly1305", "aegis256", "aegis256x2", "aegis256x4", "aes256gcm-own"};
+enum alg { A_AESGCM, A_CHACHA, A_AEGIS256, A_AEGIS256X2, A_AEGIS256X4, A_OWNGCM, A_ILVGCM, A_OSSLK4, A_OSSLK8, N_ALGS };
+static const char *alg_names[] = {"aes256gcm", "chacha20poly1305", "aegis256", "aegis256x2", "aegis256x4", "aes256gcm-own", "aes256gcm-ilv", "aes256gcm-osslk4", "aes256gcm-osslk8"};
 
 static enum alg g_alg = A_AESGCM;
 static int g_size = 1420, g_batch = 32, g_threads = 1;
@@ -64,6 +66,10 @@ typedef struct {
     EVP_CIPHER_CTX *ectx, *dctx;
 #if defined(__aarch64__)
     own_gcm_key own;
+    ilv_gcm_key ilv;
+#endif
+#if defined(__aarch64__) && (defined(__APPLE__) || defined(OSSLK_ASM))
+    osslk_key ok;
 #endif
 } aead_ctx;
 
@@ -77,8 +83,16 @@ static void aead_init(aead_ctx *a) {
     }
 #if defined(__aarch64__)
     if (g_alg == A_OWNGCM) own_gcm_init(&a->own, g_key);
+    if (g_alg == A_ILVGCM) ilv_gcm_init(&a->ilv, g_key);
+#endif
+#if defined(__aarch64__) && (defined(__APPLE__) || defined(OSSLK_ASM))
+    if (g_alg == A_OSSLK4 || g_alg == A_OSSLK8) osslk_init(&a->ok, g_key, g_alg == A_OSSLK8);
 #else
-    if (g_alg == A_OWNGCM) die("aes256gcm-own is AArch64-only");
+    if (g_alg == A_OSSLK4 || g_alg == A_OSSLK8) die("osslk variants need AArch64 (macOS libcrypto.a or -DOSSLK_ASM)");
+#endif
+#if defined(__aarch64__)
+#else
+    if (g_alg == A_OWNGCM || g_alg == A_ILVGCM) die("aes256gcm-own/-ilv are AArch64-only");
 #endif
 }
 
@@ -112,6 +126,21 @@ static void seal(aead_ctx *a, uint8_t *p, size_t len, uint64_t ctr) {
         uint8_t n[12];
         nonce12(n, ctr);
         own_gcm_seal(&a->own, n, p, HDR, pl, pl, len, tag);
+        break;
+    }
+    case A_ILVGCM: {
+        uint8_t n[12];
+        nonce12(n, ctr);
+        ilv_gcm_seal(&a->ilv, n, p, HDR, pl, pl, len, tag);
+        break;
+    }
+#endif
+#if defined(__aarch64__) && (defined(__APPLE__) || defined(OSSLK_ASM))
+    case A_OSSLK4:
+    case A_OSSLK8: {
+        uint8_t n[12];
+        nonce12(n, ctr);
+        osslk_seal(&a->ok, n, p, pl, pl, len, tag);
         break;
     }
 #endif
@@ -159,6 +188,19 @@ static int open_pkt(aead_ctx *a, const uint8_t *p, size_t len, uint8_t *out) {
         uint8_t n[12];
         nonce12(n, ctr);
         return own_gcm_open(&a->own, n, p, HDR, out, pl, len, tag);
+    }
+    case A_ILVGCM: {
+        uint8_t n[12];
+        nonce12(n, ctr);
+        return ilv_gcm_open(&a->ilv, n, p, HDR, out, pl, len, tag);
+    }
+#endif
+#if defined(__aarch64__) && (defined(__APPLE__) || defined(OSSLK_ASM))
+    case A_OSSLK4:
+    case A_OSSLK8: {
+        uint8_t n[12];
+        nonce12(n, ctr);
+        return osslk_open(&a->ok, n, p, out, pl, len, tag);
     }
 #endif
     case A_AEGIS256: {
@@ -311,24 +353,24 @@ int main(int argc, char **argv) {
         if (!open_pkt(&a, pkt, 64, out)) die("self-check: forgery accepted");
     }
     // cross-check: aes256gcm-own must be byte-identical to OpenSSL AES-256-GCM
-    if (g_alg == A_OWNGCM) {
-        enum alg save = g_alg;
+    if (g_alg == A_OWNGCM || g_alg == A_ILVGCM || g_alg == A_OSSLK4 || g_alg == A_OSSLK8) {
+        enum alg save = g_alg, mine = g_alg;
         aead_ctx ao = {0}, ae = {0};
-        g_alg = A_OWNGCM; aead_init(&ao);
+        g_alg = mine; aead_init(&ao);
         g_alg = A_AESGCM; aead_init(&ae);
-        static uint8_t p1[HDR + 1600 + TAG], p2[HDR + 1600 + TAG], o[1600];
-        for (int len = 0; len <= 1600; len += (len < 80 ? 1 : 37)) {
+        static uint8_t p1[HDR + 9100 + TAG], p2[HDR + 9100 + TAG], o[9100];
+        for (int len = 0; len <= 9100; len += (len < 300 ? 1 : 37)) {
             for (int i = 0; i < len; i++) p1[HDR + i] = p2[HDR + i] = (uint8_t)(i * 31 + len);
-            g_alg = A_OWNGCM; seal(&ao, p1, len, 1000 + len);
+            g_alg = mine; seal(&ao, p1, len, 1000 + len);
             g_alg = A_AESGCM; seal(&ae, p2, len, 1000 + len);
             if (memcmp(p1, p2, HDR + len + TAG)) { fprintf(stderr, "len %d\n", len); die("own gcm != openssl"); }
-            g_alg = A_OWNGCM;
+            g_alg = mine;
             if (open_pkt(&ao, p1, len, o)) die("own gcm open failed");
             p1[HDR + len] ^= 0x80;
             if (!open_pkt(&ao, p1, len, o)) die("own gcm accepted bad tag");
         }
         g_alg = save;
-        fprintf(stderr, "self-check: aes256gcm-own matches OpenSSL for 0..1600 bytes\n");
+        fprintf(stderr, "self-check: %s matches OpenSSL for 0..9100 bytes (seal, open, tamper)\n", alg_names[mine]);
     }
 
     void *(*fn)(void *) = !strcmp(g_mode, "seal") ? run_seal : !strcmp(g_mode, "open") ? run_open
