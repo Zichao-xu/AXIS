@@ -1,0 +1,33 @@
+# AXIS core (experimental, D001). Targets:
+#   make            macOS / AArch64 (clang): libaxis.a + tests
+#   make op         op (BPI-R4, aarch64-linux-musl via zig, static)
+#   make linux-x86  x86_64 Linux (gcc; AEAD via OpenSSL EVP fallback, -lcrypto)
+CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
+SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c
+ASM_MAC := $(wildcard arch/aarch64/*-ios64.S)
+ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
+OPENSSL ?= /opt/homebrew/opt/openssl@3
+OUT ?= build
+
+all: $(OUT)/test_core
+
+$(OUT)/test_core: $(SRC) $(ASM_MAC) tests/test_core.c tests/kat.h
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -I$(OPENSSL)/include -DAXIS_TEST_OPENSSL -o $@ $(SRC) $(ASM_MAC) tests/test_core.c $(OPENSSL)/lib/libcrypto.a
+
+op: $(OUT)/op/test_core
+$(OUT)/op/test_core: $(SRC) $(ASM_LINUX) tests/test_core.c tests/kat.h
+	mkdir -p $(OUT)/op
+	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_LINUX) tests/test_core.c
+
+linux-x86: $(OUT)/x86/test_core
+$(OUT)/x86/test_core: $(SRC) tests/test_core.c tests/kat.h
+	mkdir -p $(OUT)/x86
+	$(CC) $(CFLAGS) -Iinclude -DAXIS_TEST_OPENSSL -o $@ $(SRC) tests/test_core.c -lcrypto
+
+test: $(OUT)/test_core
+	$(OUT)/test_core
+
+clean:
+	rm -rf $(OUT)
+.PHONY: all op linux-x86 test clean

@@ -1,0 +1,11 @@
+# arch/aarch64：AES-256-GCM 汇编内核（生成物，勿手改）
+
+来源：OpenSSL 3.5.0 官方 perlasm（tag `openssl-3.5.0`）：
+- `crypto/modes/asm/aes-gcm-armv8_64.pl` → `aes-gcm-armv8_64-{linux64,ios64}.S`（整块 AES-CTR + GHASH 交错内核）
+- `crypto/modes/asm/ghashv8-armx.pl` → `ghashv8-armx-*.S`（`gcm_init_v8` / `gcm_ghash_v8`）
+- `crypto/aes/asm/aesv8-armx.pl` → `aesv8-armx-*.S`（`aes_v8_set_encrypt_key` / `aes_v8_encrypt`）
+- `arm_arch.h` 原样
+
+生成：`perl <x>.pl linux64|ios64 <out>.S`。许可：Apache-2.0。
+
+AXIS 只用其中的整块内核；每包的随机数、AAD、尾块、长度块、标签与校验由 `src/aead_aarch64.c` 自己处理（E009：绕开 EVP 后 op 上小包 2.5 倍、大包 +23%）。内核的调用约定是 OpenSSL 内部约定（Xi 后接 H 与 H 幂表、长度以比特计、只处理整块），升级来源版本时必须重跑 `tests/` 的对照测试。
