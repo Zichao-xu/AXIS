@@ -1,6 +1,7 @@
-// pipe.h: threading primitives for the AXIS data-plane pipeline (E012). Linux only.
+// pipe.h: threading primitives for the AXIS data-plane pipeline (E012, D007). Portable C11 +
+// pthreads: the same pipeline on every platform (PRINCIPLES 9).
 //
-//   pq     bounded MPMC queue (Vyukov) with spin-then-futex waiting; producers wake only
+//   pq     bounded MPMC queue (Vyukov) with spin-then-sleep waiting; producers wake only
 //          when a consumer is actually asleep, so a busy pipeline makes no wake syscalls.
 //   pring  per-source ordered ring of jobs. The source submits jobs in order; any thread
 //          may finish them in any order; delivery runs in submission order, serially per
@@ -9,16 +10,18 @@
 // With no pool (C = 0) the source runs process + finish inline: the lane model on the
 // same code path, so inline and pooled runs differ only by the handoff.
 #pragma once
-#include <errno.h>
-#include <linux/futex.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <sys/syscall.h>
 #include <time.h>
-#include <unistd.h>
+
+#if defined(__APPLE__)
+#define pipe_setname(n) pthread_setname_np(n)
+#else
+#define pipe_setname(n) pthread_setname_np(pthread_self(), n)
+#endif
 
 static inline void cpu_relax(void) {
 #if defined(__x86_64__)
@@ -27,12 +30,6 @@ static inline void cpu_relax(void) {
     __asm__ volatile("yield");
 #endif
 }
-
-static inline void futex_wait(_Atomic uint32_t *f, uint32_t v, long ns) {
-    struct timespec t = {0, ns};
-    syscall(SYS_futex, f, FUTEX_WAIT_PRIVATE, v, &t, NULL, 0);
-}
-static inline void futex_wake(_Atomic uint32_t *f, int n) { syscall(SYS_futex, f, FUTEX_WAKE_PRIVATE, n, NULL, NULL, 0); }
 
 // ---------------- MPMC queue ----------------
 typedef struct {
@@ -45,8 +42,9 @@ typedef struct {
     size_t mask;
     _Alignas(64) _Atomic size_t head; // next enqueue position
     _Alignas(64) _Atomic size_t tail; // next dequeue position
-    _Alignas(64) _Atomic uint32_t futex;
-    _Atomic int sleepers;
+    _Alignas(64) _Atomic int sleepers;
+    pthread_mutex_t mu; // sleeping only: a busy queue never touches it
+    pthread_cond_t cv;
     _Atomic uint64_t wakes; // stats: wake syscalls issued
 } pq;
 
@@ -54,7 +52,8 @@ static inline void pq_init(pq *q, size_t n) { // n: power of two
     q->c = calloc(n, sizeof *q->c);
     q->mask = n - 1;
     for (size_t i = 0; i < n; i++) atomic_init(&q->c[i].seq, i);
-    atomic_init(&q->head, 0), atomic_init(&q->tail, 0), atomic_init(&q->futex, 0), atomic_init(&q->sleepers, 0);
+    atomic_init(&q->head, 0), atomic_init(&q->tail, 0), atomic_init(&q->sleepers, 0);
+    pthread_mutex_init(&q->mu, NULL), pthread_cond_init(&q->cv, NULL);
 }
 
 static inline int pq_push(pq *q, void *v) {
@@ -74,9 +73,11 @@ static inline int pq_push(pq *q, void *v) {
     }
     c->v = v;
     atomic_store_explicit(&c->seq, pos + 1, memory_order_release);
-    if (atomic_load(&q->sleepers)) { // seq_cst: pairs with the sleeper's increment
-        atomic_fetch_add(&q->futex, 1);
-        futex_wake(&q->futex, 1);
+    atomic_thread_fence(memory_order_seq_cst); // the push is visible before we look for sleepers
+    if (atomic_load(&q->sleepers)) {             // pairs with the sleeper's increment-then-pop
+        pthread_mutex_lock(&q->mu);
+        pthread_cond_signal(&q->cv);
+        pthread_mutex_unlock(&q->mu);
         atomic_fetch_add_explicit(&q->wakes, 1, memory_order_relaxed);
     }
     return 1;
@@ -119,11 +120,18 @@ static inline void *pq_pop_wait(pq *q, volatile int *stop, uint64_t spin_ns) {
             if ((i & 63) == 63 && pipe_ns() > end) break;
         }
         if (*stop) return NULL;
+        pthread_mutex_lock(&q->mu);
         atomic_fetch_add(&q->sleepers, 1);
-        uint32_t f = atomic_load(&q->futex);
         void *v = pq_pop(q);
-        if (!v) futex_wait(&q->futex, f, 100000000);
+        if (!v) {
+            struct timespec t;
+            clock_gettime(CLOCK_REALTIME, &t);
+            t.tv_nsec += 100000000; // re-check *stop every 100 ms
+            if (t.tv_nsec >= 1000000000) t.tv_sec++, t.tv_nsec -= 1000000000;
+            pthread_cond_timedwait(&q->cv, &q->mu, &t);
+        }
         atomic_fetch_sub(&q->sleepers, 1);
+        pthread_mutex_unlock(&q->mu);
         if (v) return v;
     }
 }
@@ -209,7 +217,7 @@ typedef struct {
 
 static void *ppool_worker(void *arg) {
     ppool *p = arg;
-    pthread_setname_np(pthread_self(), "cw");
+    pipe_setname("cw");
     while (!*p->stop) {
         atomic_fetch_add_explicit(&p->idle, 1, memory_order_relaxed);
         pjob *j = pq_pop_wait(&p->q, p->stop, p->spin_ns);

@@ -320,7 +320,7 @@ void axis_keypair_put(axis_keypair *kp) {
     atomic_fetch_sub_explicit(&s->refs, 1, memory_order_release);
 }
 
-void axis_device_maintain(axis_device *d, uint64_t now) {
+static void maintain(axis_device *d, uint64_t now) {
     if (d->biscuits.key_ns) axis_biscuits_rotate(&d->biscuits, now); // a biscuit key lives <= 2 x 120 s
     if (d->cookie_secret_ns) rotate_cookie_secret(d, now);
     for (size_t i = 0; i < d->npeers; i++) {
@@ -367,7 +367,7 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
     return c ? &c->kp : NULL;
 }
 
-void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
+static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     out->len = 0;
     if (!p->hs.stage && !p->conf_pending) { // no handshake in flight: liveness of the current key
         if (!p->have_ep) return;
@@ -401,4 +401,13 @@ void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out
     }
     if (p->conf_pending) resend(p, now, out); // msg3 lost, or its confirmation lost
     else initiate(d, p, now, out);           // no msg2: a fresh msg1
+}
+
+void axis_device_tick(axis_device *d, uint64_t now, axis_emit emit, void *ctx) {
+    maintain(d, now);
+    for (size_t i = 0; i < d->npeers; i++) {
+        axis_out o;
+        peer_tick(d, &d->peers[i], now, &o);
+        if (o.len) emit(ctx, &o);
+    }
 }

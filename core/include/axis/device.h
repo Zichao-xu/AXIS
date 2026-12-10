@@ -98,10 +98,6 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now_ns, int under_load,
 
 // Release a keypair returned by axis_device_tx / axis_device_rx.
 void axis_keypair_put(axis_keypair *kp);
-// Once a second, independent of traffic: rotates biscuit keys and the cookie secret on
-// schedule (so an idle node still forgets them: forward secrecy after <= 2 x 120 s) and wipes
-// keypairs past REJECT_AFTER_TIME that nobody holds.
-void axis_device_maintain(axis_device *d, uint64_t now_ns);
 // Receive data: keypair (and peer) for a receiver index, NULL if unknown or expired.
 axis_keypair *axis_device_rx(axis_device *d, uint32_t receiver_index, uint64_t now_ns, axis_dpeer **peer);
 // After authenticating data under kp from `from` (NULL: no roaming update): endpoint update,
@@ -113,7 +109,11 @@ void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const ax
 // *out with an initiation.
 // A new key is used only after the responder confirmed it (its first packet under that key).
 axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
-// Periodic work for peer i: handshake retries / give-up, dead-peer detection (new handshake
-// after 15 s of unanswered data), passive and persistent keepalives (a persistent keepalive
-// with no usable key starts a handshake, like data would). Call about once a second.
-void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
+// Once a second, independent of traffic. Device: rotates biscuit keys and the cookie secret on
+// schedule (an idle node still forgets them: forward secrecy after <= 2 x 120 s) and wipes
+// keypairs past REJECT_AFTER_TIME that nobody holds. Every peer: handshake retries / give-up,
+// dead-peer detection (new handshake after 15 s of unanswered data), passive and persistent
+// keepalives (a persistent keepalive with no usable key starts a handshake, like data would).
+// Each message to send is passed to emit (called with the device lock held).
+typedef void (*axis_emit)(void *ctx, const axis_out *o);
+void axis_device_tick(axis_device *d, uint64_t now_ns, axis_emit emit, void *ctx);

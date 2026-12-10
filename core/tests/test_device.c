@@ -127,6 +127,15 @@ static void deliver(void) {
     }
 }
 
+// one device tick; o = the last message it wants sent (every test node has one peer here)
+static axis_out cap_o, spare;
+static void cap(void *ctx, const axis_out *o) { (void)ctx; cap_o = *o; }
+static void tick(int a, axis_out *o) {
+    cap_o.len = 0;
+    axis_device_tick(&N[a].d, T, cap, NULL);
+    *o = cap_o;
+}
+
 static void reset(int nodes) {
     for (int i = 0; i < nn; i++) axis_device_free(&N[i].d);
     nn = 0, qh = qt = 0;
@@ -235,7 +244,7 @@ int main(void) {
     int sent = 0;
     for (int s = 1; s <= 100; s++) {
         T += S;
-        axis_device_tick(&N[1].d, peer_of(1, 0), T, &o);
+        tick(1, &o);
         sent += o.len != 0;
     }
     CHECK(sent >= 16 && sent <= 18 && !peer_of(1, 0)->hs.stage && !peer_of(1, 0)->conf_pending);
@@ -248,7 +257,7 @@ int main(void) {
     send_data(0, 1), deliver();
     CHECK(!peer_of(1, 0)->cur && peer_of(0, 1)->conf_pending);
     T += 6 * S;
-    axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
+    tick(0, &o), emit(0, &o), deliver();
     CHECK(peer_of(1, 0)->cur && peer_of(0, 1)->cur && !peer_of(0, 1)->conf_pending);
 
     // 11. confirmation lost: the resent msg3 is recognised, confirmed again, no second handshake
@@ -258,7 +267,7 @@ int main(void) {
     send_data(0, 1), deliver();
     CHECK(peer_of(1, 0)->handshakes == 1 && peer_of(0, 1)->conf_pending);
     T += 6 * S;
-    axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
+    tick(0, &o), emit(0, &o), deliver();
     CHECK(peer_of(1, 0)->handshakes == 1 && !peer_of(0, 1)->conf_pending && peer_of(0, 1)->cur);
 
     // 12. a recorded msg3 replayed later makes no new session
@@ -309,15 +318,15 @@ int main(void) {
     {
         axis_out o;
         uint64_t ka0 = N[0].got_keepalive;
-        T += 5 * S, axis_device_tick(&N[1].d, peer_of(1, 0), T, &o);
+        T += 5 * S, tick(1, &o);
         CHECK(o.len == 0); // too early
-        T += 6 * S, axis_device_tick(&N[1].d, peer_of(1, 0), T, &o), emit(1, &o), deliver();
+        T += 6 * S, tick(1, &o), emit(1, &o), deliver();
         CHECK(N[0].got_keepalive == ka0 + 1);
         uint64_t ka1 = N[1].got_keepalive;
         for (int k = 0; k < 30; k++) {
             T += S;
-            axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o);
-            axis_device_tick(&N[1].d, peer_of(1, 0), T, &o), emit(1, &o);
+            tick(0, &o), emit(0, &o);
+            tick(1, &o), emit(1, &o);
             deliver();
         }
         CHECK(N[1].got_keepalive == ka1 && N[0].got_keepalive == ka0 + 1); // quiet afterwards
@@ -334,9 +343,9 @@ int main(void) {
         uint64_t hs = N[1].d.peers[0].handshakes;
         N[1].drop_in = 1;
         T += S, send_data(0, 1), deliver();
-        T += 10 * S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o);
+        T += 10 * S, tick(0, &o);
         CHECK(o.len == 0); // 11 s: still waiting
-        T += 5 * S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o);
+        T += 5 * S, tick(0, &o);
         CHECK(o.len == AXIS_HS1_LEN); // 16 s: new initiation
         N[1].drop_in = 0, emit(0, &o), deliver(), deliver();
         CHECK(N[1].d.peers[0].handshakes == hs + 1);
@@ -344,7 +353,7 @@ int main(void) {
         CHECK(send_data(0, 1));
     deliver();
         T += 2 * S, send_data(1, 0), deliver();
-        T += 14 * S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o);
+        T += 14 * S, tick(0, &o);
         CHECK(o.len != AXIS_HS1_LEN);
     }
 
@@ -358,7 +367,7 @@ int main(void) {
     {
         axis_out o;
         uint64_t ka = N[1].got_keepalive;
-        for (int k = 0; k < 60; k++) T += S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
+        for (int k = 0; k < 60; k++) T += S, tick(0, &o), emit(0, &o), deliver();
         CHECK(N[1].got_keepalive == ka + 2);
     }
 
@@ -372,11 +381,11 @@ int main(void) {
     {
         uint8_t k0[32];
         memcpy(k0, N[1].d.biscuits.key[0], 32);
-        T += 121 * S, axis_device_maintain(&N[1].d, T);
+        T += 121 * S, tick(1, &spare);
         CHECK(!memcmp(N[1].d.biscuits.key[1], k0, 32) && memcmp(N[1].d.biscuits.key[0], k0, 32));
-        T += 121 * S, axis_device_maintain(&N[1].d, T);
+        T += 121 * S, tick(1, &spare);
         CHECK(memcmp(N[1].d.biscuits.key[0], k0, 32) && memcmp(N[1].d.biscuits.key[1], k0, 32)); // gone after <= 240 s
-        axis_device_maintain(&N[0].d, T); // 242 s: the session key is past REJECT_AFTER_TIME
+        tick(0, &spare); // 242 s: the session key is past REJECT_AFTER_TIME
         axis_dpeer *p = peer_of(0, 1);
         int used = 0;
         for (int k = 0; k < AXIS_PEER_SLOTS; k++) used += p->slots[k].in_use;
@@ -398,14 +407,14 @@ int main(void) {
             T += 121 * S;             // the hold the oldest one (ours) is recycled after 3
             send_data(0, 1), deliver(), send_data(0, 1), deliver();
         }
-        axis_device_maintain(&N[0].d, T); // maintenance must not wipe it either
+        tick(0, &spare); // maintenance must not wipe it either
         CHECK(peer_of(0, 1)->handshakes >= 8);
         CHECK(held_kp->local_index == idx); // not wiped, not reused
         uint8_t m[48] = {0};
         axis_buf b = {m, 0, sizeof m};
         CHECK(axis_seal_batch(held_kp, &b, 1) == 1); // still a usable keypair
         axis_keypair_put(held_kp);
-        axis_device_maintain(&N[0].d, T);
+        tick(0, &spare);
         CHECK(held_kp->local_index != idx || !((axis_slot *)held_kp)->in_use); // released: now reclaimable
     }
 
@@ -421,9 +430,8 @@ int main(void) {
         uint64_t hs = N[1].d.peers[0].handshakes, ka = 0;
         for (int k = 0; k < 600; k++) {
             T += S;
-            axis_device_maintain(&N[0].d, T), axis_device_maintain(&N[1].d, T);
-            axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o);
-            axis_device_tick(&N[1].d, peer_of(1, 0), T, &o), emit(1, &o);
+            tick(0, &o), emit(0, &o);
+            tick(1, &o), emit(1, &o);
             deliver();
             if (k == 500) ka = N[1].got_keepalive;
         }
@@ -450,7 +458,7 @@ int main(void) {
         int n = 0;
         for (int i = 0; i < RACE_N; i++) {
             T += 1;
-            axis_device_tick(&N[0].d, p, T, &o);
+            tick(0, &o);
             if (o.len == AXIS_OVERHEAD) memcpy(race_pk[1][n++], o.msg, AXIS_OVERHEAD);
         }
         pthread_join(th, NULL);
