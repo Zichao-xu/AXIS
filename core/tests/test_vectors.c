@@ -139,7 +139,8 @@ int main(int argc, char **argv) {
     axis_out o, c;
     int rc;
     ROLES("I sender index sidi (LE32; redrawn if 0 or in use)", "I ML-KEM-768 keypair coins (d || z)");
-    axis_device_tx(&dI, pR, now, &o);
+    axis_keypair *none = axis_device_tx(&dI, pR, now, &o); // no key yet: only the hello
+    if (none) axis_keypair_put(none);
     hex("msg1 (hello, no mac2)", o.msg, o.len);
     ROLES("R cookie secret");
     axis_device_control(&dR, now, 1, o.msg, o.len, &eI, &c, &rc);

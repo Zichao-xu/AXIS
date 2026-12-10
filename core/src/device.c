@@ -1,4 +1,6 @@
 // AXIS device: peers, index table, symmetric handshakes, cookies. Spec: D004.
+#include <stdatomic.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,24 +105,32 @@ static int cookie_gate(axis_device *d, uint64_t now, int under_load, const uint8
     return 0;
 }
 
-// a free keypair slot of p: never current / previous / next; unused first, else the oldest
+static int held(axis_slot *s) { return atomic_load_explicit(&s->refs, memory_order_acquire) > 0; }
+
+static void slot_wipe(axis_device *d, axis_slot *s) {
+    if (s->in_use) ix_del(d, s->kp.local_index), axis_aead_wipe(&s->ctl);
+    axis_keypair_wipe(&s->kp);
+    s->in_use = 0;
+}
+
+// a free keypair slot of p: never current / previous / next or held by a caller; unused first,
+// else the oldest. NULL if every candidate is held (the handshake is dropped and retried).
 static axis_slot *slot_alloc(axis_device *d, axis_dpeer *p) {
     axis_slot *best = NULL;
     for (int i = 0; i < AXIS_PEER_SLOTS; i++) {
         axis_slot *s = &p->slots[i];
-        if (s == p->cur || s == p->prev || s == p->next) continue;
+        if (s == p->cur || s == p->prev || s == p->next || held(s)) continue;
         if (!s->in_use) { best = s; break; }
         if (!best || s->born_ns < best->born_ns) best = s;
     }
-    if (best->in_use) ix_del(d, best->kp.local_index);
-    axis_keypair_wipe(&best->kp);
-    best->in_use = 0;
+    if (best) slot_wipe(d, best);
     return best;
 }
 
 static axis_slot *install(axis_device *d, axis_dpeer *p, const axis_session_keys *k, uint64_t now, int we_initiated) {
     axis_slot *s = slot_alloc(d, p);
-    if (axis_keypair_init(&s->kp, k->tx, k->rx, k->local_index, k->remote_index, 0)) return NULL;
+    if (!s || axis_keypair_init(&s->kp, k->tx, k->rx, k->local_index, k->remote_index, 0)) return NULL;
+    if (axis_aead_copy(&s->ctl, &s->kp.tx)) { axis_keypair_wipe(&s->kp); return NULL; }
     s->peer = p, s->born_ns = now, s->in_use = 1, s->we_initiated = we_initiated;
     ix_put(d, k->local_index, IX_SLOT, s);
     p->handshakes++;
@@ -166,7 +176,7 @@ static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out)
 static void confirm(axis_slot *s, const axis_endpoint *to, axis_out *out) {
     axis_buf b = {out->msg, 0, sizeof out->msg};
     memset(out->msg, 0, AXIS_OVERHEAD);
-    out->len = axis_seal_batch(&s->kp, &b, 1) ? b.len : 0;
+    out->len = axis_seal_batch_on(&s->kp, &s->ctl, 0, &b, 1) ? b.len : 0;
     out->to = *to, out->peer = s->peer;
 }
 
@@ -188,7 +198,7 @@ int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers) {
 
 void axis_device_free(axis_device *d) {
     for (size_t i = 0; i < d->npeers; i++) {
-        for (int k = 0; k < AXIS_PEER_SLOTS; k++) axis_keypair_wipe(&d->peers[i].slots[k].kp);
+        for (int k = 0; k < AXIS_PEER_SLOTS; k++) slot_wipe(d, &d->peers[i].slots[k]);
         axis_peer_wipe(&d->peers[i].hs);
     }
     if (d->peers) axis_wipe(d->peers, d->maxpeers * sizeof *d->peers), free(d->peers);
@@ -301,7 +311,29 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t idx, uint64_t now, axis_dp
     axis_slot *s = e->ptr;
     if (!alive(s, now)) return NULL;
     *peer = s->peer;
+    atomic_fetch_add_explicit(&s->refs, 1, memory_order_relaxed);
     return &s->kp;
+}
+
+void axis_keypair_put(axis_keypair *kp) {
+    axis_slot *s = (axis_slot *)((char *)kp - offsetof(axis_slot, kp));
+    atomic_fetch_sub_explicit(&s->refs, 1, memory_order_release);
+}
+
+void axis_device_maintain(axis_device *d, uint64_t now) {
+    if (d->biscuits.key_ns) axis_biscuits_rotate(&d->biscuits, now); // a biscuit key lives <= 2 x 120 s
+    if (d->cookie_secret_ns) rotate_cookie_secret(d, now);
+    for (size_t i = 0; i < d->npeers; i++) {
+        axis_dpeer *p = &d->peers[i];
+        for (int k = 0; k < AXIS_PEER_SLOTS; k++) {
+            axis_slot *s = &p->slots[k];
+            if (!s->in_use || alive(s, now) || held(s)) continue;
+            if (p->cur == s) p->cur = NULL; // expired keys are useless: forget them now
+            if (p->prev == s) p->prev = NULL;
+            if (p->next == s) p->next = NULL, p->conf_pending = 0;
+            slot_wipe(d, s);
+        }
+    }
 }
 
 void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from, uint64_t now, int data) {
@@ -325,6 +357,7 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
     }
     if (due) initiate(d, p, now, out);
     if (c) { // the caller sends data now
+        atomic_fetch_add_explicit(&c->refs, 1, memory_order_relaxed);
         p->last_tx_ns = now;
         if (!p->unanswered_ns) p->unanswered_ns = now ? now : 1;
     }
@@ -337,17 +370,25 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
 void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     out->len = 0;
     if (!p->hs.stage && !p->conf_pending) { // no handshake in flight: liveness of the current key
+        if (!p->have_ep) return;
         axis_slot *c = alive(p->cur, now) ? p->cur : NULL;
-        if (!c || !p->have_ep) return;
+        if (p->keepalive_ns && now - p->last_tx_ns >= p->keepalive_ns) {
+            // persistent keepalive behaves like data: no key (or a key due for rekey) => handshake
+            if (!c || (c->we_initiated && now - c->born_ns >= AXIS_REKEY_AFTER_TIME_NS) || now - c->born_ns >= AXIS_TAKEOVER_TIME_NS) {
+                initiate(d, p, now, out);
+                if (out->len) { p->last_tx_ns = now; return; }
+            }
+            if (c) { confirm(c, &p->ep, out), p->last_tx_ns = now; return; }
+            return;
+        }
+        if (!c) return;
         if (p->unanswered_ns && now - p->unanswered_ns >= AXIS_KEEPALIVE_NS + AXIS_REKEY_TIMEOUT_NS) {
             p->unanswered_ns = 0; // data went out for 15 s and nothing came back: new handshake
             initiate(d, p, now, out);
             return;
         }
-        int passive = p->last_rx_data_ns > p->last_tx_ns && now - p->last_rx_data_ns >= AXIS_KEEPALIVE_NS;
-        int persistent = p->keepalive_ns && now - p->last_tx_ns >= p->keepalive_ns;
-        if (passive || persistent) { // an empty data packet; not data, so it arms no dead-peer timer
-            confirm(c, &p->ep, out);
+        if (p->last_rx_data_ns > p->last_tx_ns && now - p->last_rx_data_ns >= AXIS_KEEPALIVE_NS) {
+            confirm(c, &p->ep, out); // passive keepalive: not data, so it arms no dead-peer timer
             p->last_tx_ns = now;
         }
         return;

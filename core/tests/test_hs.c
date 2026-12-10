@@ -72,7 +72,8 @@ static void test_openssl(void) {
         CHECK(!memcmp(pub_ssl, pub_mine, 32));
         EVP_PKEY_CTX_free(c), EVP_PKEY_free(ka), EVP_PKEY_free(kb);
     }
-    // ML-KEM-768 both directions, 50 rounds each
+    // ML-KEM-768 both directions, 50 rounds each (OpenSSL >= 3.5 only)
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
     for (int i = 0; i < 50; i++) {
         // OpenSSL key, our encaps, OpenSSL decaps
         EVP_PKEY *k = EVP_PKEY_Q_keygen(NULL, NULL, "ML-KEM-768");
@@ -94,6 +95,9 @@ static void test_openssl(void) {
         CHECK(axis_mlkem_decaps(ss2, ct, sk) == 0 && !memcmp(ss1, ss2, 32));
         EVP_PKEY_CTX_free(c), EVP_PKEY_free(k);
     }
+#else
+    printf("  ML-KEM-768 vs OpenSSL: skipped (OpenSSL < 3.5 has no ML-KEM)\n");
+#endif
     // SHA3-256 and HMAC-SHA3-256
     static uint8_t m[1500];
     axis_randombytes(m, sizeof m);
@@ -236,7 +240,8 @@ int main(void) {
     test_rfc7748();
 #ifdef AXIS_TEST_OPENSSL
     test_openssl();
-    printf("  x25519 / ML-KEM-768 / SHA3 / HMAC: match OpenSSL %s\n", OpenSSL_version(OPENSSL_VERSION));
+    printf("  x25519%s / SHA3 / HMAC: match OpenSSL %s\n", OPENSSL_VERSION_NUMBER >= 0x30500000L ? " / ML-KEM-768" : "",
+           OpenSSL_version(OPENSSL_VERSION));
 #endif
     test_handshake();
     bench();

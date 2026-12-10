@@ -3,9 +3,9 @@
 // I/O-free and clock-free. The caller owns sockets, time, the "under load" signal and the
 // mapping from inner packets to peers (no routing table here).
 //
-// Not thread-safe: serialise calls with one lock. Keypair pointers handed out stay valid
-// until that peer has completed AXIS_PEER_SLOTS - 3 more handshakes (slots are recycled
-// oldest-first and never while current / previous / next).
+// Not thread-safe: serialise calls with one lock. A keypair returned by axis_device_tx /
+// axis_device_rx holds a reference: it may be used without the lock and must be released
+// with axis_keypair_put (no lock needed). A referenced slot is never recycled or wiped.
 #pragma once
 #include "axis/dataplane.h"
 #include "axis/handshake.h"
@@ -28,7 +28,10 @@ typedef struct {
 typedef struct axis_dpeer axis_dpeer;
 
 typedef struct {
-    axis_keypair kp;
+    axis_keypair kp;  // first member: a keypair pointer is its slot
+    axis_aead ctl;    // the device's own sealing context (confirmations, keepalives): the
+                      // caller's threads use kp.tx (or copies), so never share one context
+    _Atomic int refs; // keypairs handed out and not yet released
     axis_dpeer *peer;
     uint64_t born_ns;
     int in_use, we_initiated;
@@ -93,6 +96,12 @@ axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const ui
 axis_dpeer *axis_device_control(axis_device *d, uint64_t now_ns, int under_load, const uint8_t *msg, size_t len,
                                 const axis_endpoint *from, axis_out *out, int *rc);
 
+// Release a keypair returned by axis_device_tx / axis_device_rx.
+void axis_keypair_put(axis_keypair *kp);
+// Once a second, independent of traffic: rotates biscuit keys and the cookie secret on
+// schedule (so an idle node still forgets them: forward secrecy after <= 2 x 120 s) and wipes
+// keypairs past REJECT_AFTER_TIME that nobody holds.
+void axis_device_maintain(axis_device *d, uint64_t now_ns);
 // Receive data: keypair (and peer) for a receiver index, NULL if unknown or expired.
 axis_keypair *axis_device_rx(axis_device *d, uint32_t receiver_index, uint64_t now_ns, axis_dpeer **peer);
 // After authenticating data under kp from `from` (NULL: no roaming update): endpoint update,
@@ -100,9 +109,11 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t receiver_index, uint64_t n
 // call for a keepalive back).
 void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from, uint64_t now_ns, int data);
 
-// Send data to p: the keypair to use (NULL: none yet). May fill *out with an initiation.
+// Send data to p: the keypair to use (NULL: none yet; else release it after sealing). May fill
+// *out with an initiation.
 // A new key is used only after the responder confirmed it (its first packet under that key).
 axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
 // Periodic work for peer i: handshake retries / give-up, dead-peer detection (new handshake
-// after 15 s of unanswered data), passive and persistent keepalives. Call about once a second.
+// after 15 s of unanswered data), passive and persistent keepalives (a persistent keepalive
+// with no usable key starts a handshake, like data would). Call about once a second.
 void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);

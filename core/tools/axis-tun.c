@@ -268,7 +268,8 @@ static axis_keypair *peer_tx(tun_ctx *c, int i, struct sockaddr_in6 *to) {
     if (have) memcpy(to, p->ep.b, sizeof *to);
     pthread_mutex_unlock(&c->smu);
     send_out(c, &o);
-    return have ? kp : NULL;
+    if (kp && !have) axis_keypair_put(kp), kp = NULL;
+    return kp; // the caller releases it (axis_keypair_put) after sending
 }
 
 // "under load": more than 100 handshake messages in the current second (or forced by -L)
@@ -299,6 +300,7 @@ static void ticks(tun_ctx *c) {
     c->last_tick = now;
     axis_out o[16];
     pthread_mutex_lock(&c->smu);
+    axis_device_maintain(&c->dev, now); // key rotation and erasure even when idle
     for (int i = 0; i < c->npeers; i++) axis_device_tick(&c->dev, &c->dev.peers[i], now, &o[i]);
     pthread_mutex_unlock(&c->smu);
     for (int i = 0; i < c->npeers; i++) send_out(c, &o[i]);
@@ -340,10 +342,12 @@ static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct
                 if (st[k] == AXIS_OK) last = k, data |= b[k].len > 0;
             axis_endpoint e;
             ep_of(&e, &from[src ? src[last] : last]);
+            int lane0 = b[last].data[15] == 0; // lanes >= 1 leave from ephemeral ports: not the peer's address (spec 8.5)
             pthread_mutex_lock(&c->smu);
-            axis_device_rx_ok(&c->dev, peer, kp, &e, now, data); // roaming + key confirmation + liveness
+            axis_device_rx_ok(&c->dev, peer, kp, lane0 ? &e : NULL, now, data); // roaming + key confirmation + liveness
             pthread_mutex_unlock(&c->smu);
         }
+        if (kp) axis_keypair_put(kp);
         i = j;
     }
 }
@@ -492,6 +496,7 @@ static void tx_deliver(pjob *h) {
         uint64_t by = 0;
         for (size_t i = 0; i < u->n; i++) by += j->bufs[u->off + i].len;
         udp_send(j, c->ss[j->lane], &u->to, j->bufs + u->off, u->n);
+        axis_keypair_put(u->kp);
         ADD(c->tx_pk, u->n), ADD(c->tx_by, by);
     }
     atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
@@ -592,7 +597,7 @@ static void rx_deliver(pjob *h) {
         size_t last = SIZE_MAX;
         for (size_t i = u->off; i < u->off + u->n; i++)
             if (j->st[i] == AXIS_OK) last = i;
-        if (last == SIZE_MAX) continue;
+        if (last == SIZE_MAX) { axis_keypair_put(u->kp); continue; }
         int data = 0;
         for (size_t i = u->off; i < u->off + u->n; i++) data |= j->st[i] == AXIS_OK && j->bufs[i].len;
         axis_endpoint e;
@@ -601,6 +606,7 @@ static void rx_deliver(pjob *h) {
         pthread_mutex_lock(&c->smu);
         axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL, now_ns(), data);
         pthread_mutex_unlock(&c->smu);
+        axis_keypair_put(u->kp);
     }
     size_t m = 0, bad = 0;
     for (size_t i = 0; i < j->n; i++) {
@@ -694,6 +700,7 @@ static void *rx_source(void *arg) {
             axis_keypair *kp = axis_device_rx(&c->dev, idx, now, &dp);
             pthread_mutex_unlock(&c->smu);
             if (!kp || j->nruns == RUNS) {
+                if (kp) axis_keypair_put(kp);
                 for (size_t k = i; k < e; k++) j->st[k] = AXIS_EINDEX;
             } else {
                 j->run[j->nruns++] = (run_t){.kp = kp, .dp = dp, .off = i, .n = e - i};
@@ -805,6 +812,7 @@ static void *tx_loop(void *arg) {
             axis_keypair *kp = peer_tx(c, pi, &to);
             if (!kp) { c->tx_nokey += m; continue; }
             size_t s = axis_seal_batch(kp, sub, m);
+            axis_keypair_put(kp);
             for (size_t i = 0; i < s; i++) {
                 send_to(c, sub[i].data, sub[i].len, &to);
                 c->tx_by += sub[i].len;
@@ -950,7 +958,8 @@ int main(int argc, char **argv) {
 #endif
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
         struct sockaddr_in6 to;
-        peer_tx(&c, i, &to);
+        axis_keypair *kp = peer_tx(&c, i, &to);
+        if (kp) axis_keypair_put(kp);
     }
     struct sigaction sa = {.sa_handler = on_sig};
     sigaction(SIGINT, &sa, NULL);

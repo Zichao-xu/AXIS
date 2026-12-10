@@ -1,10 +1,12 @@
 // Device tests (D004) on a simulated network: nodes, a FIFO of datagrams, a controllable
 // clock, spoofable sources. Covers on-demand and concurrent handshakes, many peers, rekey,
 // takeover, expiry, cookies under load, unknown identities, retry and give-up.
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "axis/aead.h"
 #include "axis/device.h"
 
 static int fails;
@@ -80,11 +82,13 @@ static int send_data(int a, int b) {
     axis_out o;
     axis_keypair *kp = axis_device_tx(&N[a].d, p, T, &o);
     emit(a, &o);
+    if (kp && !p->have_ep) axis_keypair_put(kp);
     if (!kp || !p->have_ep) return 0;
     uint8_t m[64] = {0};
     axis_buf bf = {m, 4, sizeof m};
     memcpy(m + AXIS_HDR_LEN, "data", 4);
     axis_seal_batch(kp, &bf, 1);
+    axis_keypair_put(kp);
     enqueue(a, &p->ep, m, bf.len);
     return 1;
 }
@@ -103,7 +107,9 @@ static void deliver(void) {
             axis_keypair *kp = axis_device_rx(&n->d, idx, T, &peer);
             uint8_t st;
             axis_buf bf = {p.m, (uint32_t)p.len, sizeof p.m};
-            if (kp && axis_open_batch(kp, &bf, 1, &st) == 1) {
+            int ok = kp && axis_open_batch(kp, &bf, 1, &st) == 1;
+            if (kp) axis_keypair_put(kp);
+            if (ok) {
                 axis_device_rx_ok(&n->d, peer, kp, &p.from, T, bf.len > 0);
                 if (!bf.len) n->got_keepalive++;
                 if (bf.len) {
@@ -126,6 +132,26 @@ static void reset(int nodes) {
     nn = 0, qh = qt = 0;
     T = 1765000000ULL * S;
     for (int i = 0; i < nodes; i++) add_node();
+}
+
+// review fix #3: a caller thread sealing with kp->tx while the device seals confirmations and
+// keepalives must not share one AEAD context
+#define RACE_N 20000
+static uint8_t race_pk[2][RACE_N][48];
+static axis_keypair *race_kp;
+static void *race_sealer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < RACE_N; i++) {
+        axis_buf b = {race_pk[0][i], 0, 48};
+        axis_seal_batch(race_kp, &b, 1);
+    }
+    return NULL;
+}
+static int opens(axis_keypair *rx, const uint8_t *pk) {
+    uint64_t c = 0;
+    for (int b = 7; b >= 0; b--) c = c << 8 | pk[8 + b];
+    uint8_t out[1];
+    return axis_aead_open(&rx->rx, c, pk, AXIS_HDR_LEN, out, pk + AXIS_HDR_LEN, 0, pk + AXIS_HDR_LEN) == 0;
 }
 
 int main(void) {
@@ -334,6 +360,106 @@ int main(void) {
         uint64_t ka = N[1].got_keepalive;
         for (int k = 0; k < 60; k++) T += S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
         CHECK(N[1].got_keepalive == ka + 2);
+    }
+
+    // 16. idle node (review #1): biscuit keys rotate and are erased without any handshake
+    // traffic; expired keypairs are wiped
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    {
+        uint8_t k0[32];
+        memcpy(k0, N[1].d.biscuits.key[0], 32);
+        T += 121 * S, axis_device_maintain(&N[1].d, T);
+        CHECK(!memcmp(N[1].d.biscuits.key[1], k0, 32) && memcmp(N[1].d.biscuits.key[0], k0, 32));
+        T += 121 * S, axis_device_maintain(&N[1].d, T);
+        CHECK(memcmp(N[1].d.biscuits.key[0], k0, 32) && memcmp(N[1].d.biscuits.key[1], k0, 32)); // gone after <= 240 s
+        axis_device_maintain(&N[0].d, T); // 242 s: the session key is past REJECT_AFTER_TIME
+        axis_dpeer *p = peer_of(0, 1);
+        int used = 0;
+        for (int k = 0; k < AXIS_PEER_SLOTS; k++) used += p->slots[k].in_use;
+        CHECK(!p->cur && !p->prev && used == 0);
+    }
+
+    // 17. a keypair held by a caller survives later handshakes (review #2)
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    {
+        axis_out o;
+        axis_keypair *held_kp = axis_device_tx(&N[0].d, peer_of(0, 1), T, &o);
+        CHECK(held_kp != NULL);
+        uint32_t idx = held_kp->local_index;
+        for (int r = 0; r < 8; r++) { // 8 rekeys, no maintenance: all slots fill up, so without
+            T += 121 * S;             // the hold the oldest one (ours) is recycled after 3
+            send_data(0, 1), deliver(), send_data(0, 1), deliver();
+        }
+        axis_device_maintain(&N[0].d, T); // maintenance must not wipe it either
+        CHECK(peer_of(0, 1)->handshakes >= 8);
+        CHECK(held_kp->local_index == idx); // not wiped, not reused
+        uint8_t m[48] = {0};
+        axis_buf b = {m, 0, sizeof m};
+        CHECK(axis_seal_batch(held_kp, &b, 1) == 1); // still a usable keypair
+        axis_keypair_put(held_kp);
+        axis_device_maintain(&N[0].d, T);
+        CHECK(held_kp->local_index != idx || !((axis_slot *)held_kp)->in_use); // released: now reclaimable
+    }
+
+    // 18. persistent keepalive keeps going past the key lifetime (review #5)
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    peer_of(0, 1)->keepalive_ns = 25 * S;
+    {
+        axis_out o;
+        uint64_t hs = N[1].d.peers[0].handshakes, ka = 0;
+        for (int k = 0; k < 600; k++) {
+            T += S;
+            axis_device_maintain(&N[0].d, T), axis_device_maintain(&N[1].d, T);
+            axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o);
+            axis_device_tick(&N[1].d, peer_of(1, 0), T, &o), emit(1, &o);
+            deliver();
+            if (k == 500) ka = N[1].got_keepalive;
+        }
+        CHECK(N[1].d.peers[0].handshakes > hs); // new keys were made while idle
+        CHECK(N[1].got_keepalive >= ka + 3);    // still keeping alive at 500..600 s
+    }
+
+    // 19. device confirmations / keepalives vs a caller thread sealing with kp->tx (review #3)
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    {
+        axis_out o;
+        axis_dpeer *p = peer_of(0, 1);
+        race_kp = axis_device_tx(&N[0].d, p, T, &o);
+        axis_dpeer *pb;
+        axis_keypair *rx = axis_device_rx(&N[1].d, race_kp->remote_index, T, &pb);
+        CHECK(race_kp && rx);
+        p->keepalive_ns = 1; // a keepalive on every tick
+        pthread_t th;
+        pthread_create(&th, NULL, race_sealer, NULL);
+        int n = 0;
+        for (int i = 0; i < RACE_N; i++) {
+            T += 1;
+            axis_device_tick(&N[0].d, p, T, &o);
+            if (o.len == AXIS_OVERHEAD) memcpy(race_pk[1][n++], o.msg, AXIS_OVERHEAD);
+        }
+        pthread_join(th, NULL);
+        int bad = 0;
+        for (int i = 0; i < RACE_N; i++) bad += !opens(rx, race_pk[0][i]);
+        for (int i = 0; i < n; i++) bad += !opens(rx, race_pk[1][i]);
+        CHECK(n > RACE_N / 2 && bad == 0);
+        if (bad) fprintf(stderr, "  19: %d of %d packets fail authentication\n", bad, RACE_N + n);
+        axis_keypair_put(race_kp), axis_keypair_put(rx);
     }
 
     // 8. unknown identity: a node B never heard of is refused
