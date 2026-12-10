@@ -1,0 +1,170 @@
+(* AXIS handshake v1 (D003, D004): minimal symbolic model for ProVerif.
+   Preprocess with cpp (formal/run.sh builds the variants):
+     -DFS        long-term keys of the honest parties leak after the sessions (forward secrecy)
+     -DDH_HNDL   "harvest now, decrypt later": after the sessions, every X25519 private key
+                 (static and ephemeral) becomes known; the attacker was passive-then-future
+     -DDH_BROKEN the attacker computes discrete logs during the handshake (active, X25519 broken)
+     -DKEM_BROKEN the attacker opens any ML-KEM ciphertext
+     -DPSK       the honest pair shares a secret PSK (otherwise PSK = public zero)
+   Not modelled: mac1 / mac2 / cookies (DoS only), timestamps (replay of message 1 is a
+   stateful check; see injective agreement on key confirmation instead), fragmentation.
+
+   Parties: honest A and B (both roles, both directions), compromised C whose private key
+   the attacker holds. Responders accept initiators from their peer table only. *)
+
+free c: channel.
+
+type skey.
+const g: bitstring [data].
+fun exp(bitstring, skey): bitstring.
+equation forall x: skey, y: skey; exp(exp(g, x), y) = exp(exp(g, y), x).
+#ifdef DH_BROKEN
+reduc forall x: skey; dlog(exp(g, x)) = x.
+#endif
+
+(* ML-KEM: kpk(sk) public key, kct(pk, r) ciphertext, kss(pk, r) shared secret *)
+type ksk.
+fun kpk(ksk): bitstring.
+fun kct(bitstring, bitstring): bitstring.
+fun kss(bitstring, bitstring): bitstring.
+reduc forall sk: ksk, r: bitstring; kdec(sk, kct(kpk(sk), r)) = kss(kpk(sk), r).
+#ifdef KEM_BROKEN
+reduc forall pk: bitstring, r: bitstring; kbreak(kct(pk, r)) = kss(pk, r).
+#endif
+
+(* SHA3 transcript hash and HKDF outputs (Noise KDF1/2/3 from the same chaining key) *)
+fun hash(bitstring, bitstring): bitstring.
+fun kdf1(bitstring, bitstring): bitstring.
+fun kdf2(bitstring, bitstring): bitstring.
+fun kdf3(bitstring, bitstring): bitstring.
+
+(* AEAD (AES-256-GCM, nonce 0 in the handshake): key, plaintext, associated data *)
+fun aenc(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring, ad: bitstring; adec(k, aenc(k, m, ad), ad) = m.
+
+const CONSTRUCTION, IDENTIFIER, empty, tag1, tag2, tagd, keepalive: bitstring.
+
+free skA, skB: skey [private].
+free skC: skey. (* compromised: the attacker knows it *)
+free secretAB, secretBA: bitstring [private].
+#ifdef PSK
+free psk: bitstring [private].
+#else
+const psk: bitstring.
+#endif
+
+table peers(bitstring, bitstring). (* (responder public key, accepted initiator public key) *)
+
+event InitComplete(bitstring, bitstring, bitstring, bitstring, bitstring). (* pkI, pkR, idxI, idxR, T_i->r *)
+event RespAccept(bitstring, bitstring, bitstring, bitstring, bitstring).
+event RespConfirm(bitstring, bitstring, bitstring, bitstring, bitstring).
+
+(* secrecy of traffic sent under the session keys between the honest pair *)
+query attacker(secretAB).
+query attacker(secretBA).
+#ifndef DH_BROKEN
+(* classical authentication: holds while X25519 holds (or with a secret PSK) *)
+query pkI: bitstring, i: bitstring, j: bitstring, k: bitstring;
+  inj-event(InitComplete(pkI, exp(g, skB), i, j, k)) ==> inj-event(RespAccept(pkI, exp(g, skB), i, j, k)).
+query pkR: bitstring, i: bitstring, j: bitstring, k: bitstring;
+  inj-event(RespConfirm(exp(g, skA), pkR, i, j, k)) ==> inj-event(InitComplete(exp(g, skA), pkR, i, j, k)).
+#endif
+#if defined(DH_BROKEN) && defined(PSK)
+(* with X25519 broken, a secret PSK still authenticates the honest pair *)
+query i: bitstring, j: bitstring, k: bitstring;
+  inj-event(InitComplete(exp(g, skA), exp(g, skB), i, j, k)) ==> inj-event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)).
+#endif
+
+let Initiator(skI: skey, pkR: bitstring, honest: bool) =
+  new eI: skey; new kskI: ksk; new idxI: bitstring; new ts: bitstring;
+  let pkI = exp(g, skI) in
+  let hdr1 = (tag1, idxI) in
+  let C0 = hash(CONSTRUCTION, empty) in
+  let H1 = hash(hash(hash(C0, IDENTIFIER), pkR), hdr1) in    (* header in the transcript *)
+  let EI = exp(g, eI) in
+  let C1 = kdf1(C0, EI) in
+  let H2 = hash(H1, EI) in
+  let EK = kpk(kskI) in
+  let H3 = hash(H2, EK) in
+  let C2 = kdf1(C1, exp(pkR, eI)) in let k1 = kdf2(C1, exp(pkR, eI)) in      (* es *)
+  let st = aenc(k1, pkI, H3) in
+  let H4 = hash(H3, st) in
+  let C3 = kdf1(C2, exp(pkR, skI)) in let k2 = kdf2(C2, exp(pkR, skI)) in    (* ss *)
+  let tse = aenc(k2, ts, H4) in
+  let H5 = hash(H4, tse) in
+  out(c, (hdr1, EI, EK, st, tse));
+  in(c, (hdr2: bitstring, ER: bitstring, CT: bitstring, emp: bitstring));
+  let (=tag2, idxR: bitstring, =idxI) = hdr2 in
+  let H6 = hash(H5, hdr2) in
+  let C4 = kdf1(C3, ER) in
+  let H7 = hash(H6, ER) in
+  let C5 = kdf1(C4, exp(ER, eI)) in                                         (* ee *)
+  let C6 = kdf1(C5, exp(ER, skI)) in                                        (* se *)
+  let ss = kdec(kskI, CT) in
+  let H8 = hash(H7, CT) in
+  let C7 = kdf1(C6, ss) in                                                  (* hybrid *)
+  let C8 = kdf1(C7, psk) in let tau = kdf2(C7, psk) in let k3 = kdf3(C7, psk) in
+  let H9 = hash(H8, tau) in
+  let =empty = adec(k3, emp, H9) in
+  let Tir = kdf1(C8, empty) in let Tri = kdf2(C8, empty) in
+  event InitComplete(pkI, pkR, idxI, idxR, Tir);
+  out(c, aenc(Tir, keepalive, (tagd, idxR)));
+#ifdef DH_HNDL
+  (phase 1; out(c, eI)) |
+#endif
+  (if honest then out(c, aenc(Tir, secretAB, (tagd, idxR)))).
+
+let Responder(skR: skey, honestI: bitstring) =
+  let pkR = exp(g, skR) in
+  in(c, (hdr1: bitstring, EI: bitstring, EK: bitstring, st: bitstring, tse: bitstring));
+  let (=tag1, idxI: bitstring) = hdr1 in
+  let C0 = hash(CONSTRUCTION, empty) in
+  let H1 = hash(hash(hash(C0, IDENTIFIER), pkR), hdr1) in
+  let C1 = kdf1(C0, EI) in
+  let H2 = hash(H1, EI) in
+  let H3 = hash(H2, EK) in
+  let C2 = kdf1(C1, exp(EI, skR)) in let k1 = kdf2(C1, exp(EI, skR)) in
+  let pkI = adec(k1, st, H3) in
+  get peers(=pkR, =pkI) in
+  let H4 = hash(H3, st) in
+  let C3 = kdf1(C2, exp(pkI, skR)) in let k2 = kdf2(C2, exp(pkI, skR)) in
+  let ts = adec(k2, tse, H4) in
+  let H5 = hash(H4, tse) in
+  new eR: skey; new idxR: bitstring; new r: bitstring;
+  let hdr2 = (tag2, idxR, idxI) in
+  let H6 = hash(H5, hdr2) in
+  let ER = exp(g, eR) in
+  let C4 = kdf1(C3, ER) in
+  let H7 = hash(H6, ER) in
+  let C5 = kdf1(C4, exp(EI, eR)) in
+  let C6 = kdf1(C5, exp(pkI, eR)) in
+  let CT = kct(EK, r) in
+  let H8 = hash(H7, CT) in
+  let C7 = kdf1(C6, kss(EK, r)) in
+  let C8 = kdf1(C7, psk) in let tau = kdf2(C7, psk) in let k3 = kdf3(C7, psk) in
+  let H9 = hash(H8, tau) in
+  let emp = aenc(k3, empty, H9) in
+  let Tir = kdf1(C8, empty) in let Tri = kdf2(C8, empty) in
+  event RespAccept(pkI, pkR, idxI, idxR, Tir);
+  out(c, (hdr2, ER, CT, emp));
+  in(c, d: bitstring);
+  let =keepalive = adec(Tir, d, (tagd, idxR)) in                          (* key confirmation *)
+  event RespConfirm(pkI, pkR, idxI, idxR, Tir);
+#ifdef DH_HNDL
+  (phase 1; out(c, eR)) |
+#endif
+  (if pkI = honestI then out(c, aenc(Tri, secretBA, (tagd, idxI)))).
+
+process
+  let pkA = exp(g, skA) in let pkB = exp(g, skB) in let pkC = exp(g, skC) in
+  out(c, (pkA, pkB));
+  insert peers(pkB, pkA); insert peers(pkB, pkC);   (* B accepts A and C *)
+  insert peers(pkA, pkB); insert peers(pkA, pkC);   (* A accepts B and C *)
+  (
+    (! Initiator(skA, pkB, true))  | (! Initiator(skA, pkC, false)) |
+    (! Initiator(skB, pkA, false)) |
+    (! Responder(skB, pkA))        | (! Responder(skA, pkB))
+#if defined(FS) || defined(DH_HNDL)
+  | (phase 1; out(c, (skA, skB)))
+#endif
+  )
