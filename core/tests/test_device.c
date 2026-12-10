@@ -1,0 +1,261 @@
+// Device tests (D004) on a simulated network: nodes, a FIFO of datagrams, a controllable
+// clock, spoofable sources. Covers on-demand and concurrent handshakes, many peers, rekey,
+// takeover, expiry, cookies under load, unknown identities, retry and give-up.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "axis/device.h"
+
+static int fails;
+#define CHECK(c)                                                                                  \
+    do {                                                                                          \
+        if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } \
+    } while (0)
+
+#define S 1000000000ULL
+#define MAXN 4
+typedef struct {
+    axis_device d;
+    axis_endpoint ep;
+    int under_load, drop_in;
+    uint64_t got_data, got_from[MAXN];
+} node;
+
+typedef struct {
+    int to;
+    axis_endpoint from;
+    size_t len;
+    uint8_t m[1500];
+} pkt;
+
+static node N[MAXN];
+static int nn;
+static pkt Q[256];
+static int qh, qt;
+static uint64_t T;
+
+static axis_endpoint ep_of(int i) {
+    axis_endpoint e = {6, {10, 0, 0, (uint8_t)(i + 1), 0x13, 0x88}};
+    return e;
+}
+static int node_of(const axis_endpoint *e) {
+    for (int i = 0; i < nn; i++)
+        if (e->len == N[i].ep.len && !memcmp(e->b, N[i].ep.b, e->len)) return i;
+    return -1;
+}
+static void enqueue(int from, const axis_endpoint *to, const uint8_t *m, size_t len) {
+    int dst = node_of(to);
+    if (dst < 0 || len > sizeof Q[0].m) return;
+    pkt *p = &Q[qt++ % 256];
+    p->to = dst, p->from = N[from].ep, p->len = len;
+    memcpy(p->m, m, len);
+}
+static void emit(int from, const axis_out *o) {
+    if (o->len) enqueue(from, &o->to, o->msg, o->len);
+}
+
+static void add_node(void) {
+    uint8_t k[32];
+    axis_randombytes(k, 32);
+    memset(&N[nn], 0, sizeof N[nn]);
+    axis_device_init(&N[nn].d, k, 8);
+    N[nn].ep = ep_of(nn);
+    nn++;
+}
+// a knows b (with b's endpoint if with_ep)
+static axis_dpeer *know(int a, int b, int with_ep) {
+    axis_endpoint e = ep_of(b);
+    return axis_device_add_peer(&N[a].d, N[b].d.id.pub, NULL, with_ep ? &e : NULL);
+}
+static axis_dpeer *peer_of(int a, int b) {
+    for (size_t i = 0; i < N[a].d.npeers; i++)
+        if (!memcmp(N[a].d.peers[i].hs.pub, N[b].d.id.pub, 32)) return &N[a].d.peers[i];
+    return NULL;
+}
+
+// a sends one data packet to peer b; returns 1 if it had a key
+static int send_data(int a, int b) {
+    axis_dpeer *p = peer_of(a, b);
+    axis_out o;
+    axis_keypair *kp = axis_device_tx(&N[a].d, p, T, &o);
+    emit(a, &o);
+    if (!kp || !p->have_ep) return 0;
+    uint8_t m[64] = {0};
+    axis_buf bf = {m, 4, sizeof m};
+    memcpy(m + AXIS_HDR_LEN, "data", 4);
+    axis_seal_batch(kp, &bf, 1);
+    enqueue(a, &p->ep, m, bf.len);
+    return 1;
+}
+
+static void deliver(void) {
+    while (qh != qt) {
+        pkt p = Q[qh++ % 256];
+        node *n = &N[p.to];
+        if (n->drop_in) continue;
+        int t = axis_msg_type(p.m, p.len);
+        if (t == AXIS_MSG_DATA) {
+            uint32_t idx;
+            axis_dpeer *peer;
+            axis_peek_index(p.m, p.len, &idx);
+            axis_keypair *kp = axis_device_rx(&n->d, idx, T, &peer);
+            uint8_t st;
+            axis_buf bf = {p.m, (uint32_t)p.len, sizeof p.m};
+            if (kp && axis_open_batch(kp, &bf, 1, &st) == 1) {
+                axis_device_rx_ok(&n->d, peer, kp, &p.from);
+                if (bf.len) {
+                    n->got_data++;
+                    for (int i = 0; i < nn; i++)
+                        if (!memcmp(peer->hs.pub, N[i].d.id.pub, 32)) n->got_from[i]++;
+                }
+            }
+            continue;
+        }
+        axis_out o;
+        int rc;
+        axis_dpeer *peer = axis_device_control(&n->d, T, n->under_load, p.m, p.len, &p.from, &o, &rc);
+        emit(p.to, &o);
+        if (peer && axis_dpeer_take_keepalive(peer)) { // confirm the new key at once
+            axis_keypair *kp = axis_device_tx(&n->d, peer, T, &o);
+            uint8_t m[64] = {0};
+            axis_buf bf = {m, 0, sizeof m};
+            if (kp && axis_seal_batch(kp, &bf, 1)) enqueue(p.to, &peer->ep, m, bf.len);
+        }
+    }
+}
+
+static void reset(int nodes) {
+    for (int i = 0; i < nn; i++) axis_device_free(&N[i].d);
+    nn = 0, qh = qt = 0;
+    T = 1765000000ULL * S;
+    for (int i = 0; i < nodes; i++) add_node();
+}
+
+int main(void) {
+    // 1. on demand: A knows B's address, B only A's key
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    CHECK(send_data(0, 1) == 0); // no key yet: initiation goes out, data is dropped
+    deliver();
+    CHECK(send_data(0, 1) == 1 && send_data(1, 0) == 1); // B learned A's address from the handshake
+    deliver();
+    CHECK(N[1].got_data == 1 && N[0].got_data == 1);
+    CHECK(peer_of(1, 0)->cur && !peer_of(1, 0)->next); // B confirmed via the keepalive
+
+    // 2. concurrent initiation: both send first; both directions work afterwards
+    reset(2);
+    know(0, 1, 1), know(1, 0, 1);
+    send_data(0, 1), send_data(1, 0);
+    deliver();
+    CHECK(peer_of(0, 1)->handshakes == 2 && peer_of(1, 0)->handshakes == 2);
+    for (int i = 0; i < 5; i++) send_data(0, 1), send_data(1, 0), deliver();
+    CHECK(N[0].got_data == 5 && N[1].got_data == 5);
+
+    // 3. many peers: A with B and C; attribution by authenticated key, no cross-opening
+    reset(3);
+    know(0, 1, 1), know(0, 2, 1), know(1, 0, 0), know(2, 0, 0);
+    send_data(0, 1), send_data(0, 2), deliver();
+    send_data(0, 1), send_data(0, 2), send_data(1, 0), send_data(2, 0), send_data(2, 0), deliver();
+    CHECK(N[1].got_from[0] == 1 && N[2].got_from[0] == 1 && N[0].got_from[1] == 1 && N[0].got_from[2] == 2);
+    { // a packet for C fed to B does not open
+        axis_out o;
+        axis_keypair *kp = axis_device_tx(&N[0].d, peer_of(0, 2), T, &o);
+        uint8_t m[64] = {0};
+        axis_buf bf = {m, 4, sizeof m};
+        axis_seal_batch(kp, &bf, 1);
+        uint32_t idx;
+        axis_dpeer *peer;
+        axis_peek_index(m, bf.len, &idx);
+        CHECK(axis_device_rx(&N[1].d, idx, T, &peer) == NULL);
+    }
+
+    // 4. rekey: the initiator of the current key rekeys after 120 s; old packets still open
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver(), send_data(0, 1), deliver();
+    T += 125 * S;
+    axis_out o, oa;
+    axis_keypair *old = axis_device_tx(&N[0].d, peer_of(0, 1), T, &oa);
+    CHECK(oa.len == AXIS_HS_INIT_LEN); // A was the initiator: it rekeys
+    uint8_t m[64] = {0};
+    axis_buf bf = {m, 4, sizeof m};
+    axis_seal_batch(old, &bf, 1);
+    axis_keypair *k1 = axis_device_tx(&N[1].d, peer_of(1, 0), T, &o);
+    CHECK(k1 && o.len == 0); // B was the responder: no rekey at 120 s
+    emit(0, &oa), deliver();
+    CHECK(axis_device_tx(&N[0].d, peer_of(0, 1), T, &o) != old);
+    {
+        uint32_t idx;
+        axis_dpeer *peer;
+        uint8_t st;
+        axis_peek_index(m, bf.len, &idx);
+        axis_keypair *kp = axis_device_rx(&N[1].d, idx, T, &peer);
+        CHECK(kp && axis_open_batch(kp, &bf, 1, &st) == 1);
+    }
+
+    // 5. takeover: A goes silent; B rekeys once the key is 165 s old even as responder
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    T += 166 * S;
+    CHECK(axis_device_tx(&N[1].d, peer_of(1, 0), T, &o) && o.len == AXIS_HS_INIT_LEN);
+    emit(1, &o), deliver();
+    CHECK(peer_of(1, 0)->cur->we_initiated == 1);
+
+    // 6. expiry: after 180 s nothing is sent with the old key
+    T += 181 * S;
+    N[0].drop_in = 1;
+    CHECK(axis_device_tx(&N[1].d, peer_of(1, 0), T, &o) == NULL && o.len == AXIS_HS_INIT_LEN);
+
+    // 9. retry every 5 s, give up after 90 s (A drops everything)
+    deliver();
+    int sent = 0;
+    for (int s = 1; s <= 100; s++) {
+        T += S;
+        axis_device_tick(&N[1].d, peer_of(1, 0), T, &o);
+        sent += o.len != 0;
+    }
+    CHECK(sent >= 16 && sent <= 18 && !peer_of(1, 0)->hs.pending);
+    N[0].drop_in = 0;
+
+    // 7. cookies: B under load answers the first initiation with a cookie (no DH), A resends
+    //    with mac2 at once, B accepts. A spoofed source cannot reuse A's mac2.
+    reset(3);
+    know(0, 1, 1), know(1, 0, 0);
+    N[1].under_load = 1;
+    send_data(0, 1);
+    pkt init = Q[qh % 256];
+    deliver();
+    CHECK(N[1].d.stat_cookies_sent == 1 && peer_of(0, 1)->cur); // handshake completed after one cookie
+    CHECK(AXIS_COOKIE_LEN < AXIS_HS_INIT_LEN);                   // no amplification
+    {
+        uint64_t before = N[1].d.stat_cookies_sent;
+        // node 2 replays A's (mac2-less) first initiation from its own address
+        enqueue(2, &N[1].ep, init.m, init.len);
+        Q[(qt - 1) % 256].from = N[2].ep;
+        deliver();
+        CHECK(N[1].d.stat_cookies_sent == before + 1); // only a cookie, no handshake work
+        // a tampered cookie reply changes nothing
+        axis_dpeer *pa = peer_of(0, 1);
+        uint8_t saved[16];
+        memcpy(saved, pa->cookie, 16);
+        uint8_t fake[AXIS_COOKIE_LEN] = {AXIS_MSG_COOKIE, AXIS_PROTOCOL_VERSION};
+        memcpy(fake + 4, &pa->cur->kp.local_index, 4);
+        axis_out o2;
+        int rc;
+        axis_device_control(&N[0].d, T, 0, fake, sizeof fake, &N[1].ep, &o2, &rc);
+        CHECK(rc != 0 && !memcmp(saved, pa->cookie, 16) && o2.len == 0);
+    }
+
+    // 8. unknown identity: a node B never heard of is refused
+    reset(3);
+    know(2, 1, 1); // C knows B, B does not know C
+    send_data(2, 1), deliver();
+    CHECK(N[1].d.stat_rejected == 1 && !peer_of(2, 1)->cur);
+
+    reset(0);
+    if (fails) { printf("device: %d FAILED\n", fails); return 1; }
+    printf("device: all passed\n");
+    return 0;
+}

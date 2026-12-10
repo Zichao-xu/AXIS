@@ -55,7 +55,9 @@ static int hs_open(const uint8_t k[32], const uint8_t h[32], uint8_t *out, const
 
 int axis_msg_type(const uint8_t *m, size_t len) {
     if (len < 4) return -1;
-    if (m[0] == AXIS_MSG_DATA && !(m[1] | m[2] | m[3])) return AXIS_MSG_DATA;
+    if (m[1] != AXIS_PROTOCOL_VERSION || m[2] | m[3]) return -1;
+    if (m[0] == AXIS_MSG_DATA && len >= AXIS_OVERHEAD) return AXIS_MSG_DATA;
+    if (m[0] == AXIS_MSG_COOKIE && len == AXIS_COOKIE_LEN) return AXIS_MSG_COOKIE;
     if (m[0] == AXIS_MSG_INIT && len == AXIS_HS_INIT_LEN) return AXIS_MSG_INIT;
     if (m[0] == AXIS_MSG_RESP && len == AXIS_HS_RESP_LEN) return AXIS_MSG_RESP;
     return -1;

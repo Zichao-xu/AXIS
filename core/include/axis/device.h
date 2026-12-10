@@ -1,0 +1,97 @@
+// AXIS device (D004): one identity, many peers, symmetric handshakes, cookie DoS defence.
+// I/O-free and clock-free. The caller owns sockets, time, the "under load" signal and the
+// mapping from inner packets to peers (no routing table here).
+//
+// Not thread-safe: serialise calls with one lock. Keypair pointers handed out stay valid
+// until that peer has completed AXIS_PEER_SLOTS - 3 more handshakes (slots are recycled
+// oldest-first and never while current / previous / next).
+#pragma once
+#include "axis/dataplane.h"
+#include "axis/handshake.h"
+
+#define AXIS_REKEY_AFTER_TIME_NS (120ULL * 1000000000ULL)
+#define AXIS_REJECT_AFTER_TIME_NS (180ULL * 1000000000ULL)
+#define AXIS_REKEY_TIMEOUT_NS (5ULL * 1000000000ULL)
+#define AXIS_REKEY_ATTEMPT_TIME_NS (90ULL * 1000000000ULL)
+#define AXIS_TAKEOVER_TIME_NS (AXIS_REJECT_AFTER_TIME_NS - 15ULL * 1000000000ULL) // either side rekeys
+#define AXIS_COOKIE_SECRET_LIFE_NS (120ULL * 1000000000ULL)
+#define AXIS_PEER_SLOTS 6
+#define AXIS_ENDPOINT_MAX 28
+
+typedef struct {
+    uint8_t len;
+    uint8_t b[AXIS_ENDPOINT_MAX];
+} axis_endpoint; // opaque to the core (e.g. a sockaddr)
+
+typedef struct axis_dpeer axis_dpeer;
+
+typedef struct {
+    axis_keypair kp;
+    axis_dpeer *peer;
+    uint64_t born_ns;
+    int in_use, we_initiated;
+} axis_slot;
+
+struct axis_dpeer {
+    axis_peer hs; // handshake config and the initiator's in-flight state
+    axis_endpoint ep;
+    int have_ep;
+    axis_slot *cur, *prev, *next;
+    axis_slot slots[AXIS_PEER_SLOTS];
+    uint64_t attempt_start_ns, last_init_ns; // current initiation attempt
+    uint8_t init_msg[AXIS_HS_INIT_LEN];      // last initiation, for resending with mac2
+    uint8_t sent_mac1[16];                   // mac1 of our last handshake message (cookie AD)
+    uint8_t cookie[16];
+    uint64_t cookie_ns; // 0 = none
+    uint8_t cookie_key[32]; // HASH("cookie--" || peer pub): opens cookie replies from this peer
+    int need_keepalive;
+    uint64_t handshakes;
+};
+
+typedef struct {
+    uint32_t idx;
+    uint8_t kind; // 0 empty, 1 pending initiation (peer), 2 keypair slot, 3 tombstone
+    void *ptr;
+} axis_index_entry;
+
+typedef struct {
+    axis_identity id;
+    axis_dpeer *peers;
+    size_t npeers, maxpeers;
+    axis_index_entry *index;
+    size_t index_cap; // power of two
+    uint8_t cookie_key[32]; // HASH("cookie--" || our pub): seals cookie replies we send
+    uint8_t cookie_secret[32];
+    uint64_t cookie_secret_ns;
+    uint64_t cookie_nonce; // random start, +1 per cookie reply (never repeats in a process)
+    uint64_t stat_cookies_sent, stat_rejected;
+} axis_device;
+
+// A message the core wants sent.
+typedef struct {
+    axis_dpeer *peer;
+    axis_endpoint to;
+    size_t len; // 0 = nothing
+    uint8_t msg[AXIS_HS_INIT_LEN];
+} axis_out;
+
+int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers);
+void axis_device_free(axis_device *d);
+axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep);
+
+// A received handshake or cookie message (type 1, 2, 3). May fill *out with a reply.
+// Returns the peer it concerned (authenticated) or NULL; *rc gets AXIS_HS_* (0 = ok).
+axis_dpeer *axis_device_control(axis_device *d, uint64_t now_ns, int under_load, const uint8_t *msg, size_t len,
+                                const axis_endpoint *from, axis_out *out, int *rc);
+
+// Receive data: keypair (and peer) for a receiver index, NULL if unknown or expired.
+axis_keypair *axis_device_rx(axis_device *d, uint32_t receiver_index, uint64_t now_ns, axis_dpeer **peer);
+// After authenticating data under kp from `from`: endpoint update, key confirmation.
+void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from);
+
+// Send data to p: the keypair to use (NULL: none yet). May fill *out with an initiation.
+axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
+// Periodic work for peer i (retries, takeover rekeys). Call for every peer about once a second.
+void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
+// 1 once after a completed initiation: send one (empty) data packet so the peer confirms.
+int axis_dpeer_take_keepalive(axis_dpeer *p);

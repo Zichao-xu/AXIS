@@ -7,7 +7,6 @@
 
 #include "axis/dataplane.h"
 #include "axis/handshake.h"
-#include "axis/session.h"
 
 #ifdef AXIS_TEST_OPENSSL
 #include <openssl/evp.h>
@@ -211,65 +210,6 @@ static void test_handshake(void) {
     }
 }
 
-// send one data packet a -> b, return 1 if b opens it
-static int xfer(axis_session *a, axis_session *b, uint64_t now) {
-    axis_keypair *t = axis_session_tx(a, now);
-    if (!t) return 0;
-    uint8_t pkt[64] = {0}, st;
-    axis_buf bf = {pkt, 4, sizeof pkt};
-    memcpy(pkt + AXIS_HDR_LEN, "ping", 4);
-    axis_seal_batch(t, &bf, 1);
-    uint32_t idx;
-    axis_peek_index(pkt, bf.len, &idx);
-    axis_keypair *r = axis_session_rx(b, idx, now);
-    if (!r || axis_open_batch(r, &bf, 1, &st) != 1) return 0;
-    axis_session_confirmed(b, r);
-    return 1;
-}
-
-static void test_session(void) {
-    static axis_identity I, R;
-    static axis_session si, sr;
-    axis_identity_generate(&I), axis_identity_generate(&R);
-    CHECK(axis_session_init(&si, &I, R.pub, NULL, 1) == 0 && axis_session_init(&sr, &R, I.pub, NULL, 0) == 0);
-    uint8_t m1[AXIS_HS_INIT_LEN], m2[AXIS_HS_RESP_LEN];
-    uint64_t t = 1765000000ULL * 1000000000ULL, S = 1000000000ULL;
-    CHECK(axis_session_tx(&si, t) == NULL && axis_session_poll(&sr, t, m1) == 0); // responder never initiates
-    CHECK(axis_session_poll(&si, t, m1) == AXIS_HS_INIT_LEN);
-    CHECK(axis_session_poll(&si, t + S, m1) == 0);                               // waiting for the answer
-    CHECK(axis_session_poll(&si, t + 5 * S, m1) == AXIS_HS_INIT_LEN);            // retry after 5 s
-    CHECK(axis_session_handshake(&sr, t + 5 * S, m1, sizeof m1, m2) == AXIS_HS_RESP_LEN);
-    CHECK(axis_session_tx(&sr, t + 5 * S) == NULL);                              // not before confirmation
-    CHECK(axis_session_handshake(&si, t + 5 * S, m2, sizeof m2, m2) == 0);
-    CHECK(axis_session_take_keepalive(&si) == 1 && axis_session_take_keepalive(&si) == 0);
-    CHECK(xfer(&si, &sr, t + 5 * S));                                            // keepalive confirms
-    CHECK(xfer(&sr, &si, t + 6 * S) && xfer(&si, &sr, t + 6 * S));
-    CHECK(axis_session_poll(&si, t + 60 * S, m1) == 0);                          // no rekey yet
-    // rekey at 2 minutes; a packet sealed under the old key still opens after the switch
-    uint64_t t2 = t + 126 * S;
-    axis_keypair *old = axis_session_tx(&si, t2);
-    uint8_t pkt[64] = {0}, st;
-    axis_buf bf = {pkt, 4, sizeof pkt};
-    axis_seal_batch(old, &bf, 1);
-    CHECK(axis_session_poll(&si, t2, m1) == AXIS_HS_INIT_LEN);
-    CHECK(axis_session_handshake(&sr, t2, m1, sizeof m1, m2) == AXIS_HS_RESP_LEN);
-    CHECK(axis_session_handshake(&si, t2, m2, sizeof m2, m2) == 0);
-    CHECK(axis_session_tx(&si, t2) != old);
-    CHECK(xfer(&si, &sr, t2) && xfer(&sr, &si, t2));
-    uint32_t idx;
-    axis_peek_index(pkt, bf.len, &idx);
-    axis_keypair *r = axis_session_rx(&sr, idx, t2);
-    CHECK(r && axis_open_batch(r, &bf, 1, &st) == 1);
-    // a replayed initiation is refused
-    CHECK(axis_session_handshake(&sr, t2, m1, sizeof m1, m2) == AXIS_HS_EREPLAY);
-    // no answer for 3 minutes: keys expire, sending stops, initiations keep going out
-    uint64_t t3 = t2 + 181 * S;
-    CHECK(axis_session_tx(&si, t3) == NULL && axis_session_tx(&sr, t3) == NULL);
-    CHECK(axis_session_poll(&si, t3, m1) == AXIS_HS_INIT_LEN);
-    CHECK(si.handshakes == 2 && sr.handshakes == 2);
-    axis_session_wipe(&si), axis_session_wipe(&sr);
-}
-
 static void bench(void) {
     static axis_identity I, R;
     static axis_peer iR, rI;
@@ -319,7 +259,6 @@ int main(void) {
     printf("  x25519 / ML-KEM-768 / SHA3 / HMAC: match OpenSSL %s\n", OpenSSL_version(OPENSSL_VERSION));
 #endif
     test_handshake();
-    test_session();
     bench();
     if (fails) { printf("handshake: %d FAILED\n", fails); return 1; }
     printf("handshake: all passed\n");

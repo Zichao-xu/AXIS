@@ -4,7 +4,7 @@
 //
 // Wire format of a data packet (all little-endian):
 //   0      1        4               8                16            16+len
-//   | type | 0 0 0  | receiver idx  | counter (u64)  | ciphertext  | tag (16) |
+//   | type | ver 0 0 | receiver idx | counter (u64)  | ciphertext  | tag (16) |
 // The 16-byte header is the AEAD associated data; counter is the AEAD nonce.
 #pragma once
 #include <stdatomic.h>
@@ -13,6 +13,7 @@
 
 #include "axis/aead.h"
 
+#define AXIS_PROTOCOL_VERSION 1 // byte 1 of every AXIS message (D004)
 #define AXIS_MSG_DATA 4
 #define AXIS_HDR_LEN 16
 #define AXIS_OVERHEAD (AXIS_HDR_LEN + AXIS_TAG_LEN)

@@ -4,14 +4,18 @@
 #   make linux-x86  x86_64 Linux (gcc; AEAD via OpenSSL EVP fallback, -lcrypto)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 INC := -Iinclude -Isrc -Iarch/aarch64
-SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/session.c
+SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c
 ASM_PQ := src/pq_asm.S
 ASM_MAC := $(wildcard arch/aarch64/*-ios64.S)
 ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
 OPENSSL ?= /opt/homebrew/opt/openssl@3
 OUT ?= build
 
-all: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/axis-tun
+all: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/axis-tun
+
+$(OUT)/test_device: $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_device.c include/axis/device.h
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_device.c
 
 $(OUT)/test_hs: $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_hs.c include/axis/handshake.h include/axis/crypto.h
 	mkdir -p $(OUT)
@@ -51,10 +55,11 @@ $(OUT)/x86/test_core: $(SRC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) tests/test_core.c -lcrypto
 
-test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs
+test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device
 	$(OUT)/test_core
 	$(OUT)/test_offload
 	$(OUT)/test_hs
+	$(OUT)/test_device
 
 clean:
 	rm -rf $(OUT)

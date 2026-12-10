@@ -6,10 +6,17 @@
 #include <stdint.h>
 
 #include "axis/crypto.h"
+#include "axis/dataplane.h"
 
-#define AXIS_HS_VERSION 1
+#define AXIS_HS_VERSION AXIS_PROTOCOL_VERSION
 #define AXIS_MSG_INIT 1
 #define AXIS_MSG_RESP 2
+#define AXIS_MSG_COOKIE 3
+#define AXIS_COOKIE_LEN 48
+#define AXIS_HS_INIT_MAC1 1300 // mac1 / mac2 offsets (each 16 bytes)
+#define AXIS_HS_INIT_MAC2 1316
+#define AXIS_HS_RESP_MAC1 1148
+#define AXIS_HS_RESP_MAC2 1164
 #define AXIS_HS_INIT_LEN 1332
 #define AXIS_HS_RESP_LEN 1180
 #define AXIS_TAI64N_LEN 12
@@ -51,7 +58,7 @@ typedef struct {
     const uint8_t *kem_pk;         // points into the message buffer
 } axis_hs_init;
 
-enum { AXIS_HS_OK = 0, AXIS_HS_EFORMAT = -1, AXIS_HS_EMAC1 = -2, AXIS_HS_EAUTH = -3, AXIS_HS_ESTATE = -4, AXIS_HS_ECRYPTO = -5, AXIS_HS_EREPLAY = -6 };
+enum { AXIS_HS_OK = 0, AXIS_HS_EFORMAT = -1, AXIS_HS_EMAC1 = -2, AXIS_HS_EAUTH = -3, AXIS_HS_ESTATE = -4, AXIS_HS_ECRYPTO = -5, AXIS_HS_EREPLAY = -6, AXIS_HS_ECOOKIE = -7 };
 
 int axis_identity_init(axis_identity *id, const uint8_t priv[32]);
 int axis_identity_generate(axis_identity *id);

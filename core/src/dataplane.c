@@ -47,7 +47,7 @@ size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, axis_buf *bufs, size_
         uint8_t *h = b->data;
         uint32_t len = b->len;
         uint64_t ctr = base + i;
-        h[0] = AXIS_MSG_DATA, h[1] = h[2] = h[3] = 0;
+        h[0] = AXIS_MSG_DATA, h[1] = AXIS_PROTOCOL_VERSION, h[2] = h[3] = 0;
         put32(h + 4, kp->remote_index);
         put64(h + 8, ctr);
         axis_aead_seal(tx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
@@ -58,7 +58,7 @@ size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, axis_buf *bufs, size_
 }
 
 int axis_peek_index(const uint8_t *data, size_t len, uint32_t *receiver_index) {
-    if (len < AXIS_OVERHEAD || data[0] != AXIS_MSG_DATA || data[1] | data[2] | data[3]) return -1;
+    if (len < AXIS_OVERHEAD || data[0] != AXIS_MSG_DATA || data[1] != AXIS_PROTOCOL_VERSION || data[2] | data[3]) return -1;
     *receiver_index = get32(data + 4);
     return 0;
 }

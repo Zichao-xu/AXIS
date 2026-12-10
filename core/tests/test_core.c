@@ -153,7 +153,7 @@ static void test_dataplane(void) {
     CHECK(axis_seal_batch(&a, (axis_buf[]){{p, 0, 2048}}, 1) == 1); // fresh packet, counter 16
     uint8_t q[64];
     memcpy(q, p, 32);
-    q[1] = 1; // reserved bytes must be zero
+    q[2] = 1; // reserved bytes must be zero
     one = (axis_buf){q, 32, 64};
     CHECK(axis_open_batch(&b, &one, 1, st) == 0 && st[0] == AXIS_EFORMAT);
     memcpy(q, p, 32);
