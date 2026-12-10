@@ -4,7 +4,7 @@
 #   make linux-x86  x86_64 Linux (gcc; AEAD via OpenSSL EVP fallback, -lcrypto)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 INC := -Iinclude -Isrc -Iarch/aarch64
-SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c
+SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/session.c
 ASM_PQ := src/pq_asm.S
 ASM_MAC := $(wildcard arch/aarch64/*-ios64.S)
 ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
