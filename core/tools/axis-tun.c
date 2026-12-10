@@ -12,8 +12,11 @@
 //
 //   axis-tun genkey FILE      # new identity: private key to FILE (0600), prints the public key
 //   axis-tun pubkey FILE      # prints the public key of FILE
-//   axis-tun -k FILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSK_FILE] [-l PORT] [-L] -a LOCAL_IP -P PEER_IP
+//   axis-tun -k FILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSK_FILE] [-l PORT] [-L] [-j LANES] [-c WORKERS]
+//            [-A SECONDS] -a LOCAL_IP -P PEER_IP
+//     HOST may be an IPv6 address in brackets; sockets are dual-stack (IPv4 as ::ffff:a.b.c.d)
 //     -L: treat every handshake as "under load" (forces the cookie round trip; for testing)
+//     -j / -c: lanes and crypto workers (Linux, D007); -A: persistent keepalive interval
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -207,19 +210,28 @@ static uint64_t now_ns(void) { // wall clock: TAI64N timestamps must grow across
     return (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec;
 }
 
-static void ep_of(axis_endpoint *e, const struct sockaddr_in *sa) {
+// one dual-stack socket family for everything: IPv4 peers appear as ::ffff:a.b.c.d, so an
+// endpoint is always a sockaddr_in6 (28 bytes = AXIS_ENDPOINT_MAX)
+static int udp6_socket(void) {
+    int s = socket(AF_INET6, SOCK_DGRAM, 0), off = 0;
+    if (s < 0) die("socket(AF_INET6)");
+    setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);
+    return s;
+}
+
+static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
     memset(e, 0, sizeof *e);
     e->len = sizeof *sa;
     memcpy(e->b, sa, sizeof *sa);
 }
 
-static void send_to(tun_ctx *c, const void *m, size_t len, const struct sockaddr_in *to) {
+static void send_to(tun_ctx *c, const void *m, size_t len, const struct sockaddr_in6 *to) {
     if (sendto(c->us, m, len, 0, (const struct sockaddr *)to, sizeof *to) < 0) ADD(c->tx_drop, 1);
 }
 
 static void send_out(tun_ctx *c, const axis_out *o) {
     if (!o->len) return;
-    struct sockaddr_in to;
+    struct sockaddr_in6 to;
     memcpy(&to, o->to.b, sizeof to);
     send_to(c, o->msg, o->len, &to);
     if (o->len == AXIS_HS1_LEN) ADD(c->hs_sent, 1);
@@ -237,7 +249,7 @@ static int route(tun_ctx *c, const uint8_t *ip, uint32_t len) {
 }
 
 // keypair and endpoint for sending to peer i; may start a handshake
-static axis_keypair *peer_tx(tun_ctx *c, int i, struct sockaddr_in *to) {
+static axis_keypair *peer_tx(tun_ctx *c, int i, struct sockaddr_in6 *to) {
     axis_out o;
     pthread_mutex_lock(&c->smu);
     axis_dpeer *p = &c->dev.peers[i];
@@ -255,7 +267,7 @@ static int under_load(tun_ctx *c, uint64_t now) {
     return c->force_load || ++c->load_n > 100;
 }
 
-static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in *from, uint64_t now) {
+static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in6 *from, uint64_t now) {
     axis_endpoint e;
     ep_of(&e, from);
     axis_out o;
@@ -287,7 +299,7 @@ static void ticks(tun_ctx *c) {
 #if !defined(__linux__)
 // Opens a received batch: control messages go to the device; data packets are opened in
 // runs of the same receiver index with the keypair that index names.
-static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct sockaddr_in *from, const uint8_t *src) {
+static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct sockaddr_in6 *from, const uint8_t *src) {
     uint64_t now = now_ns();
     for (size_t i = 0; i < n;) {
         int t = axis_msg_type(b[i].data, b[i].len);
@@ -312,12 +324,13 @@ static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct
             for (size_t k = i; k < j; k++) st[k] = AXIS_EINDEX;
         } else if (axis_open_batch(kp, &b[i], j - i, &st[i])) {
             size_t last = i;
+            int data = 0;
             for (size_t k = i; k < j; k++)
-                if (st[k] == AXIS_OK) last = k;
+                if (st[k] == AXIS_OK) last = k, data |= b[k].len > 0;
             axis_endpoint e;
             ep_of(&e, &from[src ? src[last] : last]);
             pthread_mutex_lock(&c->smu);
-            axis_device_rx_ok(&c->dev, peer, kp, &e); // roaming + key confirmation
+            axis_device_rx_ok(&c->dev, peer, kp, &e, now, data); // roaming + key confirmation + liveness
             pthread_mutex_unlock(&c->smu);
         }
         i = j;
@@ -369,7 +382,7 @@ static axis_aead *aead_for(int rx, axis_keypair *kp) {
     return e->used ? &e->a : (rx ? &kp->rx : &kp->tx);
 }
 
-typedef struct { int peer; axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in to; size_t off, n, last; } run_t;
+typedef struct { int peer; axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to; size_t off, n, last; } run_t;
 
 typedef struct {
     pjob h;
@@ -395,7 +408,7 @@ typedef struct {
     uint8_t mem[RXJGRO * RXBUF]; // 8 x 64 KB with GRO, 64 x 2 KB without
     struct mmsghdr mh[RXJMSG];
     struct iovec iv[RXJMSG];
-    struct sockaddr_in from[RXJMSG];
+    struct sockaddr_in6 from[RXJMSG];
     union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } cm[RXJMSG];
     axis_buf bufs[RXJPKT];
     uint8_t st[RXJPKT], src[RXJPKT];
@@ -411,7 +424,7 @@ static src_ring g_txr[MAXL], g_rxr[MAXL];
 
 // UDP GSO bursts: a run of equal-size packets, optionally ended by one shorter packet, leaves
 // in one message (the kernel walks the stack once per run)
-static void udp_send(txjob *j, int s, const struct sockaddr_in *pa, axis_buf *b, size_t n) {
+static void udp_send(txjob *j, int s, const struct sockaddr_in6 *pa, axis_buf *b, size_t n) {
     tun_ctx *c = j->c;
 retry:;
     size_t m = 0;
@@ -568,11 +581,13 @@ static void rx_deliver(pjob *h) {
         for (size_t i = u->off; i < u->off + u->n; i++)
             if (j->st[i] == AXIS_OK) last = i;
         if (last == SIZE_MAX) continue;
+        int data = 0;
+        for (size_t i = u->off; i < u->off + u->n; i++) data |= j->st[i] == AXIS_OK && j->bufs[i].len;
         axis_endpoint e;
         ep_of(&e, &j->from[j->src[last]]);
         int lane0 = j->bufs[last].data[15] == 0; // lanes >= 1 come from ephemeral ports (D007)
         pthread_mutex_lock(&c->smu);
-        axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL);
+        axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL, now_ns(), data);
         pthread_mutex_unlock(&c->smu);
     }
     size_t m = 0, bad = 0;
@@ -690,16 +705,15 @@ static void udp_tune(tun_ctx *c, int s) {
 static int udp_open(tun_ctx *c, int lport) {
     int port = lport;
     for (int r = 0; r < c->L; r++) {
-        int s = socket(AF_INET, SOCK_DGRAM, 0), one = 1;
-        if (s < 0) die("socket");
+        int s = udp6_socket(), one = 1;
         setsockopt(s, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
         udp_tune(c, s);
-        struct sockaddr_in la = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+        struct sockaddr_in6 la = {.sin6_family = AF_INET6, .sin6_port = htons((uint16_t)port), .sin6_addr = IN6ADDR_ANY_INIT};
         if (bind(s, (struct sockaddr *)&la, sizeof la) < 0) die("bind");
         if (r == 0) { // an ephemeral listening port: the rest of the group joins the same one
             socklen_t sl = sizeof la;
             getsockname(s, (struct sockaddr *)&la, &sl);
-            port = ntohs(la.sin_port);
+            port = ntohs(la.sin6_port);
         }
         c->rs[r] = s;
     }
@@ -716,10 +730,9 @@ static int udp_open(tun_ctx *c, int lport) {
         fprintf(stderr, "axis-tun: reuseport BPF unavailable (%s): lanes spread by hash\n", strerror(errno));
     c->us = c->ss[0] = c->rs[0]; // lane 0 and every handshake message leave from the listening port
     for (int l = 1; l < c->L; l++) { // lanes >= 1: own ephemeral source port = own outer 5-tuple
-        int s = socket(AF_INET, SOCK_DGRAM, 0);
-        if (s < 0) die("socket");
+        int s = udp6_socket();
         udp_tune(c, s);
-        struct sockaddr_in la = {.sin_family = AF_INET};
+        struct sockaddr_in6 la = {.sin6_family = AF_INET6, .sin6_addr = IN6ADDR_ANY_INIT};
         if (bind(s, (struct sockaddr *)&la, sizeof la) < 0) die("bind");
         c->ss[l] = s;
     }
@@ -776,7 +789,7 @@ static void *tx_loop(void *arg) {
                 else if (r < 0 && pi == 0) c->tx_noroute++;
             }
             if (!m) continue;
-            struct sockaddr_in to;
+            struct sockaddr_in6 to;
             axis_keypair *kp = peer_tx(c, pi, &to);
             if (!kp) { c->tx_nokey += m; continue; }
             size_t s = axis_seal_batch(kp, sub, m);
@@ -793,7 +806,7 @@ static void *tx_loop(void *arg) {
 static void *rx_loop(void *arg) {
     tun_ctx *c = arg;
     static uint8_t mem[BATCH][BUFSZ];
-    struct sockaddr_in from[BATCH];
+    struct sockaddr_in6 from[BATCH];
     axis_buf bufs[BATCH];
     uint8_t st[BATCH];
     while (!g_stop) {
@@ -824,14 +837,21 @@ static void *rx_loop(void *arg) {
 }
 #endif
 
-static int resolve(const char *hostport, struct sockaddr_in *out) {
+// HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
+static int resolve(const char *hostport, struct sockaddr_in6 *out) {
     char host[128];
     snprintf(host, sizeof host, "%s", hostport);
-    char *colon = strrchr(host, ':');
+    char *colon = strrchr(host, ':'), *h = host;
     if (!colon) return -1;
     *colon = 0;
-    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM}, *res;
-    if (getaddrinfo(host, colon + 1, &hints, &res)) return -1;
+    if (*h == '[') {
+        h++;
+        char *e = strchr(h, ']');
+        if (!e) return -1;
+        *e = 0;
+    }
+    struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL}, *res;
+    if (getaddrinfo(h, colon + 1, &hints, &res)) return -1;
     memcpy(out, res->ai_addr, sizeof *out);
     freeaddrinfo(res);
     return 0;
@@ -842,8 +862,8 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
     static tun_ctx c;
     const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *peers[16];
-    int lport = 0, opt, np = 0, lanes = 0, pool = -1;
-    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Lj:c:")) != -1) {
+    int lport = 0, opt, np = 0, lanes = 0, pool = -1, keepalive = 0;
+    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Lj:c:A:")) != -1) {
         if (opt == 'k') keyf = optarg;
         else if (opt == 'K' && np < 16) peers[np++] = optarg;
         else if (opt == 's') pskf = optarg;
@@ -853,10 +873,12 @@ int main(int argc, char **argv) {
         else if (opt == 'L') c.force_load = 1;
         else if (opt == 'j') lanes = atoi(optarg);
         else if (opt == 'c') pool = atoi(optarg);
+        else if (opt == 'A') keepalive = atoi(optarg);
     }
     if (!keyf || !np || !addr || !paddr) {
         fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE |\n"
-                        "       -k KEYFILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSKFILE] [-l PORT] [-L] [-j LANES] [-c WORKERS] -a LOCAL_IP -P PEER_IP\n");
+                        "       -k KEYFILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSKFILE] [-l PORT] [-L] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n"
+                        "       HOST may be [IPv6]; -A: persistent keepalive for every peer (behind NAT)\n");
         return 2;
     }
     pthread_mutex_init(&c.smu, NULL);
@@ -872,13 +894,15 @@ int main(int argc, char **argv) {
         if (eq) *eq++ = 0;
         if (at) *at++ = 0;
         uint8_t pub[32];
-        struct sockaddr_in sa;
+        struct sockaddr_in6 sa;
         axis_endpoint e;
         if (strlen(spec) != 64 || parse_hex(spec, pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
         if (at && resolve(at, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, at); return 2; }
         if (at) ep_of(&e, &sa);
         if (eq && inet_pton(AF_INET, eq, &c.inner[i]) != 1) { fprintf(stderr, "peer %d: bad inner address %s\n", i, eq); return 2; }
-        if (!axis_device_add_peer(&c.dev, pub, pskf ? psk : NULL, at ? &e : NULL)) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
+        axis_dpeer *dp = axis_device_add_peer(&c.dev, pub, pskf ? psk : NULL, at ? &e : NULL);
+        if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
+        dp->keepalive_ns = (uint64_t)keepalive * 1000000000ULL;
     }
     c.npeers = np;
     axis_wipe(psk, 32);
@@ -896,12 +920,11 @@ int main(int argc, char **argv) {
             axis_aead_impl(), port, c.L, c.C, c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off", c.force_load ? ", forced under-load" : "");
 #else
     (void)lanes, (void)pool;
-    c.us = socket(AF_INET, SOCK_DGRAM, 0);
-    if (c.us < 0) die("socket");
+    c.us = udp6_socket();
     int big = 8 << 20;
     setsockopt(c.us, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
     setsockopt(c.us, SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
-    struct sockaddr_in la = {.sin_family = AF_INET, .sin_port = htons((uint16_t)lport), .sin_len = sizeof la};
+    struct sockaddr_in6 la = {.sin6_family = AF_INET6, .sin6_port = htons((uint16_t)lport), .sin6_addr = IN6ADDR_ANY_INIT, .sin6_len = sizeof la};
     if (bind(c.us, (struct sockaddr *)&la, sizeof la) < 0) die("bind");
     char ifn[64] = {0};
     c.tf = tun_open(ifn, sizeof ifn, &c.offload, 1, NULL);
@@ -909,7 +932,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d%s\n", ifn, np, axis_aead_impl(), lport, c.force_load ? ", forced under-load" : "");
 #endif
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
-        struct sockaddr_in to;
+        struct sockaddr_in6 to;
         peer_tx(&c, i, &to);
     }
     struct sigaction sa = {.sa_handler = on_sig};

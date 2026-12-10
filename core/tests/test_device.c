@@ -19,7 +19,7 @@ typedef struct {
     axis_device d;
     axis_endpoint ep;
     int under_load, drop_in, drop_type; // drop_type: drop the next incoming message of that type
-    uint64_t got_data, got_from[MAXN];
+    uint64_t got_data, got_keepalive, got_from[MAXN];
 } node;
 
 typedef struct {
@@ -104,7 +104,8 @@ static void deliver(void) {
             uint8_t st;
             axis_buf bf = {p.m, (uint32_t)p.len, sizeof p.m};
             if (kp && axis_open_batch(kp, &bf, 1, &st) == 1) {
-                axis_device_rx_ok(&n->d, peer, kp, &p.from);
+                axis_device_rx_ok(&n->d, peer, kp, &p.from, T, bf.len > 0);
+                if (!bf.len) n->got_keepalive++;
                 if (bf.len) {
                     n->got_data++;
                     for (int i = 0; i < nn; i++)
@@ -270,6 +271,69 @@ int main(void) {
         int rc;
         axis_device_control(&N[0].d, T, 0, fake, sizeof fake, &N[1].ep, &o2, &rc);
         CHECK(rc != 0 && !memcmp(saved, pa->cookie, 16) && o2.len == 0);
+    }
+
+    // 13. passive keepalive: B only receives; 10 s after A's last data B answers with an empty
+    // packet, and A does not answer that keepalive (no ping-pong)
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver(); // keyed data
+    {
+        axis_out o;
+        uint64_t ka0 = N[0].got_keepalive;
+        T += 5 * S, axis_device_tick(&N[1].d, peer_of(1, 0), T, &o);
+        CHECK(o.len == 0); // too early
+        T += 6 * S, axis_device_tick(&N[1].d, peer_of(1, 0), T, &o), emit(1, &o), deliver();
+        CHECK(N[0].got_keepalive == ka0 + 1);
+        uint64_t ka1 = N[1].got_keepalive;
+        for (int k = 0; k < 30; k++) {
+            T += S;
+            axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o);
+            axis_device_tick(&N[1].d, peer_of(1, 0), T, &o), emit(1, &o);
+            deliver();
+        }
+        CHECK(N[1].got_keepalive == ka1 && N[0].got_keepalive == ka0 + 1); // quiet afterwards
+    }
+
+    // 14. dead peer: A sends, B has vanished; 15 s later A starts a new handshake
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    {
+        axis_out o;
+        uint64_t hs = N[1].d.peers[0].handshakes;
+        N[1].drop_in = 1;
+        T += S, send_data(0, 1), deliver();
+        T += 10 * S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o);
+        CHECK(o.len == 0); // 11 s: still waiting
+        T += 5 * S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o);
+        CHECK(o.len == AXIS_HS1_LEN); // 16 s: new initiation
+        N[1].drop_in = 0, emit(0, &o), deliver(), deliver();
+        CHECK(N[1].d.peers[0].handshakes == hs + 1);
+        // a peer that answers is not declared dead
+        CHECK(send_data(0, 1));
+    deliver();
+        T += 2 * S, send_data(1, 0), deliver();
+        T += 14 * S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o);
+        CHECK(o.len != AXIS_HS1_LEN);
+    }
+
+    // 15. persistent keepalive every 25 s even with no traffic at all
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    peer_of(0, 1)->keepalive_ns = 25 * S;
+    {
+        axis_out o;
+        uint64_t ka = N[1].got_keepalive;
+        for (int k = 0; k < 60; k++) T += S, axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
+        CHECK(N[1].got_keepalive == ka + 2);
     }
 
     // 8. unknown identity: a node B never heard of is refused

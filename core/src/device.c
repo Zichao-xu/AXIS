@@ -304,8 +304,10 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t idx, uint64_t now, axis_dp
     return &s->kp;
 }
 
-void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from) {
+void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from, uint64_t now, int data) {
     if (from) set_ep(p, from); // NULL: confirm only, the source address is not the peer's (D007 lanes >= 1)
+    p->unanswered_ns = 0;      // the peer is alive
+    if (data) p->last_rx_data_ns = now ? now : 1;
     if (p->next && &p->next->kp == kp) { // the responder answered under the new key: confirmed
         p->prev = p->cur, p->cur = p->next, p->next = NULL;
         p->conf_pending = 0, p->attempt_start_ns = 0;
@@ -322,6 +324,10 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
               axis_keypair_tx_used(&c->kp) >= AXIS_REKEY_AFTER_MESSAGES;
     }
     if (due) initiate(d, p, now, out);
+    if (c) { // the caller sends data now
+        p->last_tx_ns = now;
+        if (!p->unanswered_ns) p->unanswered_ns = now ? now : 1;
+    }
     // never send under an unconfirmed key: before the responder answers under it, an active
     // attacker could have played the responder, and a later leak of its static key would expose
     // that data (formal/axis_hs3.pvm, -DFS -DEARLY_DATA; D005 section 6)
@@ -330,7 +336,22 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
 
 void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     out->len = 0;
-    if (!p->hs.stage && !p->conf_pending) return;
+    if (!p->hs.stage && !p->conf_pending) { // no handshake in flight: liveness of the current key
+        axis_slot *c = alive(p->cur, now) ? p->cur : NULL;
+        if (!c || !p->have_ep) return;
+        if (p->unanswered_ns && now - p->unanswered_ns >= AXIS_KEEPALIVE_NS + AXIS_REKEY_TIMEOUT_NS) {
+            p->unanswered_ns = 0; // data went out for 15 s and nothing came back: new handshake
+            initiate(d, p, now, out);
+            return;
+        }
+        int passive = p->last_rx_data_ns > p->last_tx_ns && now - p->last_rx_data_ns >= AXIS_KEEPALIVE_NS;
+        int persistent = p->keepalive_ns && now - p->last_tx_ns >= p->keepalive_ns;
+        if (passive || persistent) { // an empty data packet; not data, so it arms no dead-peer timer
+            confirm(c, &p->ep, out);
+            p->last_tx_ns = now;
+        }
+        return;
+    }
     if (now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     if (now - p->attempt_start_ns >= AXIS_REKEY_ATTEMPT_TIME_NS) { // give up until there is data again
         cancel_pending(d, p);

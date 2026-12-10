@@ -16,6 +16,7 @@
 #define AXIS_REKEY_ATTEMPT_TIME_NS (90ULL * 1000000000ULL)
 #define AXIS_TAKEOVER_TIME_NS (AXIS_REJECT_AFTER_TIME_NS - 15ULL * 1000000000ULL) // either side rekeys
 #define AXIS_COOKIE_SECRET_LIFE_NS (120ULL * 1000000000ULL)
+#define AXIS_KEEPALIVE_NS (10ULL * 1000000000ULL) // passive keepalive; dead peer after this + REKEY_TIMEOUT
 #define AXIS_PEER_SLOTS 6
 #define AXIS_ENDPOINT_MAX 28
 
@@ -48,6 +49,9 @@ struct axis_dpeer {
     uint64_t cookie_ns; // 0 = none
     uint8_t cookie_key[32]; // HASH("cookie--" || peer pub): opens cookie replies from this peer
     uint64_t handshakes;
+    // liveness (WireGuard semantics): last data we received / anything we sent, first data
+    // sent since we last heard from the peer, optional persistent keepalive (0 = off)
+    uint64_t last_rx_data_ns, last_tx_ns, unanswered_ns, keepalive_ns;
 };
 
 typedef struct {
@@ -91,11 +95,14 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now_ns, int under_load,
 
 // Receive data: keypair (and peer) for a receiver index, NULL if unknown or expired.
 axis_keypair *axis_device_rx(axis_device *d, uint32_t receiver_index, uint64_t now_ns, axis_dpeer **peer);
-// After authenticating data under kp from `from`: endpoint update, key confirmation.
-void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from);
+// After authenticating data under kp from `from` (NULL: no roaming update): endpoint update,
+// key confirmation, liveness. `data`: the run held a non-empty packet (keepalives do not
+// call for a keepalive back).
+void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from, uint64_t now_ns, int data);
 
 // Send data to p: the keypair to use (NULL: none yet). May fill *out with an initiation.
 // A new key is used only after the responder confirmed it (its first packet under that key).
 axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
-// Periodic work for peer i (retries, takeover rekeys). Call for every peer about once a second.
+// Periodic work for peer i: handshake retries / give-up, dead-peer detection (new handshake
+// after 15 s of unanswered data), passive and persistent keepalives. Call about once a second.
 void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
