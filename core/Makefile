@@ -21,7 +21,7 @@ $(OUT)/axis-tun: $(SRC) $(ASM_MAC) tools/axis-tun.c
 
 $(OUT)/test_core: $(SRC) $(ASM_MAC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -I$(OPENSSL)/include -DAXIS_TEST_OPENSSL -o $@ $(SRC) $(ASM_MAC) tests/test_core.c $(OPENSSL)/lib/libcrypto.a
+	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -I$(OPENSSL)/include -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_MAC) tests/test_core.c $(OPENSSL)/lib/libcrypto.a
 
 op: $(OUT)/op/test_core $(OUT)/op/axis-tun
 $(OUT)/op/axis-tun: $(SRC) $(ASM_LINUX) tools/axis-tun.c
@@ -29,7 +29,7 @@ $(OUT)/op/axis-tun: $(SRC) $(ASM_LINUX) tools/axis-tun.c
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -pthread -o $@ $(SRC) $(ASM_LINUX) tools/axis-tun.c
 $(OUT)/op/test_core: $(SRC) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
-	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_LINUX) tests/test_core.c
+	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -pthread -o $@ $(SRC) $(ASM_LINUX) tests/test_core.c
 
 linux-x86: $(OUT)/x86/test_core
 $(OUT)/x86/test_core: $(SRC) tests/test_core.c tests/kat.h

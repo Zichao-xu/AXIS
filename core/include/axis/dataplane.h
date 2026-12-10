@@ -34,6 +34,7 @@ typedef struct axis_keypair {
     uint32_t local_index;  // we receive packets addressed to this index
     uint32_t remote_index; // we address packets to the peer with this index
     _Atomic uint64_t tx_next;
+    atomic_flag replay_lock; // replay window is shared by all receive workers
     axis_replay replay;
 } axis_keypair;
 
@@ -60,6 +61,12 @@ size_t axis_seal_batch(axis_keypair *kp, axis_buf *bufs, size_t n);
 // Opens bufs[0..n) in place; status[i] is AXIS_OK or an error code. Returns the number of
 // packets accepted. Replay state is updated only for authenticated packets.
 size_t axis_open_batch(axis_keypair *kp, axis_buf *bufs, size_t n, uint8_t *status);
+
+// Multi-core variants: each worker passes its own AEAD copy (axis_aead_copy of kp->tx /
+// kp->rx); the counter is one atomic per batch and the replay window one lock per batch,
+// so any number of workers may seal / open on the same keypair concurrently.
+size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, axis_buf *bufs, size_t n);
+size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_t n, uint8_t *status);
 
 // Demultiplexing helper: returns 0 and the receiver index if buf looks like a data packet.
 int axis_peek_index(const uint8_t *data, size_t len, uint32_t *receiver_index);

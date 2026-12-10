@@ -24,6 +24,7 @@ int axis_keypair_init(axis_keypair *kp, const uint8_t tx_key[AXIS_KEY_LEN], cons
     kp->local_index = local_index;
     kp->remote_index = remote_index;
     atomic_init(&kp->tx_next, tx_first_counter);
+    atomic_flag_clear(&kp->replay_lock);
     return 0;
 }
 
@@ -33,7 +34,9 @@ void axis_keypair_wipe(axis_keypair *kp) {
     memset(kp, 0, sizeof *kp);
 }
 
-size_t axis_seal_batch(axis_keypair *kp, axis_buf *bufs, size_t n) {
+size_t axis_seal_batch(axis_keypair *kp, axis_buf *bufs, size_t n) { return axis_seal_batch_on(kp, &kp->tx, bufs, n); }
+
+size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, axis_buf *bufs, size_t n) {
     if (!n) return 0;
     // one atomic per batch: the only serial step of the send path (SN01, E007 F3)
     uint64_t base = atomic_fetch_add_explicit(&kp->tx_next, n, memory_order_relaxed);
@@ -47,7 +50,7 @@ size_t axis_seal_batch(axis_keypair *kp, axis_buf *bufs, size_t n) {
         h[0] = AXIS_MSG_DATA, h[1] = h[2] = h[3] = 0;
         put32(h + 4, kp->remote_index);
         put64(h + 8, ctr);
-        axis_aead_seal(&kp->tx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
+        axis_aead_seal(tx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
                        h + AXIS_HDR_LEN + len);
         b->len = len + AXIS_OVERHEAD;
     }
@@ -88,26 +91,35 @@ int axis_replay_commit(axis_replay *r, uint64_t c) {
 }
 
 size_t axis_open_batch(axis_keypair *kp, axis_buf *bufs, size_t n, uint8_t *status) {
-    size_t ok = 0;
+    return axis_open_batch_on(kp, &kp->rx, bufs, n, status);
+}
+
+// Authenticate the whole batch without touching shared state, then commit every
+// authenticated counter under one lock (H-DP-07). A duplicate, inside the batch or against
+// another worker, is caught at commit; no unlocked pre-check, so no data race.
+size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_t n, uint8_t *status) {
     for (size_t i = 0; i < n; i++) {
         axis_buf *b = &bufs[i];
         uint32_t idx;
         if (axis_peek_index(b->data, b->len, &idx)) { status[i] = AXIS_EFORMAT; continue; }
         if (idx != kp->local_index) { status[i] = AXIS_EINDEX; continue; }
-        uint64_t ctr = get64(b->data + 8);
-        if (!axis_replay_check(&kp->replay, ctr)) { status[i] = AXIS_EREPLAY; continue; } // cheap pre-check
         uint32_t len = b->len - AXIS_OVERHEAD;
         uint8_t *h = b->data;
-        if (axis_aead_open(&kp->rx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
+        if (axis_aead_open(rx, get64(h + 8), h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
                            h + AXIS_HDR_LEN + len)) {
             status[i] = AXIS_EAUTH;
             continue;
         }
-        // commit only after authentication; a duplicate inside this batch is caught here
-        if (!axis_replay_commit(&kp->replay, ctr)) { status[i] = AXIS_EREPLAY; continue; }
-        b->len = len;
         status[i] = AXIS_OK;
+    }
+    size_t ok = 0;
+    while (atomic_flag_test_and_set_explicit(&kp->replay_lock, memory_order_acquire)) {}
+    for (size_t i = 0; i < n; i++) {
+        if (status[i] != AXIS_OK) continue;
+        if (!axis_replay_commit(&kp->replay, get64(bufs[i].data + 8))) { status[i] = AXIS_EREPLAY; continue; }
+        bufs[i].len -= AXIS_OVERHEAD;
         ok++;
     }
+    atomic_flag_clear_explicit(&kp->replay_lock, memory_order_release);
     return ok;
 }

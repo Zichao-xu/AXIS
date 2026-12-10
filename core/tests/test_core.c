@@ -1,5 +1,6 @@
 // AXIS core tests. Build with -DAXIS_TEST_OPENSSL to also cross-check the AEAD against
 // OpenSSL EVP over many lengths (and to regenerate the known-answer vectors).
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,6 +189,63 @@ static void test_dataplane(void) {
     axis_keypair_wipe(&b);
 }
 
+// Multi-core: 4 workers seal concurrently (counters must stay unique), then 4 workers open
+// with every packet handed to two of them: each packet is accepted exactly once.
+enum { PW = 4, PN = 2048 };
+static axis_keypair pa_, pb_;
+static uint8_t pmem[2][PN][128];
+static axis_buf pbufs[2][PN];
+static size_t pok[PW];
+static void *seal_worker(void *arg) {
+    size_t w = (size_t)arg;
+    axis_aead tx;
+    axis_aead_copy(&tx, &pa_.tx);
+    for (size_t i = w * 16; i < PN; i += PW * 16) {
+        for (size_t j = i; j < i + 16; j++) pbufs[0][j] = (axis_buf){pmem[0][j], 8, 128};
+        axis_seal_batch_on(&pa_, &tx, &pbufs[0][i], 16);
+    }
+    axis_aead_wipe(&tx);
+    return NULL;
+}
+static void *open_worker(void *arg) {
+    size_t w = (size_t)arg, ok = 0;
+    axis_aead rx;
+    axis_aead_copy(&rx, &pb_.rx);
+    uint8_t st[32];
+    // worker w takes blocks w and w+1 (mod PW) of each 32-packet stripe: every packet twice
+    for (size_t base = 0; base < PN; base += 32 * PW) {
+        for (size_t r = 0; r < 2; r++) {
+            size_t blk = (w + r) % PW, off = base + blk * 32;
+            axis_buf *b = &pbufs[r][off];
+            for (size_t j = 0; j < 32; j++) b[j] = (axis_buf){pmem[r][off + j], 8 + AXIS_OVERHEAD, 128};
+            ok += axis_open_batch_on(&pb_, &rx, b, 32, st);
+        }
+    }
+    pok[w] = ok;
+    axis_aead_wipe(&rx);
+    return NULL;
+}
+static void test_parallel(const uint8_t *k1, const uint8_t *k2) {
+    CHECK(axis_keypair_init(&pa_, k1, k2, 1, 2, 0) == 0 && axis_keypair_init(&pb_, k2, k1, 2, 1, 0) == 0);
+    pthread_t t[PW];
+    for (size_t w = 0; w < PW; w++) pthread_create(&t[w], NULL, seal_worker, (void *)w);
+    for (size_t w = 0; w < PW; w++) pthread_join(t[w], NULL);
+    static uint8_t seen[PN];
+    for (size_t i = 0; i < PN; i++) {
+        uint64_t c = 0;
+        for (int b = 7; b >= 0; b--) c = c << 8 | pmem[0][i][8 + b];
+        CHECK(c < PN && !seen[c]);
+        if (c < PN) seen[c] = 1;
+    }
+    memcpy(pmem[1], pmem[0], sizeof pmem[0]);
+    for (size_t w = 0; w < PW; w++) pthread_create(&t[w], NULL, open_worker, (void *)w);
+    size_t ok = 0;
+    for (size_t w = 0; w < PW; w++) pthread_join(t[w], NULL), ok += pok[w];
+    CHECK(ok == PN);
+    axis_keypair_wipe(&pa_);
+    axis_keypair_wipe(&pb_);
+}
+
 static void test_replay(void) {
     axis_replay r;
     memset(&r, 0, sizeof r);
@@ -210,6 +268,11 @@ int main(void) {
     test_aead();
     test_dataplane();
     test_replay();
+    {
+        uint8_t k1[32], k2[32];
+        fill(k1, 32, 7), fill(k2, 32, 8);
+        test_parallel(k1, k2);
+    }
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("all passed\n");
     return 0;
