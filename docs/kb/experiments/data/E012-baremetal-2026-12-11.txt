@@ -1,0 +1,138 @@
+── A-1  ✔ 退出码 0
+
+Name       Length LastWriteTime
+----       ------ -------------
+result.txt   6050 2026/12/11 2:57:30
+dmesg.txt    3705 2026/12/11 2:57:30
+boot.log      105 2026/12/11 2:57:30
+
+
+
+--boot.log
+0.75 init up, looking for ESP
+3.79 ESP mounted from /dev/nvme0n1p1 (iocharset=iso8859-1); bench starting
+--result
+boot ok
+== env
+7.3.8-0-lts
+32
+model name	: AMD Ryzen 9 7945HX with Radeon Graphics
+Mem:          19164         180       18934          47          50       18752
+/sys/devices/system/cpu/vulnerabilities/spec_rstack_overflow:Vulnerable: Safe RET, no microcode
+/sys/devices/system/cpu/cpufreq/policy0/scaling_governor:powersave
+veth                   45056  0
+== R0 baseline veth, no tunnel
+  flows=1 76.0 Gb/s retr 0
+  flows=8 464 Gb/s retr 1603
+  flows=16 948 Gb/s retr 0
+== R1 udpbench (recv args | send args)
+  [-P 1 -R 1 | -P 1 -S 1]
+recv P=1 R=1 gro=0: 4.91 Gb/s 0.422 Mdgram/s, system busy 1.49 cores
+send P=1 S=1 gso=0 size=1452: 0.41 Mdgram/s offered
+  [-P 1 -R 1 | -P 1 -S 2]
+recv P=1 R=1 gro=0: 9.16 Gb/s 0.789 Mdgram/s, system busy 2.49 cores
+send P=1 S=2 gso=0 size=1452: 0.78 Mdgram/s offered
+  [-P 1 -R 1 | -P 1 -S 4]
+recv P=1 R=1 gro=0: 20.22 Gb/s 1.741 Mdgram/s, system busy 4.79 cores
+send P=1 S=4 gso=0 size=1452: 1.70 Mdgram/s offered
+  [-P 1 -R 1 | -P 1 -S 6]
+recv P=1 R=1 gro=0: 32.07 Gb/s 2.761 Mdgram/s, system busy 7.00 cores
+send P=1 S=6 gso=0 size=1452: 2.66 Mdgram/s offered
+  [-P 1 -R 1 | -P 1 -S 12]
+recv P=1 R=1 gro=0: 19.64 Gb/s 1.691 Mdgram/s, system busy 13.30 cores
+send P=1 S=12 gso=0 size=1452: 3.88 Mdgram/s offered
+  [-P 1 -R 4 | -P 1 -S 4]
+recv P=1 R=4 gro=0: 17.80 Gb/s 1.533 Mdgram/s, system busy 5.97 cores
+send P=1 S=4 gso=0 size=1452: 1.53 Mdgram/s offered
+  [-P 4 -R 1 | -P 4 -S 8]
+recv P=4 R=1 gro=0: 32.35 Gb/s 2.785 Mdgram/s, system busy 10.36 cores
+send P=4 S=8 gso=0 size=1452: 2.81 Mdgram/s offered
+  [-P 4 -R 1 | -P 4 -S 12]
+recv P=4 R=1 gro=0: 45.67 Gb/s 3.931 Mdgram/s, system busy 14.84 cores
+send P=4 S=12 gso=0 size=1452: 3.90 Mdgram/s offered
+  [-P 8 -R 1 | -P 8 -S 16]
+recv P=8 R=1 gro=0: 53.49 Gb/s 4.605 Mdgram/s, system busy 20.54 cores
+send P=8 S=16 gso=0 size=1452: 4.70 Mdgram/s offered
+== R2 handoff
+K=1 C=0 B=64 p=300 w=300 d=300: 1.109 Mpps (ideal 1.111, 100%), misorder 0, wakes 0, stalls 0
+== R3 lane L=1 [build] (-n 1 -q 1 -c 0 -w 0)
+  flows=1 18.6 Gb/s retr 0
+   softirq 0.1 thr | I:tx0=98% R:rx0=81% R:tx0=22% I:rx0=23% ip:iperf3=34%
+  flows=8 18.4 Gb/s retr 1636
+   softirq 0.1 thr | I:tx0=99% R:rx0=78% R:tx0=20% I:rx0=24% ip:iperf3=35%
+  B rx 16918331 pkts 24560172033 B (rejected 0, udp msgs 475203, tun writes 591412) | ring stalls 0
+== R3 lane L=4 [build] (-n 4 -q 4 -c 0 -w 0)
+  flows=1 18.8 Gb/s retr 0
+   softirq 0.1 thr | I:tx1=98% R:rx1=82% R:tx1=23% I:rx1=24% ip:iperf3=36%
+  flows=8 42.5 Gb/s retr 18452
+   softirq 0.4 thr | I:rx3=24% I:tx0=102% I:tx1=102% I:tx2=102% I:tx3=103% R:rx0=82% R:rx1=84% R:rx2=78% R:rx3=80% R:tx0=16% R:tx1=16% R:tx2=16% R:tx3=16% I:rx0=22% I:rx1=25% ip:iperf3=147% I:rx2=22%
+  B rx 28014658 pkts 40700694218 B (rejected 18452, udp msgs 792132, tun writes 841243) | ring stalls 0
+== R3 lane L=4, window 65536 [build64] (-n 4 -q 4 -c 0 -w 0)
+  flows=1 18.6 Gb/s retr 0
+   softirq 0.1 thr | I:rx3=24% I:tx3=99% R:rx3=82% R:tx3=23% ip:iperf3=36%
+  flows=8 39.6 Gb/s retr 0
+   softirq 0.4 thr | I:rx3=24% I:tx0=100% I:tx2=101% I:tx3=101% R:rx0=80% R:rx2=82% R:rx3=84% R:tx0=20% R:tx2=20% R:tx3=20% I:rx0=24% ip:iperf3=146% I:rx2=24%
+  B rx 26629952 pkts 38659842143 B (rejected 0, udp msgs 751172, tun writes 976621) | ring stalls 0
+== R3 lane L=8, window 65536 [build64] (-n 8 -q 8 -c 0 -w 0)
+  flows=1 18.7 Gb/s retr 0
+   softirq 0.1 thr | I:tx2=98% R:rx2=84% R:tx2=24% ip:iperf3=38% I:rx2=24%
+  flows=8 38.8 Gb/s retr 0
+   softirq 0.4 thr | I:rx5=16% I:rx7=18% I:tx0=104% I:tx1=104% I:tx2=104% I:tx5=104% I:tx7=105% R:rx0=82% R:rx1=82% R:rx2=85% R:rx5=82% R:rx7=76% R:tx0=13% R:tx1=12% R:tx2=13% R:tx5=13% R:tx7=13% I:rx0=17% I:rx1=16% ip:iperf3=200% I:rx2=18%
+  B rx 26289700 pkts 38167204320 B (rejected 0, udp msgs 741876, tun writes 906419) | ring stalls 0
+== R3 lane L=4, window 65536, 2 batches in flight [buildrj2] (-n 4 -q 4 -c 0 -w 0)
+  flows=1 18.5 Gb/s retr 0
+   softirq 0.1 thr | I:tx0=98% R:rx0=82% R:tx0=22% I:rx0=24% ip:iperf3=38%
+  flows=8 50.8 Gb/s retr 0
+   softirq 0.5 thr | I:rx3=24% I:tx0=102% I:tx1=102% I:tx2=102% I:tx3=102% R:rx0=90% R:rx1=90% R:rx2=91% R:rx3=90% R:tx0=20% R:tx1=20% R:tx2=20% R:tx3=20% I:rx0=24% I:rx1=25% ip:iperf3=211% I:rx2=24%
+  B rx 31693492 pkts 46012140886 B (rejected 0, udp msgs 893786, tun writes 1135751) | ring stalls 0
+== R3 single port Q4C4W4 [build64] (-n 1 -q 4 -c 4 -w 4)
+  flows=1 28.2 Gb/s retr 0
+   softirq 0.3 thr | I:tx1=104% I:wr1=104% R:rx0=52% R:tx3=26% R:wr3=100% I:cw=404% R:cw=405% I:rx0=26% ip:iperf3=85%
+  flows=8 30.8 Gb/s retr 0
+   softirq 0.4 thr | I:tx0=80% I:wr0=54% I:tx1=108% I:wr1=60% I:tx2=80% I:wr2=54% I:tx3=108% I:wr3=60% R:rx0=98% R:tx0=12% R:wr0=88% R:tx1=9% R:wr1=86% R:tx2=10% R:wr2=84% R:wr3=27% I:cw=417% R:cw=406% I:rx0=93% ip:iperf3=163%
+  B rx 26994810 pkts 39188632586 B (rejected 0, udp msgs 764378, tun writes 987339) | ring stalls 4312
+== R3 single port Q8C8W8 [build64] (-n 1 -q 8 -c 8 -w 8)
+  flows=1 24.9 Gb/s retr 0
+   softirq 0.3 thr | I:tx3=93% I:wr3=105% R:rx0=54% R:tx0=26% R:wr0=103% I:cw=818% R:cw=818% I:rx0=27% ip:iperf3=136%
+  flows=8 26.7 Gb/s retr 1436
+   softirq 0.5 thr | I:tx0=106% I:wr0=73% I:tx2=106% I:wr2=71% I:tx4=88% I:wr4=62% R:rx0=112% R:wr0=47% R:tx3=8% R:wr3=72% R:wr4=52% R:wr5=50% R:tx6=7% R:wr6=70% R:wr7=49% I:cw=826% R:cw=730% I:rx0=18% ip:iperf3=206%
+  B rx 23613226 pkts 34266562014 B (rejected 0, udp msgs 732938, tun writes 842917) | ring stalls 624
+== R3 combo P4Q8C8W8, window 65536 [build64] (-n 4 -q 8 -c 8 -w 8)
+  flows=1 26.2 Gb/s retr 0
+   softirq 0.3 thr | I:rx3=32% I:tx2=104% I:wr2=104% R:rx3=56% R:tx7=29% R:wr7=102% I:cw=810% R:cw=817% ip:iperf3=92%
+  flows=8 26.4 Gb/s retr 0
+   softirq 0.5 thr | I:rx3=8% I:tx0=79% I:wr0=34% I:tx1=68% I:wr1=34% I:tx2=68% I:wr2=34% I:tx3=67% I:wr3=36% I:tx4=80% I:wr4=34% I:tx6=118% I:wr6=39% R:rx1=17% R:rx2=82% R:rx3=106% R:wr1=30% R:wr2=29% R:tx3=12% R:wr3=94% R:tx6=10% R:wr6=81% R:wr7=30% I:cw=887% R:cw=756% I:rx1=27% ip:iperf3=256% I:rx2=18%
+  B rx 24043019 pkts 34903146270 B (rejected 0, udp msgs 685806, tun writes 922950) | ring stalls 5402
+done
+--dmesg
+[    0.711787] IPI shorthand broadcast: enabled
+[    0.715641] sched_clock: Marking stable (713410990, 1418202)->(754478807, -39649615)
+[    0.716791] registered taskstats version 1
+[    0.717431] Loading compiled-in X.509 certificates
+[    0.719539] Loaded X.509 cert 'alpinelinux.org: Alpine Linux kernel key: d76a695f66ad9cd28f5c22a8508f36e91f521f7a'
+[    0.721305] Demotion targets for Node 0: null
+[    0.721342] Key type .fscrypt registered
+[    0.721343] Key type fscrypt-provisioning registered
+[    0.722052] clk: Disabling unused clocks
+[    0.722055] PM: genpd: Disabling unused power domains
+[    0.722825] Freeing unused kernel image (initmem) memory: 3988K
+[    0.722833] Write protecting the kernel read-only data: 30720k
+[    0.723146] Freeing unused kernel image (text/rodata gap) memory: 1316K
+[    0.723191] Freeing unused kernel image (rodata/data gap) memory: 44K
+[    0.723194] Run /init as init process
+[    0.723195]   with arguments:
+[    0.723196]     /init
+[    0.723197]   with environment:
+[    0.723198]     HOME=/
+[    0.723199]     TERM=linux
+[    0.732230] nvme 0000:02:00.0: platform quirk: setting simple suspend
+[    0.732282] nvme nvme0: pci function 0000:02:00.0
+[    0.739343] nvme nvme0: passthrough uses implicit buffer lengths
+[    0.741924] nvme nvme0: 32/0/0 default/read/poll queues
+[    0.746450]  nvme0n1: p1 p2
+[    0.757566] tun: Universal TUN/TAP device driver, 1.6
+[    1.665735] tsc: Refined TSC clocksource calibration: 2495.323 MHz
+[    1.665753] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x23f7f76557f, max_idle_ns: 440795222035 ns
+[    1.665956] clocksource: Switched to clocksource tsc
+[    3.795853] FAT-fs (nvme0n1p1): Volume was not properly unmounted. Some data may be corrupt. Please run fsck.
+(1 台, 成功 1, 0.3 秒)
