@@ -7,7 +7,7 @@
 ## 决定
 
 1. 以 **AES-256-GCM** 作为 AXIS 第一版实验性安全传输核心的数据加密算法。
-2. 优先做跨平台原生硬件加速：ARMv8 Crypto Extensions、AES-NI、VAES；在 BPI-R4 上探索 EIP-197 专用硬件卸载。
+2. 优先做跨平台原生硬件加速：ARMv8 Crypto Extensions、AES-NI、VAES；~~在 BPI-R4 上探索 EIP-197 专用硬件卸载~~（已由 [D002](D002-no-soc-crypto-engine-dependency.md) 取消：EIP-197 记为平台限制，专用引擎以后走独立加速模块）。
 3. 研究重点从"算法选型"转向：**数据流水线、批处理、多核并行、内存管理、硬件协同**。
 4. **AEGIS 系列**保留为性能挑战者；**ChaCha20-Poly1305** 保留为 WireGuard 对照基准。
 5. 暂不引入多算法协商，不扩张功能范围。

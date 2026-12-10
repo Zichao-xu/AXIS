@@ -17,7 +17,7 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 | [05-custhub-analysis.md](05-custhub-analysis.md) | CustHub 现有能力的源码分析：继承什么、重新设计什么 |
 | [06-platforms.md](06-platforms.md) | macOS / Linux / Windows / OpenWrt / 移动端的网络栈与硬件能力 |
 | [core-minimal.md](core-minimal.md) | **本阶段主文档**：对标 WireGuard 的最小安全传输核心，优势 A1–A6、关键问题 C1–C7 |
-| [decisions/](decisions/) | adams 拍板的决定（D001：第一版用 AES-256-GCM） |
+| [decisions/](decisions/) | adams 拍板的决定（D001：第一版用 AES-256-GCM；D002：核心不依赖 SoC 专用加密引擎） |
 | [core-model.md](core-model.md) | 从各系统提炼的核心模型候选（身份 / 会话 / 路径 / 通道），**候选不是结论** |
 | [key-design-questions.md](key-design-questions.md) | 收敛后的六个关键设计问题 K1–K6，每个写明证据与判定实验 |
 | [source-notes/](source-notes/) | 源码与论文精读笔记 SN01–SN06（WireGuard 数据路径、Tailscale、noq、CustHub、Nebula、混合 WireGuard 形式化分析） |
