@@ -343,8 +343,9 @@ static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct
 #define MAXL 8
 #define RJ 4        // jobs in flight per source (E012: fewer in flight = smaller working set)
 #define TXSEGS 256  // send job: segment slots (two 64 KB TSO reads at MSS >= 512)
-#define RXJMSG 8    // receive job: messages per recvmmsg (RJ x RXJPKT must fit the replay window, D006)
-#define RXJPKT (RXJMSG * 64)
+#define RXJMSG 64   // receive job: up to 64 messages per recvmmsg ...
+#define RXJGRO 8    // ... but only 8 while UDP GRO coalesces (8 x 64 KB); RJ x RXJPKT must fit the replay window (D006)
+#define RXJPKT 512
 #define RUNS 64
 
 static volatile int g_pool_stop;
@@ -391,7 +392,7 @@ typedef struct {
     int r;
     size_t n, nruns;
     run_t run[RUNS];
-    uint8_t mem[RXJMSG][RXBUF];
+    uint8_t mem[RXJGRO * RXBUF]; // 8 x 64 KB with GRO, 64 x 2 KB without
     struct mmsghdr mh[RXJMSG];
     struct iovec iv[RXJMSG];
     struct sockaddr_in from[RXJMSG];
@@ -610,21 +611,22 @@ static void *rx_source(void *arg) {
     snprintf(nm, sizeof nm, "rx%d", r);
     pthread_setname_np(pthread_self(), nm);
     pring *ring = &g_rxr[r].r;
-    size_t msz = c->gro ? RXBUF : BUFSZ;
-    int sat = 0;
+    int sat = 0, coalescing = c->gro; // GRO may be on yet never coalesce (rx-gro-list on op, E011)
     while (!g_stop) {
         if (r == 0) ticks(c);
         if (!wait_in(c->rs[r])) { pload_mark(&g_load, &sat, 0); continue; }
         rxjob *j = (rxjob *)pring_acquire(ring);
-        for (size_t i = 0; i < RXJMSG; i++) {
-            j->iv[i] = (struct iovec){j->mem[i], msz};
+        size_t nmsg = coalescing ? RXJGRO : RXJMSG, msz = coalescing ? RXBUF : BUFSZ;
+        for (size_t i = 0; i < nmsg; i++) {
+            j->iv[i] = (struct iovec){j->mem + i * msz, msz};
             j->mh[i] = (struct mmsghdr){.msg_hdr = {.msg_name = &j->from[i], .msg_namelen = sizeof j->from[i], .msg_iov = &j->iv[i], .msg_iovlen = 1,
                                                     .msg_control = j->cm[i].buf, .msg_controllen = sizeof j->cm[i].buf}};
         }
-        int got = recvmmsg(c->rs[r], j->mh, RXJMSG, MSG_DONTWAIT, NULL);
-        size_t bytes = 0;
-        for (int i = 0; i < got; i++) bytes += j->mh[i].msg_len;
-        pload_mark(&g_load, &sat, got == RXJMSG && bytes >= 65536); // a bulk flow, not a trickle of ACKs
+        int got = recvmmsg(c->rs[r], j->mh, (unsigned)nmsg, MSG_DONTWAIT, NULL);
+        size_t bytes = 0, big = 0;
+        for (int i = 0; i < got; i++) bytes += j->mh[i].msg_len, big += j->mh[i].msg_len > BUFSZ;
+        pload_mark(&g_load, &sat, got == (int)nmsg && bytes >= 65536); // a bulk flow, not a trickle of ACKs
+        if (c->gro && got == (int)nmsg) coalescing = big > 0; // full batches tell whether GRO is really merging
         if (got <= 0) continue;
         ADD(c->rx_msg, (uint64_t)got);
         size_t n = 0;
@@ -639,7 +641,7 @@ static void *rx_source(void *arg) {
             ADD(c->rx_by, len);
             for (size_t off = 0; off < len && n < RXJPKT; off += seg) {
                 uint32_t l = (uint32_t)(len - off < seg ? len - off : seg);
-                j->bufs[n] = (axis_buf){j->mem[i] + off, l, l};
+                j->bufs[n] = (axis_buf){(uint8_t *)j->iv[i].iov_base + off, l, l};
                 j->src[n++] = (uint8_t)i;
             }
         }
@@ -885,7 +887,7 @@ int main(int argc, char **argv) {
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     c.L = lanes > 0 ? lanes : (int)(ncpu / 8);
     c.L = c.L < 1 ? 1 : c.L > MAXL ? MAXL : c.L;
-    c.C = pool >= 0 ? pool : ncpu >= 4 ? c.L : 0;
+    c.C = pool >= 0 ? pool : ncpu >= 8 ? c.L : 0; // on 4 cores one worker only adds hand-offs (op: 146 vs 423 Mb/s)
     int port = udp_open(&c, lport);
     char ifn[64] = {0};
     c.tf = tun_open(ifn, sizeof ifn, &c.offload, c.L, c.tfq);

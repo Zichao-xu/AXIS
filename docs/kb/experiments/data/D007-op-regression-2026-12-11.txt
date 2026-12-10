@@ -1,0 +1,18 @@
+### axis-tun round 1
+  Mac->op [  4]   0.00-8.00   sec   167 MBytes   175 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.00   sec   291 MBytes   305 Mbits/sec                  receiver
+### axis-tun3 round 1
+  Mac->op [  4]   0.00-8.00   sec   560 MBytes   587 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.21   sec   221 MBytes   226 Mbits/sec                  receiver
+### axis-tun round 2
+  Mac->op [  4]   0.00-8.00   sec  98.6 MBytes   103 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.23   sec  65.0 MBytes  66.2 Mbits/sec                  receiver
+### axis-tun3 round 2
+  Mac->op [  4]   0.00-8.00   sec   238 MBytes   250 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.06   sec   337 MBytes   351 Mbits/sec                  receiver
+### axis-tun round 3
+  Mac->op [  4]   0.00-8.00   sec   746 MBytes   782 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.00   sec   777 MBytes   814 Mbits/sec                  receiver
+### axis-tun3 round 3
+  Mac->op [  4]   0.00-8.00   sec   790 MBytes   828 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.00   sec   771 MBytes   808 Mbits/sec                  receiver
