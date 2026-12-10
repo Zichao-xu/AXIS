@@ -31,4 +31,4 @@ sh /opt/axis/bench.sh >> $O 2>&1
 dmesg | tail -60 > /esp/axislab/dmesg.txt; cp /tmp/boot.log /esp/axislab/boot.log
 echo "done" >> $O; sync; umount /esp; sync
 say "bench done, results saved; rebooting"
-sleep 3; echo b > /proc/sysrq-trigger
+sleep 3; reboot -f || echo b > /proc/sysrq-trigger  # clean reset; sysrq b left the laptop at a boot-failed screen
