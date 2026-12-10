@@ -6,6 +6,7 @@
      -DDH_BROKEN the attacker computes discrete logs during the handshake (active, X25519 broken)
      -DKEM_BROKEN the attacker opens any ML-KEM ciphertext
      -DPSK       the honest pair shares a secret PSK (otherwise PSK = public zero)
+   -DMINIMAL drops the second direction (A responder, B initiator) to keep runs short.
    Not modelled: mac1 / mac2 / cookies (DoS only), timestamps (replay of message 1 is a
    stateful check; see injective agreement on key confirmation instead), fragmentation.
 
@@ -105,7 +106,7 @@ let Initiator(skI: skey, pkR: bitstring, honest: bool) =
   let C7 = kdf1(C6, ss) in                                                  (* hybrid *)
   let C8 = kdf1(C7, psk) in let tau = kdf2(C7, psk) in let k3 = kdf3(C7, psk) in
   let H9 = hash(H8, tau) in
-  let =empty = adec(k3, emp, H9) in
+  if adec(k3, emp, H9) = empty then
   let Tir = kdf1(C8, empty) in let Tri = kdf2(C8, empty) in
   event InitComplete(pkI, pkR, idxI, idxR, Tir);
   out(c, aenc(Tir, keepalive, (tagd, idxR)));
@@ -148,7 +149,7 @@ let Responder(skR: skey, honestI: bitstring) =
   event RespAccept(pkI, pkR, idxI, idxR, Tir);
   out(c, (hdr2, ER, CT, emp));
   in(c, d: bitstring);
-  let =keepalive = adec(Tir, d, (tagd, idxR)) in                          (* key confirmation *)
+  if adec(Tir, d, (tagd, idxR)) = keepalive then                          (* key confirmation *)
   event RespConfirm(pkI, pkR, idxI, idxR, Tir);
 #ifdef DH_HNDL
   (phase 1; out(c, eR)) |
@@ -161,9 +162,10 @@ process
   insert peers(pkB, pkA); insert peers(pkB, pkC);   (* B accepts A and C *)
   insert peers(pkA, pkB); insert peers(pkA, pkC);   (* A accepts B and C *)
   (
-    (! Initiator(skA, pkB, true))  | (! Initiator(skA, pkC, false)) |
-    (! Initiator(skB, pkA, false)) |
-    (! Responder(skB, pkA))        | (! Responder(skA, pkB))
+    (! Initiator(skA, pkB, true))  | (! Initiator(skA, pkC, false)) | (! Responder(skB, pkA))
+#ifndef MINIMAL
+  | (! Initiator(skB, pkA, false)) | (! Responder(skA, pkB))   (* both roles on both sides *)
+#endif
 #if defined(FS) || defined(DH_HNDL)
   | (phase 1; out(c, (skA, skB)))
 #endif
