@@ -322,7 +322,9 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
               atomic_load_explicit(&c->kp.tx_next, memory_order_relaxed) >= AXIS_REKEY_AFTER_MESSAGES;
     }
     if (due) initiate(d, p, now, out);
-    if (!c && p->conf_pending && alive(p->next, now)) return &p->next->kp; // implicit: only R can read it
+    // never send under an unconfirmed key: before the responder answers under it, an active
+    // attacker could have played the responder, and a later leak of its static key would expose
+    // that data (formal/axis_hs3.pvm, -DFS -DEARLY_DATA; D005 section 6)
     return c ? &c->kp : NULL;
 }
 

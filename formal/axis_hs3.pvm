@@ -5,8 +5,10 @@
      then the first data from R (or an empty ack) confirms R to I.
    One chaining key ck absorbs every message and secret (no separate transcript hash): the
    whole responder state at msg2 is ck, so the biscuit stays small.
-   Variants (cpp): FS, DH_HNDL, DH_BROKEN, KEM_BROKEN, PSK as in axis_hs.pvm, plus
+   Variants (cpp): FS, DH_HNDL, DH_BROKEN, KEM_BROKEN, PSK as in axis_hs.pvm, AUTH (authentication
+   queries), NO_SECRECY (skip secrecy queries), plus
      MINIMAL       drops the second direction (A responder, B initiator) to keep runs short.
+     EARLY_DATA    the initiator sends before the responder confirmed (shows the weak-FS attack)
      BISCUIT_LEAK  the biscuit key leaks after the sessions (a stolen device before rotation). *)
 
 free c: channel.
@@ -58,20 +60,27 @@ event InitSent3(bitstring, bitstring, bitstring, bitstring, bitstring).   (* pkI
 event InitComplete(bitstring, bitstring, bitstring, bitstring, bitstring).
 event RespAccept(bitstring, bitstring, bitstring, bitstring, bitstring).
 
+#ifndef NO_SECRECY
 query attacker(secretAB).
 query attacker(secretBA).
-#ifndef DH_BROKEN
-(* R accepts I only if I really sent that msg3; I completes only if R really accepted *)
-query pkR: bitstring, i: bitstring, j: bitstring, k: bitstring;
-  inj-event(RespAccept(exp(g, skA), pkR, i, j, k)) ==> inj-event(InitSent3(exp(g, skA), pkR, i, j, k)).
-query pkI: bitstring, i: bitstring, j: bitstring, k: bitstring;
-  inj-event(InitComplete(pkI, exp(g, skB), i, j, k)) ==> inj-event(RespAccept(pkI, exp(g, skB), i, j, k)).
 #endif
-#if defined(DH_BROKEN) && defined(PSK)
+#ifdef AUTH
+(* R accepts I only if I really sent that msg3; I completes only if R really accepted.
+   Non-injective: replays are stopped by the biscuit-number window (stateful; tested in
+   tests/test_device.c scenario 12), which the symbolic abstraction does not capture well. *)
+#if !defined(DH_BROKEN) || defined(PSK)
 query i: bitstring, j: bitstring, k: bitstring;
-  inj-event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)) ==> inj-event(InitSent3(exp(g, skA), exp(g, skB), i, j, k)).
+  event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)) ==> event(InitSent3(exp(g, skA), exp(g, skB), i, j, k)).
 query i: bitstring, j: bitstring, k: bitstring;
-  inj-event(InitComplete(exp(g, skA), exp(g, skB), i, j, k)) ==> inj-event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)).
+  event(InitComplete(exp(g, skA), exp(g, skB), i, j, k)) ==> event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)).
+#endif
+#ifndef DH_BROKEN
+(* with a compromised third party C around: no impersonation of A to B, no unknown key share *)
+query pkR: bitstring, i: bitstring, j: bitstring, k: bitstring;
+  event(RespAccept(exp(g, skA), pkR, i, j, k)) ==> event(InitSent3(exp(g, skA), pkR, i, j, k)).
+query pkI: bitstring, i: bitstring, j: bitstring, k: bitstring;
+  event(InitComplete(pkI, exp(g, skB), i, j, k)) ==> event(RespAccept(pkI, exp(g, skB), i, j, k)).
+#endif
 #endif
 
 let Initiator(skI: skey, pkR: bitstring, honest: bool) =
@@ -94,10 +103,16 @@ let Initiator(skI: skey, pkR: bitstring, honest: bool) =
   let Tir = okey(ck8, Lir) in let Tri = okey(ck8, Lri) in
   event InitSent3(pkI, pkR, sidi, sidr, Tir);
   out(c, (tag3, sidi, sidr, bis, EI, st, auth));
-  (if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))) |    (* data at once: implicit auth of R *)
+#ifdef EARLY_DATA
+  (if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))) |    (* data before R confirmed: weak FS only *)
+#endif
   (in(c, d: bitstring);
    if adec(Tri, d, (tagd, sidi)) = keepalive then
-   event InitComplete(pkI, pkR, sidi, sidr, Tir))
+   event InitComplete(pkI, pkR, sidi, sidr, Tir);
+#ifndef EARLY_DATA
+   if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))  (* data only after R confirmed (D005 as implemented) *)
+#endif
+   )
 #ifdef DH_HNDL
   | (phase 1; out(c, eI))
 #endif

@@ -1,21 +1,29 @@
 #!/bin/sh
-# Builds the model variants with cpp and runs ProVerif on each, printing results next to the
-# expectation. Usage: formal/run.sh [proverif binary]
-PV=${1:-proverif}
+# Runs every variant of the handshake model (formal/axis_hs3.pvm, D005) in parallel with cpp
+# preprocessing and prints each result next to its expectation.
+# Usage: formal/run.sh [proverif binary] [extra cpp flags, e.g. -DMINIMAL]
+PV=${1:-proverif}; EXTRA=$2
 cd "$(dirname "$0")" && mkdir -p out
-run() { # model, name, cpp flags, expectation
-  cpp -P -undef $3 $1.pvm > out/$1-$2.pv 2>/dev/null || { echo "$1/$2: cpp failed"; return; }
-  r=$(timeout 1800 $PV out/$1-$2.pv 2>&1 | grep -E "^RESULT|Error|error" | sed 's/RESULT //')
-  printf "== %s / %-14s expect: %s\n%s\n" "$1" "$2" "$4" "$r"
-}
-for m in axis_hs axis_hs3; do
-  run $m base          ""                       "all true"
-  run $m fs            "-DFS"                   "secrecy true (forward secrecy)"
-  run $m dh_hndl       "-DDH_HNDL"              "secrecy true (ML-KEM protects recorded traffic)"
-  run $m kem_broken    "-DKEM_BROKEN"           "all true (X25519 protects)"
-  run $m psk           "-DPSK"                  "all true"
-  run $m dh_broken_psk "-DDH_BROKEN -DPSK"      "secrecy and A<->B authentication true (PSK)"
-  run $m dh_broken     "-DDH_BROKEN"            "secrecy FALSE: classical authentication only (known limit)"
-  run $m both_hndl     "-DDH_HNDL -DKEM_BROKEN" "secrecy FALSE (sanity: the model is not vacuous)"
+V="base|
+fs|-DFS
+dh_hndl|-DDH_HNDL
+kem_broken|-DKEM_BROKEN
+psk|-DPSK
+dh_broken_psk|-DDH_BROKEN -DPSK
+dh_broken|-DDH_BROKEN
+both_hndl|-DDH_HNDL -DKEM_BROKEN
+biscuit_leak|-DFS -DBISCUIT_LEAK
+fs_early|-DFS -DEARLY_DATA
+auth|-DAUTH -DNO_SECRECY
+auth_psk_dh_broken|-DAUTH -DNO_SECRECY -DDH_BROKEN -DPSK
+auth_kem_broken|-DAUTH -DNO_SECRECY -DKEM_BROKEN"
+rm -f out/*.done
+while IFS='|' read name flags; do # (not a pipeline: the jobs must belong to this shell for wait)
+  cpp -P -undef $flags $EXTRA axis_hs3.pvm > out/$name.pv && (timeout 3600 $PV out/$name.pv > out/$name.log 2>&1; echo done > out/$name.done) &
+done <<EOF2
+$V
+EOF2
+wait
+echo "$V" | while IFS='|' read name flags; do
+  printf "== %-20s %s\n" "$name" "$flags"; grep -E "^RESULT" out/$name.log | sed 's/^RESULT /   /'; [ -s out/$name.log ] && grep -q "^RESULT" out/$name.log || echo "   (no result: timeout or error) $(tail -1 out/$name.log | cut -c1-80)"
 done
-run axis_hs3 biscuit_leak "-DFS -DBISCUIT_LEAK" "secrecy true (biscuit holds no long-term secret)"

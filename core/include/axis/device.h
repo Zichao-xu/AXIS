@@ -95,7 +95,7 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t receiver_index, uint64_t n
 void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from);
 
 // Send data to p: the keypair to use (NULL: none yet). May fill *out with an initiation.
-// A fresh key is used as soon as msg3 is out (implicit authentication of the responder).
+// A new key is used only after the responder confirmed it (its first packet under that key).
 axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
 // Periodic work for peer i (retries, takeover rekeys). Call for every peer about once a second.
 void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now_ns, axis_out *out);
