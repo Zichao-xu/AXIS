@@ -11,8 +11,11 @@ ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
 OPENSSL ?= /opt/homebrew/opt/openssl@3
 OUT ?= build
 
-all: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/axis-tun
+all: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors $(OUT)/axis-tun
 
+$(OUT)/test_vectors: $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_vectors.c
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -DAXIS_TEST_RNG $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_vectors.c
 $(OUT)/test_device: $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_device.c include/axis/device.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_device.c
@@ -33,13 +36,10 @@ $(OUT)/test_core: $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INC) -I$(OPENSSL)/include -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_MAC) tests/test_core.c $(OPENSSL)/lib/libcrypto.a
 
-op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis-tun $(OUT)/op/axis-mt
+op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis-tun
 $(OUT)/op/test_hs: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
-$(OUT)/op/axis-mt: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-mt.c tools/pipe.h
-	mkdir -p $(OUT)/op
-	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-mt.c
 $(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c
@@ -47,22 +47,20 @@ $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c
 
-linux-x86: $(OUT)/x86/test_core $(OUT)/x86/axis-mt $(OUT)/x86/axis-tun
+linux-x86: $(OUT)/x86/test_core $(OUT)/x86/axis-tun
 $(OUT)/x86/axis-tun: $(SRC) tools/axis-tun.c tools/pipe.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) tools/axis-tun.c -lcrypto
-$(OUT)/x86/axis-mt: $(SRC) tools/axis-mt.c tools/pipe.h
-	mkdir -p $(OUT)/x86
-	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) tools/axis-mt.c -lcrypto
 $(OUT)/x86/test_core: $(SRC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) tests/test_core.c -lcrypto
 
-test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device
+test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
 	$(OUT)/test_core
 	$(OUT)/test_offload
 	$(OUT)/test_hs
 	$(OUT)/test_device
+	$(OUT)/test_vectors ../docs/spec/axis-v1-vectors.txt
 
 clean:
 	rm -rf $(OUT)

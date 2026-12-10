@@ -12,7 +12,14 @@
 
 #include "axis/crypto.h"
 
+#ifdef AXIS_TEST_RNG
+int (*axis_test_rng)(uint8_t *out, size_t len); // test vectors only: deterministic randomness
+#endif
+
 int axis_randombytes(uint8_t *out, size_t len) {
+#ifdef AXIS_TEST_RNG
+    if (axis_test_rng) return axis_test_rng(out, len);
+#endif
     while (len) {
         size_t n = len > 256 ? 256 : len; // getentropy limit
         if (getentropy(out, n)) return -1;

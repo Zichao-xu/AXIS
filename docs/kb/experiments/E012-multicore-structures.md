@@ -100,6 +100,8 @@
    - WSL2 隐藏了真实 CCD/缓存拓扑，加上 Hyper-V 和 SRSO 缓解（srso_return_thunk 占 3%），这台测试台无法给出可信的多核扩展数字。需要裸机 Linux 复核。
 4. 加密在 x86 上不是瓶颈：AES-GCM 不在热点前列，校验和 `sum` 约 1–2%。
 
+> 注：实验工具 `core/tools/axis-mt.c` 已在 D007 并入 axis-tun 后删除；复现 R1–R4 请检出 7b8e6f3。
+
 ### R4 裸机复核（2026-12-11，7945HX 物理机，Alpine 7.3.8-lts 全内存临时系统，同一套测试）
 原始输出：`data/E012-baremetal-2026-12-11.txt`。启动方式：ESP 上放 systemd-boot + 内核 + initrd，Windows 用一次性 BootNext 引导，跑完写回 ESP（约 3 分钟）。
 
