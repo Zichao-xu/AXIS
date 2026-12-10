@@ -16,3 +16,17 @@
 ### axis-tun3 round 3
   Mac->op [  4]   0.00-8.00   sec   790 MBytes   828 Mbits/sec                  receiver
   op->Mac [  4]   0.00-8.00   sec   771 MBytes   808 Mbits/sec                  receiver
+
+## 2.5G (Mac en9 2500Base-T): raw LAN 745/1063 then 607/663 Mb/s (Mac->op / op->Mac)
+### axis-tun3 round 1
+  Mac->op [  4]   0.00-8.00   sec   466 MBytes   489 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.28   sec  58.9 MBytes  59.6 Mbits/sec                  receiver
+### axis-tun round 1
+  Mac->op [  4]   0.00-8.00   sec   528 MBytes   554 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.05   sec   206 MBytes   214 Mbits/sec                  receiver
+### axis-tun3 round 2
+  Mac->op [  4]   0.00-8.00   sec  83.8 MBytes  87.8 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.06   sec  76.1 MBytes  79.2 Mbits/sec                  receiver
+### axis-tun round 2
+  Mac->op [  4]   0.00-8.00   sec   247 MBytes   259 Mbits/sec                  receiver
+  op->Mac [  4]   0.00-8.05   sec   369 MBytes   385 Mbits/sec                  receiver
