@@ -36,7 +36,7 @@ UDP 监听端口 P（SO_REUSEPORT 组，R 个套接字，CBPF 按车道号分发
 - 按负载把内层流重新分配到车道：TUN 多队列由内核按流哈希分配，用户态改不了；L 大于实际流数也无害（空车道不占 CPU）。
 
 ## 行数预算
-axis-tun：655 → 约 900 行（Linux 的 tx_loop/rx_loop 换成源 + 环 + 池，约 +250）。`pipe.h` 原样复用（加一个空闲计数）。`axis-mt` 保留为 E012 的实验工具（lab 脚本和数据引用它），不再演进。实际：axis-tun 655 → 1003 行。
+axis-tun：655 → 约 900 行（Linux 的 tx_loop/rx_loop 换成源 + 环 + 池，约 +250）。`pipe.h` 原样复用（加一个空闲计数）。`axis-mt` 保留为 E012 的实验工具（lab 脚本和数据引用它），不再演进。实际：axis-tun 655 → 941 行。
 
 ## 验证
 1. 本机 Mac ↔ op：功能不变（macOS 单线程路径、op 上 L=1）。
