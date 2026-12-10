@@ -1,0 +1,46 @@
+# Unified data path (1fe3a18) on bare metal 7945HX, both ends on one machine, 2026-12-11
+== env
+== [] ping ok
+  flows=1 28.2 Gb/s retr 0 | A:tx2=96% B:rx2=86% B:tx2=26% A:cw=805% B:cw=806% A:rx2=28%
+  flows=8 46.1 Gb/s retr 0 | A:tx1=108% A:tx2=108% A:tx3=108% A:tx5=109% A:tx7=108% B:rx0=68% B:rx1=64% B:rx2=68% B:rx3=62% B:rx5=64% B:rx7=60% B:tx0=15% B:tx1=15% B:tx2=14% B:tx3=15% B:tx5=14% B:tx7=14% B:cw=860% A:rx0=21% A:rx1=24% A:rx2=24% A:rx3=23% A:rx5=24% A:rx7=24% A:tx0=107%
+  flows=16 32.5 Gb/s retr 3059 | A:tx1=110% A:tx2=113% A:tx3=108% A:tx4=110% A:tx5=112% A:tx6=109% B:rx0=102% B:rx1=106% B:rx2=105% B:rx3=100% B:rx4=99% B:rx5=100% B:rx6=96% B:tx0=17% B:tx1=18% B:tx2=17% B:tx3=17% B:tx4=16% B:tx5=17% B:tx6=18% B:cw=350% A:rx0=30% A:rx1=24% A:rx2=26% A:rx3=23% A:rx4=24% A:rx5=24% A:rx6=22% A:tx0=112%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :40318, 8 lane(s), 8 crypto worker(s), tun offload tso, udp gro on, under load above 3478 handshake
+  B rx 48865195 pkts 70937386143 B (rejected 0, udp msgs 1382512, tun writes 1682083)
+== [-j 4 -c 4] ping ok
+  flows=1 24.3 Gb/s retr 0 | A:tx1=88% B:rx1=37% B:tx1=22% A:cw=408% B:cw=406% A:rx1=20%
+  flows=8 50.6 Gb/s retr 0 | A:tx1=100% A:tx2=100% A:tx3=100% B:rx0=48% B:rx1=50% B:rx2=48% B:rx3=51% B:tx0=19% B:tx1=18% B:tx2=18% B:tx3=18% B:cw=404% A:rx0=30% A:rx1=26% A:rx2=26% A:rx3=26% A:tx0=100%
+  flows=16 41.9 Gb/s retr 1511 | A:tx1=100% A:tx2=100% A:tx3=100% B:rx1=32% B:rx2=30% B:rx3=32% B:tx1=17% B:tx2=15% B:tx3=16% B:cw=404% A:rx1=28% A:rx2=30% A:rx3=27%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :49305, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on, under load above 3420 handshake
+  B rx 53458823 pkts 77586803854 B (rejected 0, udp msgs 1613812, tun writes 2034726)
+== [-j 4 -c 0] ping ok
+  flows=1 18.2 Gb/s retr 0 | A:tx2=98% B:rx2=84% B:tx2=24% A:rx2=25%
+  flows=8 50.6 Gb/s retr 0 | A:tx1=101% A:tx2=101% A:tx3=100% B:rx0=91% B:rx1=92% B:rx2=90% B:rx3=94% B:tx0=20% B:tx1=21% B:tx2=21% B:tx3=21% A:rx0=25% A:rx1=25% A:rx2=25% A:rx3=24% A:tx0=101%
+  flows=16 48.9 Gb/s retr 0 | A:tx1=102% A:tx2=102% A:tx3=102% B:rx0=90% B:rx1=93% B:rx2=90% B:rx3=93% B:tx0=21% B:tx1=21% B:tx2=22% B:tx3=21% A:rx0=26% A:rx1=26% A:rx2=25% A:rx3=26% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :52779, 4 lane(s), 0 crypto worker(s), tun offload tso, udp gro on, under load above 3438 handshake
+  B rx 53890699 pkts 78233283052 B (rejected 0, udp msgs 1518951, tun writes 1905577)
+== [-j 1 -c 4] ping ok
+  flows=1 26.6 Gb/s retr 0 | B:rx0=40% B:tx0=25% A:cw=407% B:cw=405% A:rx0=24% A:tx0=104%
+  flows=8 27.6 Gb/s retr 10484 | B:rx0=49% B:tx0=23% A:cw=408% B:cw=406% A:rx0=23% A:tx0=104%
+  flows=16 28.6 Gb/s retr 18503 | B:rx0=59% B:tx0=24% A:cw=408% B:cw=404% A:rx0=24% A:tx0=104%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :42949, 1 lane(s), 4 crypto worker(s), tun offload tso, udp gro on, under load above 3448 handshake
+  B rx 37841323 pkts 54941726999 B (rejected 0, udp msgs 1053171, tun writes 1359170)
+## repeat
+== env
+== [-j 4 -c 4] ping ok
+  flows=1 26.7 Gb/s retr 0 | A:tx1=104% B:rx1=40% B:tx1=27% A:cw=410% B:cw=406% A:rx1=26%
+  flows=8 47.6 Gb/s retr 0 | A:tx1=102% A:tx2=101% A:tx3=102% B:rx0=56% B:rx1=57% B:rx2=54% B:rx3=56% B:tx0=18% B:tx1=19% B:tx2=18% B:tx3=18% B:cw=398% A:rx0=26% A:rx1=28% A:rx2=27% A:rx3=26% A:tx0=100%
+  flows=16 47.9 Gb/s retr 1122 | A:tx1=101% A:tx2=101% A:tx3=102% B:rx0=50% B:rx1=52% B:rx2=49% B:rx3=50% B:tx0=17% B:tx1=18% B:tx2=16% B:tx3=17% B:cw=402% A:rx0=26% A:rx1=27% A:rx2=28% A:rx3=26% A:tx0=100%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :43636, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on, under load above 3453 handshake
+  B rx 55945978 pkts 81215832592 B (rejected 0, udp msgs 1575983, tun writes 2032716)
+== [-j 4 -c 4] ping ok
+  flows=1 27.0 Gb/s retr 0 | A:tx3=103% B:rx3=46% B:tx3=24% A:cw=408% B:cw=404% A:rx3=26%
+  flows=8 48.4 Gb/s retr 0 | A:tx1=103% A:tx2=102% A:tx3=102% B:rx0=55% B:rx1=59% B:rx2=60% B:rx3=62% B:tx0=19% B:tx1=20% B:tx2=20% B:tx3=20% B:cw=408% A:rx0=28% A:rx1=30% A:rx2=28% A:rx3=28% A:tx0=102%
+  flows=16 45.7 Gb/s retr 0 | A:tx1=103% A:tx2=103% A:tx3=103% B:rx0=62% B:rx1=65% B:rx2=62% B:rx3=61% B:tx0=16% B:tx1=17% B:tx2=16% B:tx3=17% B:cw=411% A:rx0=24% A:rx1=25% A:rx2=24% A:rx3=24% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :49988, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on, under load above 3564 handshake
+  B rx 55416597 pkts 80447006551 B (rejected 0, udp msgs 1562483, tun writes 2017346)
+== [-j 4 -c 0] ping ok
+  flows=1 18.9 Gb/s retr 0 | A:tx3=98% B:rx3=90% B:tx3=24% A:rx3=26%
+  flows=8 42.3 Gb/s retr 0 | A:tx1=100% A:tx3=100% B:rx0=86% B:rx1=83% B:rx3=90% B:tx0=22% B:tx1=22% B:tx3=23% A:rx0=26% A:rx1=26% A:rx3=26% A:tx0=100%
+  flows=16 45.4 Gb/s retr 482 | A:tx1=103% A:tx2=102% A:tx3=103% B:rx0=90% B:rx1=90% B:rx2=90% B:rx3=93% B:tx0=20% B:tx1=21% B:tx2=22% B:tx3=22% A:rx0=28% A:rx1=26% A:rx2=26% A:rx3=27% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :35017, 4 lane(s), 0 crypto worker(s), tun offload tso, udp gro on, under load above 3464 handshake
+  B rx 48770559 pkts 70802745896 B (rejected 0, udp msgs 1374136, tun writes 1752119)
