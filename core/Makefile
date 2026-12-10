@@ -3,17 +3,21 @@
 #   make op         op (BPI-R4, aarch64-linux-musl via zig, static)
 #   make linux-x86  x86_64 Linux (gcc; AEAD via OpenSSL EVP fallback, -lcrypto)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
-SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c
+SRC := src/aead_aarch64.c src/aead_evp.c src/dataplane.c src/offload.c
 ASM_MAC := $(wildcard arch/aarch64/*-ios64.S)
 ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
 OPENSSL ?= /opt/homebrew/opt/openssl@3
 OUT ?= build
 
-all: $(OUT)/test_core $(OUT)/axis-tun
+all: $(OUT)/test_core $(OUT)/test_offload $(OUT)/axis-tun
+
+$(OUT)/test_offload: src/offload.c tests/test_offload.c include/axis/offload.h
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Iinclude -o $@ src/offload.c tests/test_offload.c
 
 $(OUT)/axis-tun: $(SRC) $(ASM_MAC) tools/axis-tun.c
 	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_MAC) tools/axis-tun.c
+	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -pthread -o $@ $(SRC) $(ASM_MAC) tools/axis-tun.c
 
 $(OUT)/test_core: $(SRC) $(ASM_MAC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)
@@ -22,7 +26,7 @@ $(OUT)/test_core: $(SRC) $(ASM_MAC) tests/test_core.c tests/kat.h
 op: $(OUT)/op/test_core $(OUT)/op/axis-tun
 $(OUT)/op/axis-tun: $(SRC) $(ASM_LINUX) tools/axis-tun.c
 	mkdir -p $(OUT)/op
-	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_LINUX) tools/axis-tun.c
+	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -pthread -o $@ $(SRC) $(ASM_LINUX) tools/axis-tun.c
 $(OUT)/op/test_core: $(SRC) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_LINUX) tests/test_core.c
@@ -32,8 +36,9 @@ $(OUT)/x86/test_core: $(SRC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) -Iinclude -DAXIS_TEST_OPENSSL -o $@ $(SRC) tests/test_core.c -lcrypto
 
-test: $(OUT)/test_core
+test: $(OUT)/test_core $(OUT)/test_offload
 	$(OUT)/test_core
+	$(OUT)/test_offload
 
 clean:
 	rm -rf $(OUT)
