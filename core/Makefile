@@ -40,14 +40,17 @@ $(OUT)/op/test_hs: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
 $(OUT)/op/axis-mt: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-mt.c tools/pipe.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-mt.c
-$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c
+$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c
 $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c
 
-linux-x86: $(OUT)/x86/test_core $(OUT)/x86/axis-mt
+linux-x86: $(OUT)/x86/test_core $(OUT)/x86/axis-mt $(OUT)/x86/axis-tun
+$(OUT)/x86/axis-tun: $(SRC) tools/axis-tun.c tools/pipe.h
+	mkdir -p $(OUT)/x86
+	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) tools/axis-tun.c -lcrypto
 $(OUT)/x86/axis-mt: $(SRC) tools/axis-mt.c tools/pipe.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) tools/axis-mt.c -lcrypto

@@ -305,7 +305,7 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t idx, uint64_t now, axis_dp
 }
 
 void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from) {
-    set_ep(p, from);
+    if (from) set_ep(p, from); // NULL: confirm only, the source address is not the peer's (D007 lanes >= 1)
     if (p->next && &p->next->kp == kp) { // the responder answered under the new key: confirmed
         p->prev = p->cur, p->cur = p->next, p->next = NULL;
         p->conf_pending = 0, p->attempt_start_ns = 0;

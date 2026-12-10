@@ -203,6 +203,7 @@ typedef struct {
     int n;
     volatile int *stop;
     uint64_t spin_ns; // spin before sleeping (E012: short spins = wake storms, -25..30%)
+    _Atomic int idle; // workers waiting for a job (D007: hand off only when one is free)
     pthread_t th[64];
 } ppool;
 
@@ -210,7 +211,9 @@ static void *ppool_worker(void *arg) {
     ppool *p = arg;
     pthread_setname_np(pthread_self(), "cw");
     while (!*p->stop) {
+        atomic_fetch_add_explicit(&p->idle, 1, memory_order_relaxed);
         pjob *j = pq_pop_wait(&p->q, p->stop, p->spin_ns);
+        atomic_fetch_sub_explicit(&p->idle, 1, memory_order_relaxed);
         if (!j) continue;
         j->ring->process(j);
         pjob_finish(j);
@@ -238,4 +241,19 @@ static inline void pring_submit(pring *r, pjob *j, ppool *pool) {
         pjob *o = pq_pop(&pool->q);
         if (o) o->ring->process(o), pjob_finish(o);
     }
+}
+
+// D007 adaptive hand-off. A source is "saturated" while each read fills a whole job (it never
+// drains its queue) with bulk data (the caller decides; ACK streams fill jobs with tiny packets). Hand the job to the pool only while a worker is free and at most C/2
+// sources are saturated, i.e. each saturated source can get two or more workers: one busy
+// source (a single flow) becomes a pipeline; many busy sources (many flows) run inline as
+// lanes, with no hand-off cost and no workers competing with them for cores.
+typedef struct { _Atomic int saturated; } pload;
+static inline void pload_mark(pload *g, int *mine, int full) {
+    if (full != *mine) atomic_fetch_add_explicit(&g->saturated, full ? 1 : -1, memory_order_relaxed), *mine = full;
+}
+static inline void pring_submit_auto(pring *r, pjob *j, ppool *pool, pload *g) {
+    int use = pool && pool->n && atomic_load_explicit(&pool->idle, memory_order_relaxed) > 0 &&
+              2 * atomic_load_explicit(&g->saturated, memory_order_relaxed) <= pool->n;
+    pring_submit(r, j, use ? pool : NULL);
 }

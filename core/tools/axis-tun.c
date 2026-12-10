@@ -65,6 +65,8 @@
 #define RXBUF 65536
 #define RXPKT (RXMSG * 64)
 
+#define ADD(x, v) __atomic_fetch_add(&(x), (v), __ATOMIC_RELAXED) // stats shared by threads
+
 static volatile sig_atomic_t g_stop;
 static void on_sig(int s) { (void)s; g_stop = 1; }
 static void die(const char *m) { perror(m); exit(1); }
@@ -79,6 +81,8 @@ typedef struct {
     uint64_t load_t0, load_n, last_tick;
     int offload;  // Linux: 1 = vnet header only, 2 = vnet header + TSO/csum offload
     int gso, gro; // Linux: UDP_SEGMENT / UDP_GRO usable
+    int L, C;                 // Linux: lanes (TUN queues = sending sockets = receiving sockets), crypto pool workers (D007)
+    int tfq[8], rs[8], ss[8]; // per lane: TUN queue fd, listening-group socket, sending socket
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent, ck_sent, ck_rx;
 } tun_ctx;
 
@@ -135,8 +139,11 @@ static int pubkey(const char *path) {
     return 0;
 }
 
-static int tun_open(char *name, size_t nlen, int *offload) {
+// Linux: queues > 1 opens a multi-queue device (one fd per lane, the kernel spreads inner
+// flows over them); returns the first fd, the others in more[]
+static int tun_open(char *name, size_t nlen, int *offload, int queues, int *more) {
     *offload = 0;
+    (void)queues, (void)more;
 #if defined(__APPLE__)
     int fd = socket(PF_SYSTEM, SOCK_DGRAM, SYSPROTO_CONTROL);
     if (fd < 0) die("socket(utun)");
@@ -148,15 +155,23 @@ static int tun_open(char *name, size_t nlen, int *offload) {
     socklen_t l = (socklen_t)nlen;
     if (getsockopt(fd, SYSPROTO_CONTROL, UTUN_OPT_IFNAME, name, &l) < 0) die("UTUN_OPT_IFNAME");
 #else
-    int fd = open("/dev/net/tun", O_RDWR);
-    if (fd < 0) die("/dev/net/tun");
+    int fd = -1;
     struct ifreq ifr = {0};
-    ifr.ifr_flags = IFF_TUN | IFF_NO_PI | IFF_VNET_HDR;
     strncpy(ifr.ifr_name, "axis%d", IFNAMSIZ - 1);
-    if (ioctl(fd, TUNSETIFF, &ifr) < 0) die("TUNSETIFF");
+    for (int q = 0; q < queues; q++) {
+        int f = open("/dev/net/tun", O_RDWR);
+        if (f < 0) die("/dev/net/tun");
+        ifr.ifr_flags = IFF_TUN | IFF_NO_PI | IFF_VNET_HDR | (queues > 1 ? IFF_MULTI_QUEUE : 0);
+        if (ioctl(f, TUNSETIFF, &ifr) < 0) die("TUNSETIFF"); // fills in the name for the next queues
+        // every read/write now carries a vnet header; the offload itself may still be refused
+        int off = ioctl(f, TUNSETOFFLOAD, TUN_F_CSUM | TUN_F_TSO4 | TUN_F_TSO6) == 0 ? 2 : 1;
+        *offload = q ? (off < *offload ? off : *offload) : off;
+        fcntl(f, F_SETFL, fcntl(f, F_GETFL) | O_NONBLOCK);
+        more[q] = f;
+        if (!q) fd = f;
+    }
     snprintf(name, nlen, "%s", ifr.ifr_name);
-    // every read/write now carries a vnet header; the offload itself may still be refused
-    *offload = ioctl(fd, TUNSETOFFLOAD, TUN_F_CSUM | TUN_F_TSO4 | TUN_F_TSO6) == 0 ? 2 : 1;
+    return fd;
 #endif
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     return fd;
@@ -173,7 +188,8 @@ static void configure(const char *ifn, const char *addr, const char *peer) {
 #if defined(__APPLE__)
     snprintf(cmd, sizeof cmd, "ifconfig %s inet %s %s mtu %d up", ifn, addr, peer, MTU);
 #else
-    snprintf(cmd, sizeof cmd, "ifconfig %s %s pointopoint %s mtu %d up", ifn, addr, peer, MTU);
+    snprintf(cmd, sizeof cmd, "(ip addr add %s peer %s dev %s && ip link set %s mtu %d up) 2>/dev/null || ifconfig %s %s pointopoint %s mtu %d up",
+             addr, peer, ifn, ifn, MTU, ifn, addr, peer, MTU);
 #endif
     if (run(cmd)) exit(1);
 }
@@ -198,7 +214,7 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in *sa) {
 }
 
 static void send_to(tun_ctx *c, const void *m, size_t len, const struct sockaddr_in *to) {
-    if (sendto(c->us, m, len, 0, (const struct sockaddr *)to, sizeof *to) < 0) c->tx_drop++;
+    if (sendto(c->us, m, len, 0, (const struct sockaddr *)to, sizeof *to) < 0) ADD(c->tx_drop, 1);
 }
 
 static void send_out(tun_ctx *c, const axis_out *o) {
@@ -206,7 +222,7 @@ static void send_out(tun_ctx *c, const axis_out *o) {
     struct sockaddr_in to;
     memcpy(&to, o->to.b, sizeof to);
     send_to(c, o->msg, o->len, &to);
-    if (o->len == AXIS_HS1_LEN) c->hs_sent++;
+    if (o->len == AXIS_HS1_LEN) ADD(c->hs_sent, 1);
 }
 
 // inner IPv4 destination -> peer index (-1: no route)
@@ -247,10 +263,10 @@ static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct so
     pthread_mutex_lock(&c->smu);
     axis_device_control(&c->dev, now, under_load(c, now), m, len, &e, &o, &rc);
     pthread_mutex_unlock(&c->smu);
-    if (m[0] == AXIS_MSG_COOKIE) c->ck_rx += rc == 0;
-    else if (rc == AXIS_HS_ECOOKIE) c->ck_sent++;
-    else if (rc == 0) c->hs_ok++;
-    else c->hs_bad++;
+    if (m[0] == AXIS_MSG_COOKIE) ADD(c->ck_rx, rc == 0);
+    else if (rc == AXIS_HS_ECOOKIE) ADD(c->ck_sent, 1);
+    else if (rc == 0) ADD(c->hs_ok, 1);
+    else ADD(c->hs_bad, 1);
     send_out(c, &o); // msg2, msg3, a cookie, or the responder's confirmation
 }
 
@@ -268,6 +284,7 @@ static void ticks(tun_ctx *c) {
 
 #define ST_CONTROL 200 // status for a datagram consumed as a handshake / cookie message
 
+#if !defined(__linux__)
 // Opens a received batch: control messages go to the device; data packets are opened in
 // runs of the same receiver index with the keypair that index names.
 static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct sockaddr_in *from, const uint8_t *src) {
@@ -307,96 +324,434 @@ static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct
     }
 }
 
-// ---------------- send direction: TUN -> seal -> UDP ----------------
+#endif
 
+// ---------------- Linux data path (D007): lanes + ordered rings + adaptive crypto pool ----------------
+//
+// Send: lane l = TUN queue l -> source thread (read + TSO split + route + keypair lookup) ->
+//       [seal on lane l: inline, or by a free pool worker] -> in-order UDP GSO send on socket l.
+// Receive: socket r of the SO_REUSEPORT group (CBPF: data packets by lane % R) -> source thread
+//       (recvmmsg + GRO split + control messages + keypair lookup) -> [open: inline or pool] ->
+//       in-order key confirmation + GRO coalesce + TUN write.
 #if defined(__linux__)
-// Sends sealed packets as UDP GSO bursts: a run of equal-size packets, optionally ended by
-// one shorter packet, leaves in one message (the kernel walks the stack once per run).
-static void udp_send(tun_ctx *c, const struct sockaddr_in *pa, axis_buf *b, size_t n) {
-    static struct mmsghdr mh[SEGS];
-    static struct iovec iv[SEGS];
-    static union { char buf[CMSG_SPACE(sizeof(uint16_t))]; struct cmsghdr align; } cm[SEGS];
+#include <linux/filter.h>
+#include "pipe.h"
+#ifndef SO_ATTACH_REUSEPORT_CBPF
+#define SO_ATTACH_REUSEPORT_CBPF 51
+#endif
+
+#define MAXL 8
+#define RJ 4        // jobs in flight per source (E012: fewer in flight = smaller working set)
+#define TXSEGS 256  // send job: segment slots (two 64 KB TSO reads at MSS >= 512)
+#define RXJMSG 8    // receive job: messages per recvmmsg (RJ x RXJPKT must fit the replay window, D006)
+#define RXJPKT (RXJMSG * 64)
+#define RUNS 64
+
+static volatile int g_pool_stop;
+static ppool g_pool;
+static pload g_load;
+
+// per-thread AEAD copies (EVP contexts are not shareable); keyed by keypair and its index, so
+// a rotated keypair slot misses and is copied afresh
+typedef struct { const axis_keypair *kp; uint32_t idx; int used; axis_aead a; } aead_slot;
+static __thread aead_slot t_aead[2][8];
+static __thread unsigned t_aead_rr[2];
+static axis_aead *aead_for(int rx, axis_keypair *kp) {
+    uint32_t idx = rx ? kp->local_index : kp->remote_index;
+    aead_slot *s = t_aead[rx];
+    for (int i = 0; i < 8; i++)
+        if (s[i].used && s[i].kp == kp && s[i].idx == idx) return &s[i].a;
+    aead_slot *e = &s[t_aead_rr[rx]++ % 8];
+    if (e->used) axis_aead_wipe(&e->a);
+    e->used = !axis_aead_copy(&e->a, rx ? &kp->rx : &kp->tx);
+    e->kp = kp, e->idx = idx;
+    return e->used ? &e->a : (rx ? &kp->rx : &kp->tx);
+}
+
+typedef struct { int peer; axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in to; size_t off, n, last; } run_t;
+
+typedef struct {
+    pjob h;
+    tun_ctx *c;
+    int lane;
+    size_t n, nruns;
+    run_t run[16];
+    uint8_t mem[TXSEGS][BUFSZ];
+    uint32_t lens[TXSEGS];
+    int16_t peer[TXSEGS];
+    axis_buf bufs[TXSEGS];
+    struct mmsghdr mh[TXSEGS];
+    struct iovec iv[TXSEGS];
+    union { char buf[CMSG_SPACE(sizeof(uint16_t))]; struct cmsghdr align; } cm[TXSEGS];
+} txjob;
+
+typedef struct {
+    pjob h;
+    tun_ctx *c;
+    int r;
+    size_t n, nruns;
+    run_t run[RUNS];
+    uint8_t mem[RXJMSG][RXBUF];
+    struct mmsghdr mh[RXJMSG];
+    struct iovec iv[RXJMSG];
+    struct sockaddr_in from[RXJMSG];
+    union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } cm[RXJMSG];
+    axis_buf bufs[RXJPKT];
+    uint8_t st[RXJPKT], src[RXJPKT];
+    uint8_t *pk[RXJPKT];
+    uint32_t pl[RXJPKT];
+    axis_gro_group grp[RXJPKT];
+    uint16_t next[RXJPKT];
+    struct iovec wv[66];
+} rxjob;
+
+typedef struct { pring r; pjob *slot[RJ]; } src_ring;
+static src_ring g_txr[MAXL], g_rxr[MAXL];
+
+// UDP GSO bursts: a run of equal-size packets, optionally ended by one shorter packet, leaves
+// in one message (the kernel walks the stack once per run)
+static void udp_send(txjob *j, int s, const struct sockaddr_in *pa, axis_buf *b, size_t n) {
+    tun_ctx *c = j->c;
 retry:;
     size_t m = 0;
+    int gso = c->gso;
     for (size_t i = 0; i < n;) {
-        size_t j = i + 1, sz = b[i].len, tot = sz;
-        if (c->gso) {
-            while (j < n && j - i < 64 && b[j].len == sz && tot + sz <= 65000) tot += b[j++].len;
-            if (j < n && j - i < 64 && b[j].len < sz && tot + b[j].len <= 65000) tot += b[j++].len;
+        size_t e = i + 1, sz = b[i].len, tot = sz;
+        if (gso) {
+            while (e < n && e - i < 64 && b[e].len == sz && tot + sz <= 65000) tot += b[e++].len;
+            if (e < n && e - i < 64 && b[e].len < sz && tot + b[e].len <= 65000) tot += b[e++].len;
         }
-        for (size_t k = i; k < j; k++) iv[k] = (struct iovec){b[k].data, b[k].len};
-        mh[m] = (struct mmsghdr){.msg_hdr = {.msg_name = (void *)pa, .msg_namelen = sizeof *pa, .msg_iov = &iv[i], .msg_iovlen = j - i}};
-        if (j - i > 1) {
-            struct msghdr *h = &mh[m].msg_hdr;
-            h->msg_control = cm[m].buf;
-            h->msg_controllen = sizeof cm[m].buf;
+        for (size_t k = i; k < e; k++) j->iv[k] = (struct iovec){b[k].data, b[k].len};
+        j->mh[m] = (struct mmsghdr){.msg_hdr = {.msg_name = (void *)pa, .msg_namelen = sizeof *pa, .msg_iov = &j->iv[i], .msg_iovlen = e - i}};
+        if (e - i > 1) {
+            struct msghdr *h = &j->mh[m].msg_hdr;
+            h->msg_control = j->cm[m].buf;
+            h->msg_controllen = sizeof j->cm[m].buf;
             struct cmsghdr *cmh = CMSG_FIRSTHDR(h);
             cmh->cmsg_level = SOL_UDP, cmh->cmsg_type = UDP_SEGMENT, cmh->cmsg_len = CMSG_LEN(sizeof(uint16_t));
             uint16_t s16 = (uint16_t)sz;
             memcpy(CMSG_DATA(cmh), &s16, sizeof s16);
         }
         m++;
-        i = j;
+        i = e;
     }
     for (size_t off = 0; off < m;) {
-        int w = sendmmsg(c->us, mh + off, (unsigned)(m - off), 0);
+        int w = sendmmsg(s, j->mh + off, (unsigned)(m - off), 0);
         if (w < 0) {
             if (errno == EINTR) continue;
-            if (c->gso && off == 0 && (errno == EIO || errno == EINVAL || errno == ENOPROTOOPT)) {
+            if (gso && off == 0 && (errno == EIO || errno == EINVAL || errno == ENOPROTOOPT)) {
                 c->gso = 0; // no UDP GSO on this path: one packet per message
                 fprintf(stderr, "axis-tun: UDP GSO unavailable (%s), falling back\n", strerror(errno));
                 goto retry;
             }
-            c->tx_drop += m - off;
+            ADD(c->tx_drop, m - off);
             break;
         }
         off += (size_t)w;
     }
 }
 
-static void *tx_loop(void *arg) {
-    tun_ctx *c = arg;
-    static uint8_t big[AXIS_VNET_HDR_LEN + 65536];
-    static uint8_t mem[SEGS][BUFSZ];
-    static uint8_t *outs[SEGS];
-    static uint32_t lens[SEGS];
-    static axis_buf bufs[SEGS];
-    static int segpeer[SEGS];
-    for (int i = 0; i < SEGS; i++) outs[i] = mem[i] + AXIS_HDR_LEN;
+static void tx_process(pjob *h) {
+    txjob *j = (txjob *)h;
+    for (size_t k = 0; k < j->nruns; k++) {
+        run_t *u = &j->run[k];
+        u->n = axis_seal_batch_on(u->kp, aead_for(0, u->kp), (unsigned)j->lane, j->bufs + u->off, u->n);
+    }
+}
+
+static void tx_deliver(pjob *h) {
+    txjob *j = (txjob *)h;
+    tun_ctx *c = j->c;
+    for (size_t k = 0; k < j->nruns; k++) {
+        run_t *u = &j->run[k];
+        uint64_t by = 0;
+        for (size_t i = 0; i < u->n; i++) by += j->bufs[u->off + i].len;
+        udp_send(j, c->ss[j->lane], &u->to, j->bufs + u->off, u->n);
+        ADD(c->tx_pk, u->n), ADD(c->tx_by, by);
+    }
+    atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
+}
+
+static void *tx_source(void *arg) {
+    tun_ctx *c = ((void **)arg)[0];
+    int l = (int)(intptr_t)((void **)arg)[1];
+    static uint8_t big[MAXL][AXIS_VNET_HDR_LEN + 65536];
+    uint8_t *outs[TXSEGS];
+    char nm[16];
+    snprintf(nm, sizeof nm, "tx%d", l);
+    pthread_setname_np(pthread_self(), nm);
+    pring *r = &g_txr[l].r;
+    int sat = 0;
     while (!g_stop) {
-        if (!wait_in(c->tf)) continue;
+        if (!wait_in(c->tfq[l])) { pload_mark(&g_load, &sat, 0); continue; }
+        txjob *j = (txjob *)pring_acquire(r);
         size_t n = 0;
-        while (SEGS - n >= 128) { // room for one 64 KB TSO packet at MSS >= 512
-            ssize_t r = read(c->tf, big, sizeof big);
-            if (r <= AXIS_VNET_HDR_LEN) break;
-            c->tx_rd++;
+        int drained = 0;
+        for (int i = 0; i < TXSEGS; i++) outs[i] = j->mem[i] + AXIS_HDR_LEN;
+        while (TXSEGS - n >= 128) {
+            ssize_t rd = read(c->tfq[l], big[l], sizeof big[l]);
+            if (rd <= AXIS_VNET_HDR_LEN) { drained = 1; break; }
+            ADD(c->tx_rd, 1);
             axis_vnet_hdr vh;
-            memcpy(&vh, big, sizeof vh);
-            int k = axis_gso_split(&vh, big + AXIS_VNET_HDR_LEN, (size_t)r - AXIS_VNET_HDR_LEN, outs + n, lens + n,
-                                   SEGS - n, BUFSZ - AXIS_OVERHEAD);
-            if (k < 0) { c->tx_drop++; continue; }
-            int pi = route(c, outs[n], lens[n]); // all segments of one read share a flow
-            for (int x = 0; x < k; x++) segpeer[n + x] = pi;
+            memcpy(&vh, big[l], sizeof vh);
+            int k = axis_gso_split(&vh, big[l] + AXIS_VNET_HDR_LEN, (size_t)rd - AXIS_VNET_HDR_LEN, outs + n, j->lens + n,
+                                   TXSEGS - n, BUFSZ - AXIS_OVERHEAD);
+            if (k < 0) { ADD(c->tx_drop, 1); continue; }
+            int pi = route(c, outs[n], j->lens[n]); // all segments of one read share a flow
+            for (int x = 0; x < k; x++) j->peer[n + x] = (int16_t)pi;
             n += (size_t)k;
         }
-        for (size_t i = 0; i < n; i++) c->tx_noroute += segpeer[i] < 0;
-        for (int pi = 0; pi < c->npeers && n; pi++) {
-            size_t m = 0;
+        size_t bytes = 0;
+        for (size_t i = 0; i < n; i++) bytes += j->lens[i];
+        pload_mark(&g_load, &sat, !drained && bytes >= 65536); // a bulk flow, not a trickle of ACKs
+        if (!n) continue; // the job stays free
+        j->nruns = 0;
+        size_t m = 0;
+        for (int pi = 0; pi < c->npeers; pi++) {
+            size_t off = m;
             for (size_t i = 0; i < n; i++)
-                if (segpeer[i] == pi) bufs[m++] = (axis_buf){mem[i], lens[i], BUFSZ};
-            if (!m) continue;
-            struct sockaddr_in to;
-            axis_keypair *kp = peer_tx(c, pi, &to);
-            if (!kp) { c->tx_nokey += m; continue; }
-            size_t s = axis_seal_batch(kp, bufs, m);
-            for (size_t i = 0; i < s; i++) c->tx_by += bufs[i].len;
-            udp_send(c, &to, bufs, s);
-            c->tx_pk += s;
+                if (j->peer[i] == pi) j->bufs[m++] = (axis_buf){j->mem[i], j->lens[i], BUFSZ};
+            if (m == off) continue;
+            run_t *u = &j->run[j->nruns];
+            u->kp = peer_tx(c, pi, &u->to);
+            if (!u->kp) { ADD(c->tx_nokey, m - off); m = off; continue; }
+            u->off = off, u->n = m - off, u->peer = pi;
+            j->nruns++;
         }
+        for (size_t i = 0; i < n; i++) c->tx_noroute += j->peer[i] < 0; // racy stat, tx thread only per lane
+        if (!j->nruns) continue;
+        j->n = m;
+        pring_submit_auto(r, &j->h, &g_pool, &g_load);
     }
     return NULL;
 }
+
+static void rx_process(pjob *h) {
+    rxjob *j = (rxjob *)h;
+    for (size_t k = 0; k < j->nruns; k++) {
+        run_t *u = &j->run[k];
+        axis_open_batch_on(u->kp, aead_for(1, u->kp), j->bufs + u->off, u->n, j->st + u->off);
+    }
+}
+
+// TUN queue for an inner packet: symmetric flow hash, so both directions of a flow use the
+// same queue. The kernel steers a flow's outgoing packets to the queue its incoming packets
+// were written on, so this pins every inner flow to one lane on both ends (no reordering).
+static int inner_q(const uint8_t *ip, uint32_t len, int L) {
+    uint32_t h = 0;
+    if (len >= 20 && ip[0] >> 4 == 4) {
+        uint32_t s, d;
+        memcpy(&s, ip + 12, 4), memcpy(&d, ip + 16, 4);
+        h = s ^ d ^ ip[9];
+        size_t ihl = (size_t)(ip[0] & 15) * 4;
+        if ((ip[9] == 6 || ip[9] == 17) && len >= ihl + 4) h ^= (uint32_t)(ip[ihl] << 8 | ip[ihl + 1]) ^ (uint32_t)(ip[ihl + 2] << 8 | ip[ihl + 3]);
+    } else if (len >= 40 && ip[0] >> 4 == 6) {
+        for (int i = 0; i < 16; i += 4) {
+            uint32_t a, b;
+            memcpy(&a, ip + 8 + i, 4), memcpy(&b, ip + 24 + i, 4);
+            h ^= a ^ b;
+        }
+        h ^= ip[6];
+        if ((ip[6] == 6 || ip[6] == 17) && len >= 44) h ^= (uint32_t)(ip[40] << 8 | ip[41]) ^ (uint32_t)(ip[42] << 8 | ip[43]);
+    }
+    h ^= h >> 16, h *= 0x45d9f3b, h ^= h >> 16;
+    return (int)(h % (uint32_t)L);
+}
+
+static void rx_deliver(pjob *h) {
+    rxjob *j = (rxjob *)h;
+    tun_ctx *c = j->c;
+    for (size_t k = 0; k < j->nruns; k++) { // key confirmation + roaming, in arrival order
+        run_t *u = &j->run[k];
+        size_t last = SIZE_MAX;
+        for (size_t i = u->off; i < u->off + u->n; i++)
+            if (j->st[i] == AXIS_OK) last = i;
+        if (last == SIZE_MAX) continue;
+        axis_endpoint e;
+        ep_of(&e, &j->from[j->src[last]]);
+        int lane0 = j->bufs[last].data[15] == 0; // lanes >= 1 come from ephemeral ports (D007)
+        pthread_mutex_lock(&c->smu);
+        axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL);
+        pthread_mutex_unlock(&c->smu);
+    }
+    size_t m = 0, bad = 0;
+    for (size_t i = 0; i < j->n; i++) {
+        if (j->st[i] != AXIS_OK) { bad += j->st[i] != ST_CONTROL; continue; }
+        if (!j->bufs[i].len) continue; // keepalive / confirmation
+        j->pk[m] = j->bufs[i].data + AXIS_HDR_LEN, j->pl[m++] = j->bufs[i].len;
+    }
+    ADD(c->rx_pk, m), ADD(c->rx_bad, bad);
+    if (c->offload < 2) { // vnet header but no offload: one packet per write
+        axis_vnet_hdr z = {0};
+        for (size_t i = 0; i < m; i++) {
+            struct iovec v[2] = {{&z, AXIS_VNET_HDR_LEN}, {j->pk[i], j->pl[i]}};
+            if (writev(c->tfq[inner_q(j->pk[i], j->pl[i], c->L)], v, 2) < 0 && errno != EAGAIN) perror("write tun");
+        }
+    } else {
+        size_t ng = axis_gro(j->pk, j->pl, m, j->grp, j->next);
+        ADD(c->rx_wr, ng);
+        for (size_t k = 0; k < ng; k++) {
+            int w = 0;
+            j->wv[w++] = (struct iovec){&j->grp[k].vh, AXIS_VNET_HDR_LEN};
+            j->wv[w++] = (struct iovec){j->pk[j->grp[k].head], j->pl[j->grp[k].head]};
+            for (uint16_t x = j->next[j->grp[k].head]; x != AXIS_GRO_END; x = j->next[x])
+                j->wv[w++] = (struct iovec){j->pk[x] + j->grp[k].hdrlen, j->pl[x] - j->grp[k].hdrlen};
+            int q = inner_q(j->pk[j->grp[k].head], j->pl[j->grp[k].head], c->L);
+            if (writev(c->tfq[q], j->wv, w) < 0 && errno != EAGAIN) perror("write tun");
+        }
+    }
+    atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
+}
+
+static void *rx_source(void *arg) {
+    tun_ctx *c = ((void **)arg)[0];
+    int r = (int)(intptr_t)((void **)arg)[1];
+    char nm[16];
+    snprintf(nm, sizeof nm, "rx%d", r);
+    pthread_setname_np(pthread_self(), nm);
+    pring *ring = &g_rxr[r].r;
+    size_t msz = c->gro ? RXBUF : BUFSZ;
+    int sat = 0;
+    while (!g_stop) {
+        if (r == 0) ticks(c);
+        if (!wait_in(c->rs[r])) { pload_mark(&g_load, &sat, 0); continue; }
+        rxjob *j = (rxjob *)pring_acquire(ring);
+        for (size_t i = 0; i < RXJMSG; i++) {
+            j->iv[i] = (struct iovec){j->mem[i], msz};
+            j->mh[i] = (struct mmsghdr){.msg_hdr = {.msg_name = &j->from[i], .msg_namelen = sizeof j->from[i], .msg_iov = &j->iv[i], .msg_iovlen = 1,
+                                                    .msg_control = j->cm[i].buf, .msg_controllen = sizeof j->cm[i].buf}};
+        }
+        int got = recvmmsg(c->rs[r], j->mh, RXJMSG, MSG_DONTWAIT, NULL);
+        size_t bytes = 0;
+        for (int i = 0; i < got; i++) bytes += j->mh[i].msg_len;
+        pload_mark(&g_load, &sat, got == RXJMSG && bytes >= 65536); // a bulk flow, not a trickle of ACKs
+        if (got <= 0) continue;
+        ADD(c->rx_msg, (uint64_t)got);
+        size_t n = 0;
+        for (int i = 0; i < got; i++) {
+            size_t len = j->mh[i].msg_len, seg = len;
+            for (struct cmsghdr *h = CMSG_FIRSTHDR(&j->mh[i].msg_hdr); h; h = CMSG_NXTHDR(&j->mh[i].msg_hdr, h))
+                if (h->cmsg_level == SOL_UDP && h->cmsg_type == UDP_GRO) {
+                    int g;
+                    memcpy(&g, CMSG_DATA(h), sizeof g);
+                    if (g > 0) seg = (size_t)g;
+                }
+            ADD(c->rx_by, len);
+            for (size_t off = 0; off < len && n < RXJPKT; off += seg) {
+                uint32_t l = (uint32_t)(len - off < seg ? len - off : seg);
+                j->bufs[n] = (axis_buf){j->mem[i] + off, l, l};
+                j->src[n++] = (uint8_t)i;
+            }
+        }
+        // control messages now; data in runs of one receiver index, each with its keypair
+        uint64_t now = now_ns();
+        j->n = n, j->nruns = 0;
+        for (size_t i = 0; i < n;) {
+            int t = axis_msg_type(j->bufs[i].data, j->bufs[i].len);
+            uint32_t idx, x;
+            if (t != AXIS_MSG_DATA || axis_peek_index(j->bufs[i].data, j->bufs[i].len, &idx)) {
+                j->st[i] = AXIS_EFORMAT;
+                if (t == AXIS_MSG_HELLO || t == AXIS_MSG_RESP || t == AXIS_MSG_CONF || t == AXIS_MSG_COOKIE) {
+                    control_in(c, j->bufs[i].data, j->bufs[i].len, &j->from[j->src[i]], now);
+                    j->st[i] = ST_CONTROL;
+                }
+                i++;
+                continue;
+            }
+            size_t e = i + 1;
+            while (e < n && axis_msg_type(j->bufs[e].data, j->bufs[e].len) == AXIS_MSG_DATA && !axis_peek_index(j->bufs[e].data, j->bufs[e].len, &x) && x == idx) e++;
+            axis_dpeer *dp = NULL;
+            pthread_mutex_lock(&c->smu);
+            axis_keypair *kp = axis_device_rx(&c->dev, idx, now, &dp);
+            pthread_mutex_unlock(&c->smu);
+            if (!kp || j->nruns == RUNS) {
+                for (size_t k = i; k < e; k++) j->st[k] = AXIS_EINDEX;
+            } else {
+                j->run[j->nruns++] = (run_t){.kp = kp, .dp = dp, .off = i, .n = e - i};
+            }
+            i = e;
+        }
+        pring_submit_auto(ring, &j->h, &g_pool, &g_load);
+    }
+    return NULL;
+}
+
+// listening group: R sockets on one port with SO_REUSEPORT; a classic BPF program sends data
+// packets to socket (lane % R) and everything else to socket 0
+static void udp_tune(tun_ctx *c, int s) {
+    int big = 8 << 20, one = 1;
+    if (setsockopt(s, SOL_SOCKET, SO_RCVBUFFORCE, &big, sizeof big)) setsockopt(s, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
+    if (setsockopt(s, SOL_SOCKET, SO_SNDBUFFORCE, &big, sizeof big)) setsockopt(s, SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
+    c->gro = setsockopt(s, SOL_UDP, UDP_GRO, &one, sizeof one) == 0;
+}
+
+static int udp_open(tun_ctx *c, int lport) {
+    int port = lport;
+    for (int r = 0; r < c->L; r++) {
+        int s = socket(AF_INET, SOCK_DGRAM, 0), one = 1;
+        if (s < 0) die("socket");
+        setsockopt(s, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
+        udp_tune(c, s);
+        struct sockaddr_in la = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+        if (bind(s, (struct sockaddr *)&la, sizeof la) < 0) die("bind");
+        if (r == 0) { // an ephemeral listening port: the rest of the group joins the same one
+            socklen_t sl = sizeof la;
+            getsockname(s, (struct sockaddr *)&la, &sl);
+            port = ntohs(la.sin_port);
+        }
+        c->rs[r] = s;
+    }
+    struct sock_filter code[] = {
+        BPF_STMT(BPF_LD | BPF_B | BPF_ABS, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AXIS_MSG_DATA, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, 0),
+        BPF_STMT(BPF_LD | BPF_B | BPF_ABS, 15), // counter's top byte = lane (D006)
+        BPF_STMT(BPF_ALU | BPF_MOD | BPF_K, (uint32_t)c->L),
+        BPF_STMT(BPF_RET | BPF_A, 0),
+    };
+    struct sock_fprog prog = {.len = sizeof code / sizeof code[0], .filter = code};
+    if (c->L > 1 && setsockopt(c->rs[0], SOL_SOCKET, SO_ATTACH_REUSEPORT_CBPF, &prog, sizeof prog))
+        fprintf(stderr, "axis-tun: reuseport BPF unavailable (%s): lanes spread by hash\n", strerror(errno));
+    c->us = c->ss[0] = c->rs[0]; // lane 0 and every handshake message leave from the listening port
+    for (int l = 1; l < c->L; l++) { // lanes >= 1: own ephemeral source port = own outer 5-tuple
+        int s = socket(AF_INET, SOCK_DGRAM, 0);
+        if (s < 0) die("socket");
+        udp_tune(c, s);
+        struct sockaddr_in la = {.sin_family = AF_INET};
+        if (bind(s, (struct sockaddr *)&la, sizeof la) < 0) die("bind");
+        c->ss[l] = s;
+    }
+    c->gso = 1; // probed on first send
+    return port;
+}
+
+static void start_data_path(tun_ctx *c, pthread_t *th, int *nth) {
+    ppool_start(&g_pool, c->C, &g_pool_stop);
+    static void *args[2 * MAXL][2];
+    for (int l = 0; l < c->L; l++) {
+        for (int k = 0; k < RJ; k++) {
+            g_txr[l].slot[k] = calloc(1, sizeof(txjob));
+            g_rxr[l].slot[k] = calloc(1, sizeof(rxjob));
+            if (!g_txr[l].slot[k] || !g_rxr[l].slot[k]) die("calloc");
+            ((txjob *)g_txr[l].slot[k])->c = c, ((txjob *)g_txr[l].slot[k])->lane = l;
+            ((rxjob *)g_rxr[l].slot[k])->c = c, ((rxjob *)g_rxr[l].slot[k])->r = l;
+        }
+        pring_init(&g_txr[l].r, RJ, g_txr[l].slot), g_txr[l].r.process = tx_process, g_txr[l].r.deliver = tx_deliver;
+        pring_init(&g_rxr[l].r, RJ, g_rxr[l].slot), g_rxr[l].r.process = rx_process, g_rxr[l].r.deliver = rx_deliver;
+        args[l][0] = c, args[l][1] = (void *)(intptr_t)l;
+        args[MAXL + l][0] = c, args[MAXL + l][1] = (void *)(intptr_t)l;
+        if (pthread_create(&th[(*nth)++], NULL, tx_source, args[l])) die("pthread_create");
+        if (pthread_create(&th[(*nth)++], NULL, rx_source, args[MAXL + l])) die("pthread_create");
+    }
+}
+
+static void stop_data_path(void) {
+    g_pool_stop = 1;
+    for (int i = 0; i < g_pool.n; i++) pthread_join(g_pool.th[i], NULL);
+}
 #else
+
+// ---------------- macOS: one thread per direction ----------------
 static void *tx_loop(void *arg) {
     tun_ctx *c = arg;
     static uint8_t mem[BATCH][BUFSZ];
@@ -432,86 +787,7 @@ static void *tx_loop(void *arg) {
     }
     return NULL;
 }
-#endif
 
-// ---------------- receive direction: UDP -> open -> TUN ----------------
-
-#if defined(__linux__)
-static void *rx_loop(void *arg) {
-    tun_ctx *c = arg;
-    static uint8_t pool[RXMSG][RXBUF];
-    static struct mmsghdr mh[RXMSG];
-    static struct iovec iv[RXMSG];
-    static struct sockaddr_in from[RXMSG];
-    static union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } cm[RXMSG];
-    static axis_buf bufs[RXPKT];
-    static uint8_t st[RXPKT], src[RXPKT];
-    static uint8_t *pk[RXPKT];
-    static uint32_t pl[RXPKT];
-    static axis_gro_group grp[RXPKT];
-    static uint16_t next[RXPKT];
-    static struct iovec wv[66];
-    // UDP GRO can be on yet never coalesce (e.g. rx-gro-list on the ingress device makes the
-    // kernel split fraglist bursts back up): the batch stays 64 messages either way
-    size_t nmsg = RXMSG, msz = c->gro ? RXBUF : BUFSZ;
-    uint8_t *base = &pool[0][0];
-    while (!g_stop) {
-        ticks(c);
-        if (!wait_in(c->us)) continue;
-        for (size_t i = 0; i < nmsg; i++) {
-            iv[i] = (struct iovec){base + i * msz, msz};
-            mh[i] = (struct mmsghdr){.msg_hdr = {.msg_name = &from[i], .msg_namelen = sizeof from[i], .msg_iov = &iv[i], .msg_iovlen = 1,
-                                                 .msg_control = cm[i].buf, .msg_controllen = sizeof cm[i].buf}};
-        }
-        int r = recvmmsg(c->us, mh, (unsigned)nmsg, MSG_DONTWAIT, NULL);
-        if (r <= 0) continue;
-        c->rx_msg += (uint64_t)r;
-        size_t n = 0;
-        for (int i = 0; i < r; i++) {
-            size_t len = mh[i].msg_len, seg = len;
-            for (struct cmsghdr *h = CMSG_FIRSTHDR(&mh[i].msg_hdr); h; h = CMSG_NXTHDR(&mh[i].msg_hdr, h))
-                if (h->cmsg_level == SOL_UDP && h->cmsg_type == UDP_GRO) {
-                    int g;
-                    memcpy(&g, CMSG_DATA(h), sizeof g);
-                    if (g > 0) seg = (size_t)g;
-                }
-            c->rx_by += len;
-            for (size_t off = 0; off < len && n < RXPKT; off += seg) {
-                uint32_t l = (uint32_t)(len - off < seg ? len - off : seg);
-                bufs[n] = (axis_buf){(uint8_t *)iv[i].iov_base + off, l, l};
-                src[n++] = (uint8_t)i;
-            }
-        }
-        rx_open(c, bufs, n, st, from, src);
-        size_t m = 0;
-        for (size_t i = 0; i < n; i++) {
-            if (st[i] != AXIS_OK) { c->rx_bad += st[i] != ST_CONTROL; continue; }
-            if (!bufs[i].len) continue; // keepalive
-            pk[m] = bufs[i].data + AXIS_HDR_LEN, pl[m++] = bufs[i].len;
-        }
-        c->rx_pk += m;
-        if (c->offload < 2) { // vnet header but no offload: one packet per write
-            axis_vnet_hdr z = {0};
-            for (size_t i = 0; i < m; i++) {
-                struct iovec v[2] = {{&z, AXIS_VNET_HDR_LEN}, {pk[i], pl[i]}};
-                if (writev(c->tf, v, 2) < 0 && errno != EAGAIN) perror("write tun");
-            }
-            continue;
-        }
-        size_t ng = axis_gro(pk, pl, m, grp, next);
-        c->rx_wr += ng;
-        for (size_t k = 0; k < ng; k++) {
-            int w = 0;
-            wv[w++] = (struct iovec){&grp[k].vh, AXIS_VNET_HDR_LEN};
-            wv[w++] = (struct iovec){pk[grp[k].head], pl[grp[k].head]};
-            for (uint16_t j = next[grp[k].head]; j != AXIS_GRO_END; j = next[j])
-                wv[w++] = (struct iovec){pk[j] + grp[k].hdrlen, pl[j] - grp[k].hdrlen};
-            if (writev(c->tf, wv, w) < 0 && errno != EAGAIN) perror("write tun");
-        }
-    }
-    return NULL;
-}
-#else
 static void *rx_loop(void *arg) {
     tun_ctx *c = arg;
     static uint8_t mem[BATCH][BUFSZ];
@@ -564,8 +840,8 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
     static tun_ctx c;
     const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *peers[16];
-    int lport = 0, opt, np = 0;
-    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:L")) != -1) {
+    int lport = 0, opt, np = 0, lanes = 0, pool = -1;
+    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Lj:c:")) != -1) {
         if (opt == 'k') keyf = optarg;
         else if (opt == 'K' && np < 16) peers[np++] = optarg;
         else if (opt == 's') pskf = optarg;
@@ -573,10 +849,12 @@ int main(int argc, char **argv) {
         else if (opt == 'a') addr = optarg;
         else if (opt == 'P') paddr = optarg;
         else if (opt == 'L') c.force_load = 1;
+        else if (opt == 'j') lanes = atoi(optarg);
+        else if (opt == 'c') pool = atoi(optarg);
     }
     if (!keyf || !np || !addr || !paddr) {
         fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE |\n"
-                        "       -k KEYFILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSKFILE] [-l PORT] [-L] -a LOCAL_IP -P PEER_IP\n");
+                        "       -k KEYFILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSKFILE] [-l PORT] [-L] [-j LANES] [-c WORKERS] -a LOCAL_IP -P PEER_IP\n");
         return 2;
     }
     pthread_mutex_init(&c.smu, NULL);
@@ -603,31 +881,31 @@ int main(int argc, char **argv) {
     c.npeers = np;
     axis_wipe(psk, 32);
 
+#if defined(__linux__)
+    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+    c.L = lanes > 0 ? lanes : (int)(ncpu / 8);
+    c.L = c.L < 1 ? 1 : c.L > MAXL ? MAXL : c.L;
+    c.C = pool >= 0 ? pool : ncpu >= 4 ? c.L : 0;
+    int port = udp_open(&c, lport);
+    char ifn[64] = {0};
+    c.tf = tun_open(ifn, sizeof ifn, &c.offload, c.L, c.tfq);
+    configure(ifn, addr, paddr);
+    fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s%s\n", ifn, np,
+            axis_aead_impl(), port, c.L, c.C, c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off", c.force_load ? ", forced under-load" : "");
+#else
+    (void)lanes, (void)pool;
     c.us = socket(AF_INET, SOCK_DGRAM, 0);
     if (c.us < 0) die("socket");
     int big = 8 << 20;
-#if defined(SO_RCVBUFFORCE)
-    if (setsockopt(c.us, SOL_SOCKET, SO_RCVBUFFORCE, &big, sizeof big)) setsockopt(c.us, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
-    if (setsockopt(c.us, SOL_SOCKET, SO_SNDBUFFORCE, &big, sizeof big)) setsockopt(c.us, SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
-#else
     setsockopt(c.us, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
     setsockopt(c.us, SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
-#endif
-    struct sockaddr_in la = {.sin_family = AF_INET, .sin_port = htons((uint16_t)lport)};
-#if defined(__APPLE__)
-    la.sin_len = sizeof la;
-#endif
+    struct sockaddr_in la = {.sin_family = AF_INET, .sin_port = htons((uint16_t)lport), .sin_len = sizeof la};
     if (bind(c.us, (struct sockaddr *)&la, sizeof la) < 0) die("bind");
-#if defined(__linux__)
-    int one = 1;
-    c.gro = setsockopt(c.us, SOL_UDP, UDP_GRO, &one, sizeof one) == 0;
-    c.gso = 1; // probed on first send
-#endif
     char ifn[64] = {0};
-    c.tf = tun_open(ifn, sizeof ifn, &c.offload);
+    c.tf = tun_open(ifn, sizeof ifn, &c.offload, 1, NULL);
     configure(ifn, addr, paddr);
-    fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, tun offload %s, udp gro %s%s\n", ifn, np, axis_aead_impl(),
-            ntohs(la.sin_port), c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off", c.force_load ? ", forced under-load" : "");
+    fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d%s\n", ifn, np, axis_aead_impl(), lport, c.force_load ? ", forced under-load" : "");
+#endif
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
         struct sockaddr_in to;
         peer_tx(&c, i, &to);
@@ -636,11 +914,19 @@ int main(int argc, char **argv) {
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
+#if defined(__linux__)
+    pthread_t th[2 * MAXL];
+    int nth = 0;
+    start_data_path(&c, th, &nth);
+    for (int i = 0; i < nth; i++) pthread_join(th[i], NULL);
+    stop_data_path();
+#else
     pthread_t tt, rt;
     if (pthread_create(&tt, NULL, tx_loop, &c)) die("pthread_create");
     if (pthread_create(&rt, NULL, rx_loop, &c)) die("pthread_create");
     pthread_join(tt, NULL);
     pthread_join(rt, NULL);
+#endif
     fprintf(stderr, "axis-tun: tx %llu pkts %llu B (dropped %llu, no key %llu, tun reads %llu), rx %llu pkts %llu B (rejected %llu, udp msgs %llu, tun writes %llu)\n",
             (unsigned long long)c.tx_pk, (unsigned long long)c.tx_by, (unsigned long long)c.tx_drop, (unsigned long long)c.tx_nokey,
             (unsigned long long)c.tx_rd, (unsigned long long)c.rx_pk, (unsigned long long)c.rx_by, (unsigned long long)c.rx_bad,

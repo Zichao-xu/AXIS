@@ -30,7 +30,7 @@
 #define AXIS_REJECT_AFTER_MESSAGES ((1ULL << AXIS_LANE_SHIFT) - (1ULL << 13))
 
 #ifndef AXIS_REPLAY_BITS
-#define AXIS_REPLAY_BITS 2048 // per lane; one lane is one ordered pipeline, so reordering is small
+#define AXIS_REPLAY_BITS 4096 // per lane: covers a receive pipeline that opens up to 4 x 512 packets out of order (D007)
 #endif
 #define AXIS_REPLAY_WORDS (AXIS_REPLAY_BITS / 64)
 

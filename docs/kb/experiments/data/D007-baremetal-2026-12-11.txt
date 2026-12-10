@@ -1,0 +1,98 @@
+# D007 bare-metal rounds (7945HX, 2026-12-11). Round a: idle-worker rule; round b: + saturated-source rule; round c: + bulk-bytes criterion (adopted)
+## round a
+0.77 init up, looking for ESP
+3.81 ESP mounted from /dev/nvme0n1p1 (iocharset=iso8859-1); bench starting
+--
+boot ok
+== env
+7.3.8-0-lts
+32
+model name	: AMD Ryzen 9 7945HX with Radeon Graphics
+== [-j 1 -c 0] ping ok
+  flows=1 18.6 Gb/s retr 0 | B:rx0=84% B:tx0=22% A:rx0=24% A:tx0=98%
+  flows=8 18.4 Gb/s retr 3267 | B:rx0=78% B:tx0=20% A:rx0=23% A:tx0=100%
+  flows=16 18.1 Gb/s retr 3034 | B:rx0=76% B:tx0=20% A:rx0=25% A:tx0=99%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :45054, 1 lane(s), 0 crypto worker(s), tun offload tso, udp gro on
+  B rx 25266784 pkts 36683563850 B (rejected 0, udp msgs 706123, tun writes 839547)
+== [-j 4 -c 0] ping ok
+  flows=1 18.7 Gb/s retr 0 | A:tx2=98% B:rx2=84% B:tx2=22% A:rx2=24%
+  flows=8 50.9 Gb/s retr 0 | A:tx1=102% A:tx2=101% A:tx3=101% B:rx0=88% B:rx1=92% B:rx2=90% B:rx3=90% B:tx0=20% B:tx1=21% B:tx2=21% B:tx3=21% A:rx0=24% A:rx1=25% A:rx2=24% A:rx3=25% A:tx0=101%
+  flows=16 48.4 Gb/s retr 678 | A:tx1=102% A:tx2=102% A:tx3=102% B:rx0=90% B:rx1=90% B:rx2=88% B:rx3=92% B:tx0=20% B:tx1=20% B:tx2=20% B:tx3=20% A:rx0=26% A:rx1=25% A:rx2=24% A:rx3=24% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :35939, 4 lane(s), 0 crypto worker(s), tun offload tso, udp gro on
+  B rx 53951573 pkts 78322857073 B (rejected 0, udp msgs 1519540, tun writes 1906001)
+== [-j 8 -c 0] ping ok
+  flows=1 19.2 Gb/s retr 0 | A:tx5=99% B:rx5=86% B:tx5=24% A:rx5=25%
+  flows=8 52.0 Gb/s retr 0 | A:tx1=104% A:tx3=104% A:tx5=104% A:tx7=104% B:rx0=92% B:rx1=92% B:rx3=92% B:rx5=92% B:rx7=91% B:tx0=18% B:tx1=18% B:tx3=17% B:tx5=18% B:tx7=18% A:rx0=21% A:rx1=22% A:rx3=22% A:rx5=18% A:rx7=22% A:tx0=104%
+  flows=16 46.3 Gb/s retr 8743 | A:tx1=110% A:tx2=108% A:tx3=106% A:tx4=110% A:tx5=110% B:rx0=104% B:rx1=104% B:rx2=104% B:rx3=106% B:rx4=105% B:rx5=106% B:tx0=20% B:tx1=19% B:tx2=20% B:tx3=20% B:tx4=18% B:tx5=20% A:rx0=26% A:rx1=26% A:rx2=24% A:rx3=24% A:rx4=28% A:rx5=26% A:tx0=110%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :43912, 8 lane(s), 0 crypto worker(s), tun offload tso, udp gro on
+  B rx 53737884 pkts 78010821504 B (rejected 0, udp msgs 1515664, tun writes 1855078)
+== [-j 1 -c 4] ping ok
+  flows=1 27.6 Gb/s retr 0 | B:rx0=53% B:tx0=26% A:cw=406% B:cw=402% A:rx0=26% A:tx0=104%
+  flows=8 29.2 Gb/s retr 8286 | B:rx0=66% B:tx0=24% A:cw=408% B:cw=405% A:rx0=24% A:tx0=105%
+  flows=16 31.3 Gb/s retr 12035 | B:rx0=62% B:tx0=25% A:cw=406% B:cw=404% A:rx0=25% A:tx0=104%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :40354, 1 lane(s), 4 crypto worker(s), tun offload tso, udp gro on
+  B rx 40244211 pkts 58430350348 B (rejected 0, udp msgs 1120196, tun writes 1422251)
+== [-j 4 -c 4] ping ok
+  flows=1 27.2 Gb/s retr 0 | A:tx2=104% B:rx2=39% B:tx2=24% A:cw=407% B:cw=405% A:rx2=23%
+  flows=8 41.7 Gb/s retr 0 | A:tx1=108% A:tx2=108% A:tx3=108% B:rx0=74% B:rx1=76% B:rx2=70% B:rx3=75% B:tx0=16% B:tx1=17% B:tx2=16% B:tx3=17% A:cw=422% B:cw=419% A:rx0=19% A:rx1=20% A:rx2=18% A:rx3=21% A:tx0=108%
+  flows=16 38.3 Gb/s retr 0 | A:tx1=110% A:tx2=110% A:tx3=110% B:rx0=73% B:rx1=83% B:rx2=75% B:rx3=86% B:tx0=15% B:tx1=18% B:tx2=16% B:tx3=17% A:cw=426% B:cw=425% A:rx0=18% A:rx1=21% A:rx2=18% A:rx3=20% A:tx0=110%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :56485, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on
+  B rx 49021437 pkts 71161816320 B (rejected 0, udp msgs 1389527, tun writes 1769737)
+== [] ping ok
+  flows=1 30.3 Gb/s retr 0 | A:tx1=103% B:rx1=52% B:tx1=28% A:cw=407% B:cw=403% A:rx1=26%
+  flows=8 41.7 Gb/s retr 0 | A:tx1=110% A:tx2=109% A:tx3=108% B:rx0=70% B:rx1=66% B:rx2=71% B:rx3=70% B:tx0=16% B:tx1=16% B:tx2=16% B:tx3=16% A:cw=424% B:cw=420% A:rx0=20% A:rx1=18% A:rx2=19% A:rx3=19% A:tx0=108%
+  flows=16 37.7 Gb/s retr 1056 | A:tx1=109% A:tx2=110% A:tx3=109% B:rx0=74% B:rx1=78% B:rx2=70% B:rx3=76% B:tx0=15% B:tx1=16% B:tx2=15% B:tx3=16% A:cw=428% B:cw=424% A:rx0=19% A:rx1=19% A:rx2=18% A:rx3=20% A:tx0=110%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :41139, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on
+  B rx 50163206 pkts 72821111460 B (rejected 0, udp msgs 1413828, tun writes 1807562)
+done
+LastBoot 12/11/2026 03:32:54
+## round b
+boot ok
+== env
+7.3.8-0-lts
+32
+model name	: AMD Ryzen 9 7945HX with Radeon Graphics
+== [] ping ok
+  flows=1 24.1 Gb/s retr 0 | B:rx0=32% B:tx0=21% A:cw=404% B:cw=404% A:rx0=20% A:tx0=85%
+  flows=8 49.0 Gb/s retr 0 | A:tx1=100% A:tx2=101% A:tx3=101% B:rx0=52% B:rx1=52% B:rx2=52% B:rx3=52% B:tx0=17% B:tx1=17% B:tx2=18% B:tx3=17% B:cw=403% A:rx0=24% A:rx1=25% A:rx2=25% A:rx3=24% A:tx0=100%
+  flows=16 48.8 Gb/s retr 0 | A:tx1=102% A:tx2=102% A:tx3=102% B:rx0=47% B:rx1=49% B:rx2=49% B:rx3=48% B:tx0=16% B:tx1=17% B:tx2=16% B:tx3=18% B:cw=412% A:rx0=25% A:rx1=26% A:rx2=25% A:rx3=26% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :56614, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on
+  B rx 55800354 pkts 80983480512 B (rejected 0, udp msgs 1673682, tun writes 2078745)
+== [-j 8 -c 8] ping ok
+  flows=1 23.4 Gb/s retr 0 | A:tx3=87% B:rx3=47% B:tx3=24% A:cw=814% B:cw=812% A:rx3=24%
+  flows=8 40.7 Gb/s retr 0 | A:tx1=112% A:tx2=112% A:tx3=113% A:tx4=113% A:tx5=113% A:tx6=114% B:rx0=94% B:rx1=86% B:rx2=88% B:rx3=98% B:rx4=86% B:rx5=82% B:rx6=89% B:tx0=14% B:tx1=14% B:tx2=14% B:tx3=14% B:tx4=13% B:tx5=14% B:tx6=14% B:cw=725% A:rx0=20% A:rx1=18% A:rx2=20% A:rx3=20% A:rx4=18% A:rx5=19% A:rx6=21% A:tx0=112%
+  flows=16 30.9 Gb/s retr 1682 | A:tx1=116% A:tx2=112% A:tx3=110% A:tx4=117% A:tx5=112% A:tx6=114% A:tx7=117% B:rx0=110% B:rx1=109% B:rx2=110% B:rx3=109% B:rx4=113% B:rx5=110% B:rx6=110% B:rx7=110% B:tx0=18% B:tx1=16% B:tx2=18% B:tx3=16% B:tx4=17% B:tx5=18% B:tx6=18% B:tx7=18% B:cw=176% A:rx0=22% A:rx1=20% A:rx2=20% A:rx3=19% A:rx4=22% A:rx5=20% A:rx6=20% A:rx7=24% A:tx0=116%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :39786, 8 lane(s), 8 crypto worker(s), tun offload tso, udp gro on
+  B rx 43452957 pkts 63065535171 B (rejected 0, udp msgs 1309390, tun writes 1523777)
+== [-j 4 -c 0] ping ok
+  flows=1 19.1 Gb/s retr 0 | A:tx3=98% B:rx3=86% B:tx3=24% A:rx3=26%
+  flows=8 51.2 Gb/s retr 0 | A:tx1=101% A:tx2=102% A:tx3=101% B:rx0=92% B:rx1=94% B:rx2=85% B:rx3=93% B:tx0=20% B:tx1=22% B:tx2=20% B:tx3=21% A:rx0=24% A:rx1=24% A:rx2=23% A:rx3=24% A:tx0=101%
+  flows=16 48.9 Gb/s retr 0 | A:tx1=102% A:tx2=102% A:tx3=102% B:rx0=87% B:rx1=90% B:rx2=82% B:rx3=90% B:tx0=20% B:tx1=22% B:tx2=20% B:tx3=22% A:rx0=25% A:rx1=26% A:rx2=23% A:rx3=26% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :45587, 4 lane(s), 0 crypto worker(s), tun offload tso, udp gro on
+  B rx 54548693 pkts 79188814946 B (rejected 0, udp msgs 1537055, tun writes 1944555)
+done
+## round c
+boot ok
+== env
+7.3.8-0-lts
+32
+model name	: AMD Ryzen 9 7945HX with Radeon Graphics
+== [] ping ok
+  flows=1 25.7 Gb/s retr 0 | A:tx2=105% B:rx2=39% B:tx2=25% A:cw=409% B:cw=406% A:rx2=24%
+  flows=8 48.4 Gb/s retr 0 | A:tx1=100% A:tx2=100% A:tx3=100% B:rx0=52% B:rx1=54% B:rx2=52% B:rx3=54% B:tx0=16% B:tx1=18% B:tx2=17% B:tx3=17% B:cw=398% A:rx0=24% A:rx1=24% A:rx2=24% A:rx3=24% A:tx0=100%
+  flows=16 49.9 Gb/s retr 2243 | A:tx1=101% A:tx2=102% A:tx3=101% B:rx0=45% B:rx1=50% B:rx2=46% B:rx3=48% B:tx0=16% B:tx1=18% B:tx2=17% B:tx3=18% B:cw=402% A:rx0=27% A:rx1=28% A:rx2=26% A:rx3=25% A:tx0=100%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :48979, 4 lane(s), 4 crypto worker(s), tun offload tso, udp gro on
+  B rx 56762559 pkts 82402314262 B (rejected 0, udp msgs 1597742, tun writes 2106959)
+== [-j 1 -c 4] ping ok
+  flows=1 28.2 Gb/s retr 0 | B:rx0=55% B:tx0=28% A:cw=405% B:cw=402% A:rx0=27% A:tx0=103%
+  flows=8 30.8 Gb/s retr 8516 | B:rx0=76% B:tx0=24% A:cw=406% B:cw=404% A:rx0=24% A:tx0=104%
+  flows=16 27.3 Gb/s retr 19433 | B:rx0=50% B:tx0=22% A:cw=410% B:cw=408% A:rx0=21% A:tx0=105%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :55922, 1 lane(s), 4 crypto worker(s), tun offload tso, udp gro on
+  B rx 39527718 pkts 57386972389 B (rejected 0, udp msgs 1116175, tun writes 1422139)
+== [-j 4 -c 0] ping ok
+  flows=1 19.0 Gb/s retr 0 | A:tx3=98% B:rx3=89% B:tx3=24% A:rx3=26%
+  flows=8 51.6 Gb/s retr 0 | A:tx1=100% A:tx2=101% A:tx3=100% B:rx0=88% B:rx1=90% B:rx2=89% B:rx3=94% B:tx0=22% B:tx1=22% B:tx2=22% B:tx3=22% A:rx0=25% A:rx1=26% A:rx2=26% A:rx3=25% A:tx0=101%
+  flows=16 48.4 Gb/s retr 260 | A:tx1=102% A:tx2=102% A:tx3=102% B:rx0=87% B:rx1=88% B:rx2=85% B:rx3=90% B:tx0=20% B:tx1=20% B:tx2=21% B:tx3=21% A:rx0=24% A:rx1=28% A:rx2=24% A:rx3=25% A:tx0=102%
+axis-tun: axis0, 1 peer(s), aead openssl-evp (fallback), udp :37441, 4 lane(s), 0 crypto worker(s), tun offload tso, udp gro on
+  B rx 54445138 pkts 79040549173 B (rejected 0, udp msgs 1533769, tun writes 1929672)
+done
