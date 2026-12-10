@@ -9,13 +9,20 @@ ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
 OPENSSL ?= /opt/homebrew/opt/openssl@3
 OUT ?= build
 
-all: $(OUT)/test_core
+all: $(OUT)/test_core $(OUT)/axis-tun
+
+$(OUT)/axis-tun: $(SRC) $(ASM_MAC) tools/axis-tun.c
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_MAC) tools/axis-tun.c
 
 $(OUT)/test_core: $(SRC) $(ASM_MAC) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Iinclude -Iarch/aarch64 -I$(OPENSSL)/include -DAXIS_TEST_OPENSSL -o $@ $(SRC) $(ASM_MAC) tests/test_core.c $(OPENSSL)/lib/libcrypto.a
 
-op: $(OUT)/op/test_core
+op: $(OUT)/op/test_core $(OUT)/op/axis-tun
+$(OUT)/op/axis-tun: $(SRC) $(ASM_LINUX) tools/axis-tun.c
+	mkdir -p $(OUT)/op
+	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_LINUX) tools/axis-tun.c
 $(OUT)/op/test_core: $(SRC) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) -Iinclude -Iarch/aarch64 -o $@ $(SRC) $(ASM_LINUX) tests/test_core.c
