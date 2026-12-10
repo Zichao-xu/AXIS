@@ -21,7 +21,9 @@
 #define AXIS_REKEY_AFTER_MESSAGES (1ULL << 60)
 #define AXIS_REJECT_AFTER_MESSAGES (UINT64_MAX - (1ULL << 13))
 
-#define AXIS_REPLAY_BITS 8192
+#ifndef AXIS_REPLAY_BITS
+#define AXIS_REPLAY_BITS 8192 // overridable for E012 experiments
+#endif
 #define AXIS_REPLAY_WORDS (AXIS_REPLAY_BITS / 64)
 
 typedef struct {
