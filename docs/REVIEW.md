@@ -9,11 +9,11 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 | 1 | `docs/spec/axis-v1.md` | 协议规范，也是审阅的基准，约 300 行 |
 | 2 | `docs/kb/decisions/D005-handshake-organization-proposal.md` | 握手为什么是 3 条消息、无状态响应方，以及形式化验证的结果 |
 | 3 | `docs/kb/decisions/D006-*.md`, `D007-*.md` | 按车道的计数器、自适应多核数据面 |
-| 4 | `core/src/handshake.c`（255 行）、`device.c`（363 行）、`dataplane.c`、`allowedips.c` | 核心实现 |
+| 4 | `core/src/handshake.c`（255 行）、`device.c`（约 420 行）、`dataplane.c`、`allowedips.c` | 核心实现 |
 | 5 | `core/tools/axis-tun.c`、`core/tools/pipe.h` | 隧道工具与多线程流水线 |
 | 6 | `formal/axis_hs3.pvm` | ProVerif 模型（`formal/run.sh` 跑全部场景） |
 
-构建与测试：`cd core && make test`。macOS（AArch64）、Linux AArch64、Linux x86_64 均可（Linux 需 `libssl-dev`；OpenSSL < 3.5 时跳过 ML-KEM 互通）。会跑 AEAD 与 OpenSSL 互通、TSO/GRO、握手篡改、设备层 15 个网络场景，并逐字节核对测试向量。
+构建与测试：`cd core && make test`。macOS（AArch64）、Linux AArch64、Linux x86_64 均可（Linux 需 `libssl-dev`；OpenSSL < 3.5 时跳过 ML-KEM 互通）。会跑 AEAD 与 OpenSSL 互通、TSO/GRO、握手篡改、设备层 19 个网络场景（含双线程竞争），并逐字节核对测试向量。
 
 ## 最希望被挑战的地方
 
@@ -26,7 +26,7 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 6. 允许地址（§8.6）：接收时只检查非空包的源地址。还有没有别的路径能注入内层包？
 
 **实现**
-7. `device.c` 本身不是线程安全的，要求调用方在外面加锁。axis-tun 把密钥对指针拿到锁外去用（加解密时不持锁）。密钥对的生命周期假设见 `device.h` 开头的注释，这个假设是否成立？
+7. `device.c` 本身不是线程安全的，要求调用方在外面加锁。axis-tun 把密钥对指针拿到锁外去用，靠引用计数（`axis_keypair_put`）保证不被复用或擦除。有没有漏掉归还、或者在锁外读到了设备状态的路径？
 8. `pipe.h` 的有序环和工作池：交池和就地处理混用时，能否保证按提交顺序交付？`aead_for()` 是线程本地的 AEAD 副本缓存，用"密钥对地址 + 索引"判断缓存是否有效，这样够不够？
 9. `axis-tun` 接收端的 CBPF 按车道号分发数据包，非数据包都交给 0 号套接字。会不会因此出现饿死或绕过？
 10. 计时器（§8.2、§8.4）与 WireGuard 的语义是否一致，尤其是同时发起握手的情况，以及失联检测。
