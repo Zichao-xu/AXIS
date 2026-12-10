@@ -18,7 +18,7 @@ static int fails;
 typedef struct {
     axis_device d;
     axis_endpoint ep;
-    int under_load, drop_in;
+    int under_load, drop_in, drop_type; // drop_type: drop the next incoming message of that type
     uint64_t got_data, got_from[MAXN];
 } node;
 
@@ -95,6 +95,7 @@ static void deliver(void) {
         node *n = &N[p.to];
         if (n->drop_in) continue;
         int t = axis_msg_type(p.m, p.len);
+        if (n->drop_type && t == n->drop_type) { n->drop_type = 0; continue; }
         if (t == AXIS_MSG_DATA) {
             uint32_t idx;
             axis_dpeer *peer;
@@ -114,14 +115,8 @@ static void deliver(void) {
         }
         axis_out o;
         int rc;
-        axis_dpeer *peer = axis_device_control(&n->d, T, n->under_load, p.m, p.len, &p.from, &o, &rc);
-        emit(p.to, &o);
-        if (peer && axis_dpeer_take_keepalive(peer)) { // confirm the new key at once
-            axis_keypair *kp = axis_device_tx(&n->d, peer, T, &o);
-            uint8_t m[64] = {0};
-            axis_buf bf = {m, 0, sizeof m};
-            if (kp && axis_seal_batch(kp, &bf, 1)) enqueue(p.to, &peer->ep, m, bf.len);
-        }
+        axis_device_control(&n->d, T, n->under_load, p.m, p.len, &p.from, &o, &rc);
+        emit(p.to, &o); // msg2, msg3, cookie, or the responder's confirmation
     }
 }
 
@@ -141,7 +136,7 @@ int main(void) {
     CHECK(send_data(0, 1) == 1 && send_data(1, 0) == 1); // B learned A's address from the handshake
     deliver();
     CHECK(N[1].got_data == 1 && N[0].got_data == 1);
-    CHECK(peer_of(1, 0)->cur && !peer_of(1, 0)->next); // B confirmed via the keepalive
+    CHECK(peer_of(1, 0)->cur && !peer_of(1, 0)->next); // B made the key current on msg3
 
     // 2. concurrent initiation: both send first; both directions work afterwards
     reset(2);
@@ -177,7 +172,7 @@ int main(void) {
     T += 125 * S;
     axis_out o, oa;
     axis_keypair *old = axis_device_tx(&N[0].d, peer_of(0, 1), T, &oa);
-    CHECK(oa.len == AXIS_HS_INIT_LEN); // A was the initiator: it rekeys
+    CHECK(oa.len == AXIS_HS1_LEN); // A was the initiator: it rekeys
     uint8_t m[64] = {0};
     axis_buf bf = {m, 4, sizeof m};
     axis_seal_batch(old, &bf, 1);
@@ -199,14 +194,14 @@ int main(void) {
     know(0, 1, 1), know(1, 0, 0);
     send_data(0, 1), deliver();
     T += 166 * S;
-    CHECK(axis_device_tx(&N[1].d, peer_of(1, 0), T, &o) && o.len == AXIS_HS_INIT_LEN);
+    CHECK(axis_device_tx(&N[1].d, peer_of(1, 0), T, &o) && o.len == AXIS_HS1_LEN);
     emit(1, &o), deliver();
     CHECK(peer_of(1, 0)->cur->we_initiated == 1);
 
     // 6. expiry: after 180 s nothing is sent with the old key
     T += 181 * S;
     N[0].drop_in = 1;
-    CHECK(axis_device_tx(&N[1].d, peer_of(1, 0), T, &o) == NULL && o.len == AXIS_HS_INIT_LEN);
+    CHECK(axis_device_tx(&N[1].d, peer_of(1, 0), T, &o) == NULL && o.len == AXIS_HS1_LEN);
 
     // 9. retry every 5 s, give up after 90 s (A drops everything)
     deliver();
@@ -216,8 +211,37 @@ int main(void) {
         axis_device_tick(&N[1].d, peer_of(1, 0), T, &o);
         sent += o.len != 0;
     }
-    CHECK(sent >= 16 && sent <= 18 && !peer_of(1, 0)->hs.pending);
+    CHECK(sent >= 16 && sent <= 18 && !peer_of(1, 0)->hs.stage && !peer_of(1, 0)->conf_pending);
     N[0].drop_in = 0;
+
+    // 10. msg3 lost: the initiator resends it after 5 s
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    N[1].drop_type = AXIS_MSG_CONF;
+    send_data(0, 1), deliver();
+    CHECK(!peer_of(1, 0)->cur && peer_of(0, 1)->conf_pending);
+    T += 6 * S;
+    axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
+    CHECK(peer_of(1, 0)->cur && peer_of(0, 1)->cur && !peer_of(0, 1)->conf_pending);
+
+    // 11. confirmation lost: the resent msg3 is recognised, confirmed again, no second handshake
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    N[0].drop_type = AXIS_MSG_DATA;
+    send_data(0, 1), deliver();
+    CHECK(peer_of(1, 0)->handshakes == 1 && peer_of(0, 1)->conf_pending);
+    T += 6 * S;
+    axis_device_tick(&N[0].d, peer_of(0, 1), T, &o), emit(0, &o), deliver();
+    CHECK(peer_of(1, 0)->handshakes == 1 && !peer_of(0, 1)->conf_pending && peer_of(0, 1)->cur);
+
+    // 12. a recorded msg3 replayed later makes no new session
+    {
+        uint8_t m3[AXIS_HS3_LEN];
+        memcpy(m3, peer_of(0, 1)->last_msg, AXIS_HS3_LEN);
+        T += 60 * S;
+        enqueue(0, &N[1].ep, m3, sizeof m3), deliver();
+        CHECK(peer_of(1, 0)->handshakes == 1);
+    }
 
     // 7. cookies: B under load answers the first initiation with a cookie (no DH), A resends
     //    with mac2 at once, B accepts. A spoofed source cannot reuse A's mac2.
@@ -228,7 +252,7 @@ int main(void) {
     pkt init = Q[qh % 256];
     deliver();
     CHECK(N[1].d.stat_cookies_sent == 1 && peer_of(0, 1)->cur); // handshake completed after one cookie
-    CHECK(AXIS_COOKIE_LEN < AXIS_HS_INIT_LEN);                   // no amplification
+    CHECK(AXIS_COOKIE_LEN < AXIS_HS1_LEN);                   // no amplification
     {
         uint64_t before = N[1].d.stat_cookies_sent;
         // node 2 replays A's (mac2-less) first initiation from its own address

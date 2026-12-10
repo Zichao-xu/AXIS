@@ -1,5 +1,6 @@
 // axis-tun: AXIS tunnel over the device layer (D004): one identity, one or more peers,
-// symmetric handshakes on demand (D003), rekeys, cookies when under load.
+// symmetric handshakes on demand (D005: three messages, stateless responder), rekeys,
+// cookies when under load.
 // Lab tool: inner packets are routed to a peer by exact IPv4 destination (or all to the only
 // peer); the PSK, if any, is shared by all peers.
 //
@@ -205,7 +206,7 @@ static void send_out(tun_ctx *c, const axis_out *o) {
     struct sockaddr_in to;
     memcpy(&to, o->to.b, sizeof to);
     send_to(c, o->msg, o->len, &to);
-    if (o->len == AXIS_HS_INIT_LEN) c->hs_sent++;
+    if (o->len == AXIS_HS1_LEN) c->hs_sent++;
 }
 
 // inner IPv4 destination -> peer index (-1: no route)
@@ -241,24 +242,16 @@ static int under_load(tun_ctx *c, uint64_t now) {
 static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in *from, uint64_t now) {
     axis_endpoint e;
     ep_of(&e, from);
-    axis_out o, o2;
+    axis_out o;
     int rc;
-    axis_keypair *ka = NULL;
-    struct sockaddr_in to;
     pthread_mutex_lock(&c->smu);
-    axis_dpeer *p = axis_device_control(&c->dev, now, under_load(c, now), m, len, &e, &o, &rc);
-    if (p && axis_dpeer_take_keepalive(p) && (ka = axis_device_tx(&c->dev, p, now, &o2))) memcpy(&to, p->ep.b, sizeof to);
+    axis_device_control(&c->dev, now, under_load(c, now), m, len, &e, &o, &rc);
     pthread_mutex_unlock(&c->smu);
     if (m[0] == AXIS_MSG_COOKIE) c->ck_rx += rc == 0;
     else if (rc == AXIS_HS_ECOOKIE) c->ck_sent++;
     else if (rc == 0) c->hs_ok++;
     else c->hs_bad++;
-    send_out(c, &o);
-    if (ka) { // empty data packet: lets the responder confirm the new key at once
-        uint8_t buf[AXIS_OVERHEAD + 16];
-        axis_buf b = {buf, 0, sizeof buf};
-        if (axis_seal_batch(ka, &b, 1)) send_to(c, buf, b.len, &to);
-    }
+    send_out(c, &o); // msg2, msg3, a cookie, or the responder's confirmation
 }
 
 // once a second: handshake retries for every peer
@@ -284,7 +277,7 @@ static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct
         uint32_t idx;
         if (t != AXIS_MSG_DATA || axis_peek_index(b[i].data, b[i].len, &idx)) {
             st[i] = AXIS_EFORMAT;
-            if (t == AXIS_MSG_INIT || t == AXIS_MSG_RESP || t == AXIS_MSG_COOKIE) {
+            if (t == AXIS_MSG_HELLO || t == AXIS_MSG_RESP || t == AXIS_MSG_CONF || t == AXIS_MSG_COOKIE) {
                 control_in(c, b[i].data, b[i].len, &from[src ? src[i] : i], now);
                 st[i] = ST_CONTROL;
             }

@@ -112,34 +112,53 @@ static void test_openssl(void) {
 }
 #endif
 
-static void hs_pair(axis_identity *I, axis_identity *R, axis_peer *iR, axis_peer *rI, const uint8_t *psk_i, const uint8_t *psk_r) {
-    axis_identity_generate(I), axis_identity_generate(R);
-    CHECK(axis_peer_init(iR, I, R->pub, psk_i) == 0);
-    CHECK(axis_peer_init(rI, R, I->pub, psk_r) == 0);
+static axis_identity I, R;
+static axis_peer iR, rI; // I's config for R, R's config for I
+static axis_biscuits B;
+
+static void pair(const uint8_t *psk_i, const uint8_t *psk_r) {
+    axis_identity_generate(&I), axis_identity_generate(&R);
+    CHECK(axis_peer_init(&iR, &I, R.pub, psk_i) == 0 && axis_peer_init(&rI, &R, I.pub, psk_r) == 0);
+    memset(&B, 0, sizeof B);
+    axis_biscuits_rotate(&B, 1);
+}
+
+static void remac(uint8_t *m, size_t mac1) { // recompute mac1 (keyed by R's public key) after a tamper
+    uint8_t k[32], t[32];
+    axis_hash(k, "mac1----", 8, R.pub, 32);
+    axis_hmac(t, k, 32, m, mac1, NULL, 0);
+    memcpy(m + mac1, t, 16);
+}
+
+// full three-message run; flip one bit at byte `pos` of message `which` (0 = none).
+// Returns 0 when both sides finish with matching keys, else the first failing code.
+static int run3(int which, size_t pos, axis_session_keys *ki, axis_session_keys *kr) {
+    uint8_t m1[AXIS_HS1_LEN], m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
+    int rc;
+    if ((rc = axis_hs1_create(&iR, 0x11111111, m1))) return rc;
+    if (which == 1) m1[pos] ^= 1, remac(m1, AXIS_HS1_MAC1);
+    if ((rc = axis_hs2_create(&R, &B, 0x22222222, m1, sizeof m1, m2))) return rc;
+    if (which == 2) m2[pos] ^= 1, remac(m2, AXIS_HS2_MAC1);
+    if ((rc = axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, ki))) return rc;
+    if (which == 3) m3[pos] ^= 1, remac(m3, AXIS_HS3_MAC1);
+    axis_hs3 r;
+    if ((rc = axis_hs3_open(&R, &B, m3, sizeof m3, &r))) return rc;
+    if (memcmp(r.peer_pub, I.pub, 32)) return AXIS_HS_EAUTH;
+    if ((rc = axis_hs3_finish(&R, &rI, &r, kr))) return rc;
+    return memcmp(ki->tx, kr->rx, 32) || memcmp(ki->rx, kr->tx, 32) ? AXIS_HS_EAUTH : 0;
 }
 
 static void test_handshake(void) {
-    static axis_identity I, R;
-    static axis_peer iR, rI;
-    uint8_t psk[32], ts[12], m1[AXIS_HS_INIT_LEN], m2[AXIS_HS_RESP_LEN];
+    CHECK(AXIS_HS1_LEN <= 1232 && AXIS_HS2_LEN <= 1232 && AXIS_HS3_LEN <= 1232 && AXIS_HS2_LEN <= AXIS_HS1_LEN);
+    uint8_t psk[32];
     axis_randombytes(psk, 32);
+    axis_session_keys ki, kr;
     for (int with_psk = 0; with_psk < 2; with_psk++) {
-        hs_pair(&I, &R, &iR, &rI, with_psk ? psk : NULL, with_psk ? psk : NULL);
-        axis_tai64n(ts, 1765000000ULL * 1000000000ULL);
-        CHECK(axis_hs_create_init(&I, &iR, 0x11111111, ts, m1) == 0);
-        CHECK(axis_msg_type(m1, sizeof m1) == AXIS_MSG_INIT);
-        axis_hs_init r;
-        CHECK(axis_hs_consume_init(&R, m1, sizeof m1, &r) == 0);
-        CHECK(!memcmp(r.peer_pub, I.pub, 32) && r.remote_index == 0x11111111);
-        CHECK(axis_hs_accept_ts(&rI, &r) == 0);
-        axis_session_keys kr, ki;
-        CHECK(axis_hs_create_resp(&R, &rI, &r, 0x22222222, m2, &kr) == 0);
-        CHECK(axis_msg_type(m2, sizeof m2) == AXIS_MSG_RESP);
-        CHECK(axis_hs_consume_resp(&I, &iR, m2, sizeof m2, &ki) == 0);
-        CHECK(!memcmp(ki.tx, kr.rx, 32) && !memcmp(ki.rx, kr.tx, 32) && memcmp(ki.tx, ki.rx, 32));
+        pair(with_psk ? psk : NULL, with_psk ? psk : NULL);
+        CHECK(run3(0, 0, &ki, &kr) == 0);
         CHECK(ki.local_index == 0x11111111 && ki.remote_index == 0x22222222 && kr.local_index == 0x22222222 && kr.remote_index == 0x11111111);
-        // the resulting keys drive the data plane
-        axis_keypair a, b;
+        CHECK(memcmp(ki.tx, ki.rx, 32));
+        axis_keypair a, b; // the keys drive the data plane
         axis_keypair_init(&a, ki.tx, ki.rx, ki.local_index, ki.remote_index, 0);
         axis_keypair_init(&b, kr.tx, kr.rx, kr.local_index, kr.remote_index, 0);
         uint8_t pkt[128] = {0}, st;
@@ -147,92 +166,58 @@ static void test_handshake(void) {
         axis_buf bf = {pkt, 5, sizeof pkt};
         CHECK(axis_seal_batch(&a, &bf, 1) == 1 && axis_open_batch(&b, &bf, 1, &st) == 1 && !memcmp(pkt + AXIS_HDR_LEN, "hello", 5));
         axis_keypair_wipe(&a), axis_keypair_wipe(&b);
-        // a second consume of the same response fails (state cleared)
-        CHECK(axis_hs_consume_resp(&I, &iR, m2, sizeof m2, &ki) == AXIS_HS_ESTATE);
-        // replayed initiation: authenticates, but the timestamp is not newer
-        CHECK(axis_hs_consume_init(&R, m1, sizeof m1, &r) == 0 && axis_hs_accept_ts(&rI, &r) == AXIS_HS_EREPLAY);
     }
-
-    // PSK mismatch: the responder answers, the initiator rejects
+    // PSK mismatch fails at the responder's auth check
     uint8_t psk2[32];
     axis_randombytes(psk2, 32);
-    hs_pair(&I, &R, &iR, &rI, psk, psk2);
-    axis_tai64n(ts, 1);
-    axis_hs_create_init(&I, &iR, 1, ts, m1);
-    axis_hs_init r;
-    axis_session_keys k;
-    CHECK(axis_hs_consume_init(&R, m1, sizeof m1, &r) == 0 && axis_hs_accept_ts(&rI, &r) == 0);
-    CHECK(axis_hs_create_resp(&R, &rI, &r, 2, m2, &k) == 0);
-    CHECK(axis_hs_consume_resp(&I, &iR, m2, sizeof m2, &k) == AXIS_HS_EAUTH);
-
-    // wrong responder: mac1 fails before any DH
+    pair(psk, psk2);
+    CHECK(run3(0, 0, &ki, &kr) == AXIS_HS_EAUTH);
+    // a hello for someone else fails mac1 before any work
+    pair(NULL, NULL);
     static axis_identity X;
     axis_identity_generate(&X);
-    hs_pair(&I, &R, &iR, &rI, NULL, NULL);
-    axis_hs_create_init(&I, &iR, 1, ts, m1);
-    CHECK(axis_hs_consume_init(&X, m1, sizeof m1, &r) == AXIS_HS_EMAC1);
-
-    // every byte of message 1 and 2 is protected: flip one bit in each region
-    static const size_t pos1[] = {1, 4, 8, 40, 600, 1223, 1224, 1271, 1272, 1299, 1300};
-    for (size_t i = 0; i < sizeof pos1 / sizeof pos1[0]; i++) {
-        hs_pair(&I, &R, &iR, &rI, NULL, NULL);
-        axis_hs_create_init(&I, &iR, 1, ts, m1);
-        m1[pos1[i]] ^= 1;
-        int rc = axis_hs_consume_init(&R, m1, sizeof m1, &r);
-        if (pos1[i] < 1300 && pos1[i] != 1) { // (byte 1 = version: rejected as format) // a tamper caught only by mac1 would hide an AEAD gap: recompute mac1
-            uint8_t mk[32], mac[32];
-            axis_hash(mk, "mac1----", 8, R.pub, 32);
-            axis_hmac(mac, mk, 32, m1, 1300, NULL, 0);
-            memcpy(m1 + 1300, mac, 16);
-            rc = axis_hs_consume_init(&R, m1, sizeof m1, &r);
-            if (rc == 0) { // ephemeral / KEM key tamper: passes msg 1, must fail at msg 2
-                axis_hs_accept_ts(&rI, &r);
-                CHECK(axis_hs_create_resp(&R, &rI, &r, 2, m2, &k) == 0);
-                CHECK(axis_hs_consume_resp(&I, &iR, m2, sizeof m2, &k) != 0);
-                continue;
-            }
-        }
-        CHECK(rc != 0);
-    }
-    static const size_t pos2[] = {4, 8, 12, 44, 500, 1131, 1132, 1147};
-    for (size_t i = 0; i < sizeof pos2 / sizeof pos2[0]; i++) {
-        hs_pair(&I, &R, &iR, &rI, NULL, NULL);
-        axis_hs_create_init(&I, &iR, 7, ts, m1);
-        axis_hs_consume_init(&R, m1, sizeof m1, &r);
-        axis_hs_accept_ts(&rI, &r);
-        axis_hs_create_resp(&R, &rI, &r, 2, m2, &k);
-        m2[pos2[i]] ^= 1;
-        uint8_t mk[32], mac[32]; // recompute mac1 so the cryptographic check is what fails
-        axis_hash(mk, "mac1----", 8, I.pub, 32);
-        axis_hmac(mac, mk, 32, m2, 1148, NULL, 0);
-        memcpy(m2 + 1148, mac, 16);
-        CHECK(axis_hs_consume_resp(&I, &iR, m2, sizeof m2, &k) != 0);
-    }
+    uint8_t m1[AXIS_HS1_LEN], m2[AXIS_HS2_LEN];
+    axis_hs1_create(&iR, 1, m1);
+    CHECK(axis_hs2_create(&X, &B, 2, m1, sizeof m1, m2) == AXIS_HS_EMAC1);
+    // every region of every message is bound: one flipped bit (mac1 recomputed) fails the run
+    static const size_t p1[] = {4, 8, 600, 1191};
+    static const size_t p2[] = {4, 8, 12, 44, 700, 1131, 1132, 1140, 1187};
+    static const size_t p3[] = {4, 8, 12, 20, 67, 68, 99, 100, 147, 148, 163};
+    for (size_t i = 0; i < sizeof p1 / sizeof *p1; i++) { pair(NULL, NULL); CHECK(run3(1, p1[i], &ki, &kr) != 0); }
+    for (size_t i = 0; i < sizeof p2 / sizeof *p2; i++) { pair(NULL, NULL); CHECK(run3(2, p2[i], &ki, &kr) != 0); }
+    for (size_t i = 0; i < sizeof p3 / sizeof *p3; i++) { pair(NULL, NULL); CHECK(run3(3, p3[i], &ki, &kr) != 0); }
+    // biscuits survive one key rotation, not two
+    pair(NULL, NULL);
+    uint8_t m3[AXIS_HS3_LEN];
+    axis_hs3 r;
+    axis_hs1_create(&iR, 1, m1), axis_hs2_create(&R, &B, 2, m1, sizeof m1, m2), axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
+    axis_biscuits_rotate(&B, 1 + AXIS_BISCUIT_KEY_LIFE_NS);
+    CHECK(axis_hs3_open(&R, &B, m3, sizeof m3, &r) == 0);
+    axis_biscuits_rotate(&B, 1 + 2 * AXIS_BISCUIT_KEY_LIFE_NS);
+    CHECK(axis_hs3_open(&R, &B, m3, sizeof m3, &r) == AXIS_HS_EAUTH);
 }
 
 static void bench(void) {
-    static axis_identity I, R;
-    static axis_peer iR, rI;
-    uint8_t ts[12], m1[AXIS_HS_INIT_LEN], m2[AXIS_HS_RESP_LEN];
-    hs_pair(&I, &R, &iR, &rI, NULL, NULL);
-    double t_init = 0, t_resp = 0, t_fin = 0;
+    pair(NULL, NULL);
+    double ti = 0, tr = 0;
     int N = 50;
     for (int i = 0; i < N; i++) {
-        axis_tai64n(ts, (uint64_t)(i + 1));
-        axis_hs_init r;
-        axis_session_keys k;
+        uint8_t m1[AXIS_HS1_LEN], m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
+        axis_session_keys ki, kr;
+        axis_hs3 r;
         double t0 = now_ms();
-        axis_hs_create_init(&I, &iR, 1, ts, m1);
+        axis_hs1_create(&iR, 1, m1);
         double t1 = now_ms();
-        axis_hs_consume_init(&R, m1, sizeof m1, &r);
-        axis_hs_accept_ts(&rI, &r);
-        axis_hs_create_resp(&R, &rI, &r, 2, m2, &k);
+        axis_hs2_create(&R, &B, 2, m1, sizeof m1, m2);
         double t2 = now_ms();
-        CHECK(axis_hs_consume_resp(&I, &iR, m2, sizeof m2, &k) == 0);
+        axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
         double t3 = now_ms();
-        t_init += t1 - t0, t_resp += t2 - t1, t_fin += t3 - t2;
+        int ok = axis_hs3_open(&R, &B, m3, sizeof m3, &r) == 0 && axis_hs3_finish(&R, &rI, &r, &kr) == 0;
+        double t4 = now_ms();
+        CHECK(ok);
+        ti += (t1 - t0) + (t3 - t2), tr += (t2 - t1) + (t4 - t3);
     }
-    { // primitive costs, to split the responder's time into classical vs hybrid parts
+    {
         uint8_t a[32], b[32], o[32], pk[AXIS_MLKEM_PK_LEN], sk[AXIS_MLKEM_SK_LEN], ct[AXIS_MLKEM_CT_LEN], ss[32];
         axis_randombytes(a, 32), axis_x25519_base(b, a);
         double t0 = now_ms();
@@ -241,15 +226,10 @@ static void bench(void) {
         axis_mlkem_keypair(pk, sk);
         for (int i = 0; i < N; i++) axis_mlkem_encaps(ct, ss, pk);
         double t2 = now_ms();
-        for (int i = 0; i < N; i++) axis_mlkem_keypair(pk, sk);
-        double t3 = now_ms();
-        for (int i = 0; i < N; i++) axis_mlkem_decaps(ss, ct, sk);
-        double t4 = now_ms();
-        printf("  primitives: x25519 %.3f ms, ML-KEM-768 keygen %.3f / encaps %.3f / decaps %.3f ms\n", (t1 - t0) / N, (t3 - t2) / N,
-               (t2 - t1) / N, (t4 - t3) / N);
+        printf("  primitives: x25519 %.3f ms, ML-KEM-768 encaps %.3f ms\n", (t1 - t0) / N, (t2 - t1) / N);
     }
-    printf("  handshake: initiator %.3f + %.3f ms, responder %.3f ms (%.0f handshakes/s/core)\n", t_init / N, t_fin / N,
-           t_resp / N, 1000.0 / (t_resp / N));
+    printf("  handshake (3 msgs, %d/%d/%d B): initiator %.3f ms, responder %.3f ms (%.0f handshakes/s/core)\n", AXIS_HS1_LEN, AXIS_HS2_LEN,
+           AXIS_HS3_LEN, ti / N, tr / N, 1000.0 / (tr / N));
 }
 
 int main(void) {

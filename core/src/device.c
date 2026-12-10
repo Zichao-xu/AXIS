@@ -128,26 +128,46 @@ static axis_slot *install(axis_device *d, axis_dpeer *p, const axis_session_keys
 }
 
 static void cancel_pending(axis_device *d, axis_dpeer *p) {
-    if (p->hs.pending) ix_del(d, p->hs.local_index);
-    p->hs.pending = 0;
-    axis_wipe(p->hs.kem_sk, sizeof p->hs.kem_sk), axis_wipe(p->hs.e_priv, 32);
+    if (p->hs.stage) ix_del(d, p->hs.sidi);
+    axis_peer_cancel(&p->hs);
+}
+
+static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1, uint64_t now) {
+    memcpy(p->last_msg, m, len);
+    p->last_len = len, p->last_mac1 = mac1;
+    memcpy(p->sent_mac1, m + mac1, 16);
+    p->last_sent_ns = now;
+}
+
+static void resend(axis_dpeer *p, uint64_t now, axis_out *out) { // last msg1 / msg3, mac2 refreshed
+    put_mac2(p, p->last_msg, p->last_mac1 + 16, now);
+    memcpy(out->msg, p->last_msg, p->last_len);
+    out->to = p->ep, out->len = p->last_len, out->peer = p;
+    p->last_sent_ns = now;
 }
 
 static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     if (!p->have_ep) return; // nowhere to send: wait until the peer reaches us
-    if (p->hs.pending && now - p->last_init_ns < AXIS_REKEY_TIMEOUT_NS) return;
+    if ((p->hs.stage || p->conf_pending) && now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     cancel_pending(d, p);
+    p->conf_pending = 0;
     uint32_t idx = ix_new(d);
-    uint8_t ts[AXIS_TAI64N_LEN];
-    axis_tai64n(ts, now);
-    if (axis_hs_create_init(&d->id, &p->hs, idx, ts, p->init_msg)) return;
+    uint8_t m[AXIS_HS1_LEN];
+    if (axis_hs1_create(&p->hs, idx, m)) return;
     ix_put(d, idx, IX_PENDING, p);
-    put_mac2(p, p->init_msg, AXIS_HS_INIT_MAC2, now);
-    memcpy(p->sent_mac1, p->init_msg + AXIS_HS_INIT_MAC1, 16);
-    p->last_init_ns = now;
+    put_mac2(p, m, AXIS_HS1_MAC1 + 16, now);
+    remember(p, m, AXIS_HS1_LEN, AXIS_HS1_MAC1, now);
     if (!p->attempt_start_ns) p->attempt_start_ns = now ? now : 1;
-    memcpy(out->msg, p->init_msg, AXIS_HS_INIT_LEN);
-    out->to = p->ep, out->len = AXIS_HS_INIT_LEN, out->peer = p;
+    memcpy(out->msg, m, AXIS_HS1_LEN);
+    out->to = p->ep, out->len = AXIS_HS1_LEN, out->peer = p;
+}
+
+// the responder's confirmation: an empty data packet under the new key
+static void confirm(axis_slot *s, const axis_endpoint *to, axis_out *out) {
+    axis_buf b = {out->msg, 0, sizeof out->msg};
+    memset(out->msg, 0, AXIS_OVERHEAD);
+    out->len = axis_seal_batch(&s->kp, &b, 1) ? b.len : 0;
+    out->to = *to, out->peer = s->peer;
 }
 
 // ---------------- public API ----------------
@@ -195,56 +215,70 @@ static axis_dpeer *find_peer(axis_device *d, const uint8_t pub[32]) {
     return NULL;
 }
 
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
 axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, const uint8_t *msg, size_t len,
                                 const axis_endpoint *from, axis_out *out, int *rc) {
     out->len = 0;
     int t = axis_msg_type(msg, len);
     *rc = AXIS_HS_EFORMAT;
-    if (t == AXIS_MSG_INIT) {
-        if (!mac1_ok(d, msg, AXIS_HS_INIT_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
-        if (!cookie_gate(d, now, under_load, msg, AXIS_HS_INIT_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
-        axis_hs_init r;
-        if ((*rc = axis_hs_consume_init(&d->id, msg, len, &r))) return NULL;
-        axis_dpeer *p = find_peer(d, r.peer_pub);
-        if (!p) { axis_wipe(&r, sizeof r); d->stat_rejected++; return *rc = AXIS_HS_EAUTH, NULL; }
-        if ((*rc = axis_hs_accept_ts(&p->hs, &r))) { axis_wipe(&r, sizeof r); return NULL; }
-        axis_session_keys k;
-        uint32_t idx = ix_new(d);
-        if ((*rc = axis_hs_create_resp(&d->id, &p->hs, &r, idx, out->msg, &k))) return NULL;
-        axis_slot *s = install(d, p, &k, now, 0);
-        axis_wipe(&k, sizeof k);
-        if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
-        p->next = s; // sent with only after the initiator proves it holds this key
-        put_mac2(p, out->msg, AXIS_HS_RESP_MAC2, now);
-        memcpy(p->sent_mac1, out->msg + AXIS_HS_RESP_MAC1, 16);
-        set_ep(p, from); // authenticated and fresh
-        out->to = *from, out->len = AXIS_HS_RESP_LEN, out->peer = p;
-        return p;
+    if (t == AXIS_MSG_HELLO) { // stateless: answer with a biscuit, remember nothing
+        if (!mac1_ok(d, msg, AXIS_HS1_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
+        if (!cookie_gate(d, now, under_load, msg, AXIS_HS1_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
+        axis_biscuits_rotate(&d->biscuits, now);
+        if ((*rc = axis_hs2_create(&d->id, &d->biscuits, ix_new(d), msg, len, out->msg))) return NULL;
+        out->to = *from, out->len = AXIS_HS2_LEN, out->peer = NULL;
+        return NULL;
     }
-    if (t == AXIS_MSG_RESP) {
-        if (!mac1_ok(d, msg, AXIS_HS_RESP_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
-        if (!cookie_gate(d, now, under_load, msg, AXIS_HS_RESP_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
-        uint32_t idx = (uint32_t)msg[8] | (uint32_t)msg[9] << 8 | (uint32_t)msg[10] << 16 | (uint32_t)msg[11] << 24;
-        axis_index_entry *e = ix_find(d, idx);
+    if (t == AXIS_MSG_RESP) { // initiator: msg3 and the new keys (unconfirmed)
+        axis_index_entry *e = ix_find(d, le32(msg + 8));
         if (!e || e->kind != IX_PENDING) return *rc = AXIS_HS_ESTATE, NULL;
         axis_dpeer *p = e->ptr;
         axis_session_keys k;
-        if ((*rc = axis_hs_consume_resp(&d->id, &p->hs, msg, len, &k))) return NULL;
-        ix_del(d, idx);
+        uint8_t m3[AXIS_HS3_LEN];
+        if ((*rc = axis_hs2_consume(&d->id, &p->hs, msg, len, m3, &k))) return NULL;
+        ix_del(d, k.local_index);
         axis_slot *s = install(d, p, &k, now, 1);
         axis_wipe(&k, sizeof k);
         if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
-        p->prev = p->cur, p->cur = s; // confirmed: the responder proved it holds the key
-        p->attempt_start_ns = 0, p->need_keepalive = 1;
-        set_ep(p, from);
+        p->next = s, p->conf_pending = 1;
+        put_mac2(p, m3, AXIS_HS3_MAC1 + 16, now);
+        remember(p, m3, AXIS_HS3_LEN, AXIS_HS3_MAC1, now);
+        memcpy(out->msg, m3, AXIS_HS3_LEN);
+        out->to = p->ep, out->len = AXIS_HS3_LEN, out->peer = p;
+        return NULL; // msg2 is not authenticated: nothing about the peer is confirmed yet
+    }
+    if (t == AXIS_MSG_CONF) {
+        if (!mac1_ok(d, msg, AXIS_HS3_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
+        uint64_t no;
+        axis_hs3_biscuit_no(msg, len, &no);
+        if (!axis_replay_check(&d->biscuit_seen, no)) { // a retransmission of an accepted msg3: confirm again, no DH
+            axis_index_entry *e = ix_find(d, le32(msg + 8));
+            axis_slot *s = e && e->kind == IX_SLOT ? e->ptr : NULL;
+            if (s && s->kp.remote_index == le32(msg + 4) && alive(s, now)) confirm(s, from, out);
+            return *rc = AXIS_HS_EREPLAY, NULL;
+        }
+        if (!cookie_gate(d, now, under_load, msg, AXIS_HS3_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
+        axis_hs3 r;
+        if ((*rc = axis_hs3_open(&d->id, &d->biscuits, msg, len, &r))) return NULL;
+        axis_dpeer *p = find_peer(d, r.peer_pub);
+        if (!p || ix_find(d, r.sidr)) { axis_wipe(&r, sizeof r); d->stat_rejected++; return *rc = AXIS_HS_EAUTH, NULL; }
+        axis_session_keys k;
+        if ((*rc = axis_hs3_finish(&d->id, &p->hs, &r, &k))) return NULL;
+        axis_replay_commit(&d->biscuit_seen, no);
+        axis_slot *s = install(d, p, &k, now, 0);
+        axis_wipe(&k, sizeof k);
+        if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
+        p->prev = p->cur, p->cur = s; // the initiator proved it holds the key
+        set_ep(p, from);              // authenticated
+        confirm(s, from, out);
         return p;
     }
     if (t == AXIS_MSG_COOKIE) { // unauthenticated by design: changes nothing but our next mac2
-        uint32_t idx = (uint32_t)msg[4] | (uint32_t)msg[5] << 8 | (uint32_t)msg[6] << 16 | (uint32_t)msg[7] << 24;
-        axis_index_entry *e = ix_find(d, idx);
+        axis_index_entry *e = ix_find(d, le32(msg + 4));
         if (!e) return *rc = AXIS_HS_ESTATE, NULL;
         axis_dpeer *p = e->kind == IX_PENDING ? (axis_dpeer *)e->ptr : e->kind == IX_SLOT ? ((axis_slot *)e->ptr)->peer : NULL;
-        if (!p) return *rc = AXIS_HS_ESTATE, NULL;
+        if (!p || (e->kind == IX_SLOT && !(p->conf_pending && p->next == e->ptr))) return *rc = AXIS_HS_ESTATE, NULL;
         uint64_t n = 0;
         for (int i = 7; i >= 0; i--) n = n << 8 | msg[8 + i];
         uint8_t c[16];
@@ -254,13 +288,9 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         axis_aead_wipe(&a);
         if (bad) return *rc = AXIS_HS_EAUTH, NULL;
         memcpy(p->cookie, c, 16), p->cookie_ns = now ? now : 1;
-        if (e->kind == IX_PENDING) { // resend the same initiation, now with mac2
-            put_mac2(p, p->init_msg, AXIS_HS_INIT_MAC2, now);
-            memcpy(out->msg, p->init_msg, AXIS_HS_INIT_LEN);
-            out->to = p->ep, out->len = AXIS_HS_INIT_LEN, out->peer = p;
-        }
+        resend(p, now, out); // the same msg1 / msg3, now with mac2
         *rc = AXIS_HS_OK;
-        return NULL; // not an authenticated message: callers must not treat p as verified
+        return NULL;
     }
     return NULL;
 }
@@ -276,35 +306,35 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t idx, uint64_t now, axis_dp
 
 void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from) {
     set_ep(p, from);
-    if (p->next && &p->next->kp == kp) p->prev = p->cur, p->cur = p->next, p->next = NULL;
+    if (p->next && &p->next->kp == kp) { // the responder answered under the new key: confirmed
+        p->prev = p->cur, p->cur = p->next, p->next = NULL;
+        p->conf_pending = 0, p->attempt_start_ns = 0;
+    }
 }
 
 axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     out->len = 0;
     axis_slot *c = alive(p->cur, now) ? p->cur : NULL;
-    int due = !c;
+    int due = !c && !p->conf_pending;
     if (c) {
         uint64_t age = now - c->born_ns;
         due = (c->we_initiated && age >= AXIS_REKEY_AFTER_TIME_NS) || age >= AXIS_TAKEOVER_TIME_NS ||
               atomic_load_explicit(&c->kp.tx_next, memory_order_relaxed) >= AXIS_REKEY_AFTER_MESSAGES;
     }
     if (due) initiate(d, p, now, out);
+    if (!c && p->conf_pending && alive(p->next, now)) return &p->next->kp; // implicit: only R can read it
     return c ? &c->kp : NULL;
 }
 
 void axis_device_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     out->len = 0;
-    if (!p->hs.pending || now - p->last_init_ns < AXIS_REKEY_TIMEOUT_NS) return;
+    if (!p->hs.stage && !p->conf_pending) return;
+    if (now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     if (now - p->attempt_start_ns >= AXIS_REKEY_ATTEMPT_TIME_NS) { // give up until there is data again
         cancel_pending(d, p);
-        p->attempt_start_ns = 0;
+        p->conf_pending = 0, p->attempt_start_ns = 0;
         return;
     }
-    initiate(d, p, now, out);
-}
-
-int axis_dpeer_take_keepalive(axis_dpeer *p) {
-    int k = p->need_keepalive;
-    p->need_keepalive = 0;
-    return k;
+    if (p->conf_pending) resend(p, now, out); // msg3 lost, or its confirmation lost
+    else initiate(d, p, now, out);           // no msg2: a fresh msg1
 }
