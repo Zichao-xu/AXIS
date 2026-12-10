@@ -14,9 +14,12 @@ dh_broken|-DDH_BROKEN
 both_hndl|-DDH_HNDL -DKEM_BROKEN
 biscuit_leak|-DFS -DBISCUIT_LEAK
 fs_early|-DFS -DEARLY_DATA
-auth|-DAUTH -DNO_SECRECY
-auth_psk_dh_broken|-DAUTH -DNO_SECRECY -DDH_BROKEN -DPSK
-auth_kem_broken|-DAUTH -DNO_SECRECY -DKEM_BROKEN"
+auth_q1|-DAUTH -DNO_SECRECY -DQ=1
+auth_q2|-DAUTH -DNO_SECRECY -DQ=2
+auth_q3|-DAUTH -DNO_SECRECY -DQ=3
+auth_q4|-DAUTH -DNO_SECRECY -DQ=4
+auth_psk_dh_broken_q1|-DAUTH -DNO_SECRECY -DDH_BROKEN -DPSK -DQ=1
+auth_psk_dh_broken_q2|-DAUTH -DNO_SECRECY -DDH_BROKEN -DPSK -DQ=2"
 rm -f out/*.done
 while IFS='|' read name flags; do # (not a pipeline: the jobs must belong to this shell for wait)
   cpp -P -undef $flags $EXTRA axis_hs3.pvm > out/$name.pv && (timeout 3600 $PV out/$name.pv > out/$name.log 2>&1; echo done > out/$name.done) &

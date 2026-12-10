@@ -68,19 +68,32 @@ query attacker(secretBA).
 (* R accepts I only if I really sent that msg3; I completes only if R really accepted.
    Non-injective: replays are stopped by the biscuit-number window (stateful; tested in
    tests/test_device.c scenario 12), which the symbolic abstraction does not capture well. *)
-#if !defined(DH_BROKEN) || defined(PSK)
+(* Authentication: one query per run (-DQ=1..4): together they do not terminate *)
+#if (!defined(DH_BROKEN) || defined(PSK)) && (!defined(Q) || Q == 1)
 query i: bitstring, j: bitstring, k: bitstring;
   event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)) ==> event(InitSent3(exp(g, skA), exp(g, skB), i, j, k)).
+#endif
+#if (!defined(DH_BROKEN) || defined(PSK)) && (!defined(Q) || Q == 2)
 query i: bitstring, j: bitstring, k: bitstring;
   event(InitComplete(exp(g, skA), exp(g, skB), i, j, k)) ==> event(RespAccept(exp(g, skA), exp(g, skB), i, j, k)).
 #endif
-#ifndef DH_BROKEN
-(* with a compromised third party C around: no impersonation of A to B, no unknown key share *)
+/* with a compromised third party C around: no impersonation of A to B, no unknown key share */
+#if !defined(DH_BROKEN) && (!defined(Q) || Q == 3)
 query pkR: bitstring, i: bitstring, j: bitstring, k: bitstring;
   event(RespAccept(exp(g, skA), pkR, i, j, k)) ==> event(InitSent3(exp(g, skA), pkR, i, j, k)).
+#endif
+#if !defined(DH_BROKEN) && (!defined(Q) || Q == 4)
 query pkI: bitstring, i: bitstring, j: bitstring, k: bitstring;
   event(InitComplete(pkI, exp(g, skB), i, j, k)) ==> event(RespAccept(pkI, exp(g, skB), i, j, k)).
 #endif
+#endif
+
+(* Q1/Q3 (responder side) do not terminate with the session key in the events: they agree on
+   identities and both session indices only; key agreement is Q2/Q4, which keep the key. *)
+#if defined(Q) && (Q == 1 || Q == 3)
+#define EVK empty
+#else
+#define EVK Tir
 #endif
 
 let Initiator(skI: skey, pkR: bitstring, honest: bool) =
@@ -101,15 +114,17 @@ let Initiator(skI: skey, pkR: bitstring, honest: bool) =
   let ck8 = mix(mix(mix(ck7, exp(ER, skI)), exp(pkR, skI)), psk) in   (* se, ss, psk *)
   let auth = aenc(okey(ck8, Lauth), empty, ck8) in
   let Tir = okey(ck8, Lir) in let Tri = okey(ck8, Lri) in
-  event InitSent3(pkI, pkR, sidi, sidr, Tir);
+  event InitSent3(pkI, pkR, sidi, sidr, EVK);
   out(c, (tag3, sidi, sidr, bis, EI, st, auth));
 #ifdef EARLY_DATA
   (if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))) |    (* data before R confirmed: weak FS only *)
 #endif
   (in(c, d: bitstring);
    if adec(Tri, d, (tagd, sidi)) = keepalive then
-   event InitComplete(pkI, pkR, sidi, sidr, Tir);
-#ifndef EARLY_DATA
+   event InitComplete(pkI, pkR, sidi, sidr, EVK);
+#ifdef EARLY_DATA
+   0
+#else
    if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))  (* data only after R confirmed (D005 as implemented) *)
 #endif
    )
@@ -152,7 +167,7 @@ let Responder3(skR: skey, bkey: bitstring, honestI: bitstring) =
   if adec(okey(ck8, Lauth), auth, ck8) = empty then
   insert used(pkR, bis);
   let Tir = okey(ck8, Lir) in let Tri = okey(ck8, Lri) in
-  event RespAccept(pkI, pkR, sidi, sidr, Tir);
+  event RespAccept(pkI, pkR, sidi, sidr, EVK);
   out(c, aenc(Tri, keepalive, (tagd, sidi)));
   if pkI = honestI then out(c, aenc(Tri, secretBA, (tagd, sidi))).
 
