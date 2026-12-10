@@ -14,6 +14,7 @@
 | `wolfguard/` | [wolfSSL/wolfGuard](https://github.com/wolfSSL/wolfGuard) | `ebf6933645bc92ad2bba9c42b6d96a4b7db32897` | GPL-2.0 | WireGuard 的 AES 版：AEAD 由 XChaCha20-Poly1305 换成 AES-256-GCM，ECDH 换成 SECP256R1，摘要换成 SHA2-256。含 Linux 内核模块 `wolfguard.ko` 与配置工具 `wg-fips`，依赖 wolfSSL。**与标准 WireGuard 不互通。** |
 | `mlkem-native/` | [pq-code-package/mlkem-native](https://github.com/pq-code-package/mlkem-native) | v2.1.0 `4d69d6b0358e678e3a694ea1bb8404a41770f68e` | Apache-2.0 / ISC / MIT 任选 | ML-KEM（FIPS 203，后量子密钥交换），C90，带 x86 / AArch64 汇编；`mlkem/mlkem_native.c` 单文件即可编译 |
 | `mldsa-native/` | [pq-code-package/mldsa-native](https://github.com/pq-code-package/mldsa-native) | v2.1.0 `c9999d77599a9f0f0281ad745ad59a83f177b22c` | Apache-2.0 / ISC / MIT 任选 | ML-DSA（FIPS 204，后量子签名），同上；`mldsa/mldsa_native.c` 单文件即可编译 |
+| `fiat/` | [mit-plv/fiat-crypto](https://github.com/mit-plv/fiat-crypto)（取自 ring 0.17.14 的 `third_party/fiat/curve25519_64.h`） | ring 0.17.14 随附版本 | Apache-2.0 / MIT / BSD-1 任选 | Curve25519 域运算（形式化验证生成的 C），AXIS 的 X25519 在其上实现（`core/src/x25519.c`） |
 | `libaegis/` | [aegis-aead/libaegis](https://github.com/aegis-aead/libaegis) | `9cbf48a77c32184b0695e7f87389add8c862adc0` | MIT | AEGIS-128L/256 及多路版本的 C 实现，运行时按 CPU 选 AES-NI / VAES / ARM Crypto；作为 AES-256-GCM 的性能挑战者 |
 | `custhub-punch/` | custhub（Zichao-xu/custhub） | `d1e8b90`（custhub 38） | GPL-3.0 | custhub 的打洞与 NAT 相关代码：`punch.c` TCP 同时打开打洞、`udp.c` UDP 打洞与 KCP 可靠链路、`nat.c` NAT 类型检测、`upnp.c` UPnP 端口映射、`mesh.h` 共用声明；`vendor/` 为 KCP（MIT）。**原样摘出，依赖 custhub 其余模块，不能单独编译。** |
 
