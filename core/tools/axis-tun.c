@@ -12,7 +12,7 @@
 //
 //   axis-tun genkey FILE      # new identity: private key to FILE (0600), prints the public key
 //   axis-tun pubkey FILE      # prints the public key of FILE
-//   axis-tun -k FILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSK_FILE] [-l PORT] [-L] [-j LANES] [-c WORKERS]
+//   axis-tun -k FILE -K PUB[@HOST:PORT][=PREFIX[,PREFIX...]] [-K ...] [-s PSK_FILE] [-l PORT] [-L] [-j LANES] [-c WORKERS]
 //            [-A SECONDS] -a LOCAL_IP -P PEER_IP
 //     HOST may be an IPv6 address in brackets; sockets are dual-stack (IPv4 as ::ffff:a.b.c.d)
 //     -L: treat every handshake as "under load" (forces the cookie round trip; for testing)
@@ -38,6 +38,7 @@
 #include "axis/dataplane.h"
 #include "axis/offload.h"
 #include "axis/device.h"
+#include "axis/allowedips.h"
 
 #if defined(__APPLE__)
 #include <net/if_utun.h>
@@ -79,14 +80,15 @@ typedef struct {
     axis_device dev;
     pthread_mutex_t smu; // guards dev
     int npeers;
-    uint32_t inner[16]; // inner IPv4 (network order) routed to peer i; 0 = none
+    axis_aip aip;       // allowed IPs: inner prefixes of each peer (spec 8.6)
     int force_load;
     uint64_t load_t0, load_n, last_tick;
     int offload;  // Linux: 1 = vnet header only, 2 = vnet header + TSO/csum offload
     int gso, gro; // Linux: UDP_SEGMENT / UDP_GRO usable
     int L, C;                 // Linux: lanes (TUN queues = sending sockets = receiving sockets), crypto pool workers (D007)
     int tfq[8], rs[8], ss[8]; // per lane: TUN queue fd, listening-group socket, sending socket
-    uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent, ck_sent, ck_rx;
+    uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent, ck_sent, ck_rx,
+        rx_spoof;
 } tun_ctx;
 
 static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
@@ -237,15 +239,23 @@ static void send_out(tun_ctx *c, const axis_out *o) {
     if (o->len == AXIS_HS1_LEN) ADD(c->hs_sent, 1);
 }
 
-// inner IPv4 destination -> peer index (-1: no route)
+// inner destination -> peer index by longest prefix (-1: no route)
 static int route(tun_ctx *c, const uint8_t *ip, uint32_t len) {
-    if (c->npeers == 1) return 0;
-    if (len < 20 || ip[0] >> 4 != 4) return -1;
-    uint32_t dst;
-    memcpy(&dst, ip + 16, 4);
-    for (int i = 0; i < c->npeers; i++)
-        if (c->inner[i] == dst) return i;
-    return -1;
+    axis_dpeer *p = axis_aip_lookup(&c->aip, ip, len, 0);
+    return p ? (int)(p - c->dev.peers) : -1;
+}
+
+#define ST_SPOOF 201 // authenticated, but the inner source is not one of the peer's allowed IPs
+
+// cryptokey routing on receive: every opened non-empty packet must come from an inner source
+// address the authenticating peer owns
+static size_t source_check(tun_ctx *c, axis_dpeer *p, axis_buf *b, uint8_t *st, size_t n) {
+    size_t bad = 0;
+    for (size_t i = 0; i < n; i++)
+        if (st[i] == AXIS_OK && b[i].len && axis_aip_lookup(&c->aip, b[i].data + AXIS_HDR_LEN, b[i].len, 1) != p)
+            st[i] = ST_SPOOF, bad++;
+    if (bad) ADD(c->rx_spoof, bad);
+    return bad;
 }
 
 // keypair and endpoint for sending to peer i; may start a handshake
@@ -323,6 +333,7 @@ static void rx_open(tun_ctx *c, axis_buf *b, size_t n, uint8_t *st, const struct
         if (!kp) {
             for (size_t k = i; k < j; k++) st[k] = AXIS_EINDEX;
         } else if (axis_open_batch(kp, &b[i], j - i, &st[i])) {
+            source_check(c, peer, &b[i], &st[i], j - i);
             size_t last = i;
             int data = 0;
             for (size_t k = i; k < j; k++)
@@ -577,6 +588,7 @@ static void rx_deliver(pjob *h) {
     tun_ctx *c = j->c;
     for (size_t k = 0; k < j->nruns; k++) { // key confirmation + roaming, in arrival order
         run_t *u = &j->run[k];
+        source_check(c, u->dp, j->bufs + u->off, j->st + u->off, u->n);
         size_t last = SIZE_MAX;
         for (size_t i = u->off; i < u->off + u->n; i++)
             if (j->st[i] == AXIS_OK) last = i;
@@ -592,7 +604,7 @@ static void rx_deliver(pjob *h) {
     }
     size_t m = 0, bad = 0;
     for (size_t i = 0; i < j->n; i++) {
-        if (j->st[i] != AXIS_OK) { bad += j->st[i] != ST_CONTROL; continue; }
+        if (j->st[i] != AXIS_OK) { bad += j->st[i] != ST_CONTROL && j->st[i] != ST_SPOOF; continue; }
         if (!j->bufs[i].len) continue; // keepalive / confirmation
         j->pk[m] = j->bufs[i].data + AXIS_HDR_LEN, j->pl[m++] = j->bufs[i].len;
     }
@@ -824,7 +836,7 @@ static void *rx_loop(void *arg) {
         if (!n) continue;
         rx_open(c, bufs, n, st, from, NULL);
         for (size_t i = 0; i < n; i++) {
-            if (st[i] != AXIS_OK) { c->rx_bad += st[i] != ST_CONTROL; continue; }
+            if (st[i] != AXIS_OK) { c->rx_bad += st[i] != ST_CONTROL && st[i] != ST_SPOOF; continue; }
             if (!bufs[i].len) continue; // keepalive
             uint8_t *p = bufs[i].data + AXIS_HDR_LEN - TUN_PI;
             uint32_t fam = htonl((p[TUN_PI] >> 4) == 6 ? AF_INET6 : AF_INET);
@@ -877,7 +889,7 @@ int main(int argc, char **argv) {
     }
     if (!keyf || !np || !addr || !paddr) {
         fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE |\n"
-                        "       -k KEYFILE -K PUB[@HOST:PORT][=INNER_IP] [-K ...] [-s PSKFILE] [-l PORT] [-L] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n"
+                        "       -k KEYFILE -K PUB[@HOST:PORT][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT] [-L] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n"
                         "       HOST may be [IPv6]; -A: persistent keepalive for every peer (behind NAT)\n");
         return 2;
     }
@@ -899,10 +911,15 @@ int main(int argc, char **argv) {
         if (strlen(spec) != 64 || parse_hex(spec, pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
         if (at && resolve(at, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, at); return 2; }
         if (at) ep_of(&e, &sa);
-        if (eq && inet_pton(AF_INET, eq, &c.inner[i]) != 1) { fprintf(stderr, "peer %d: bad inner address %s\n", i, eq); return 2; }
+
         axis_dpeer *dp = axis_device_add_peer(&c.dev, pub, pskf ? psk : NULL, at ? &e : NULL);
         if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
         dp->keepalive_ns = (uint64_t)keepalive * 1000000000ULL;
+        char all[] = "0.0.0.0/0,::/0"; // writable: strtok cuts it
+        if (!eq && np == 1) eq = all;   // the only peer: everything (as before)
+        for (char *tok = eq ? strtok(eq, ",") : NULL; tok; tok = strtok(NULL, ","))
+            if (axis_aip_add(&c.aip, tok, dp)) { fprintf(stderr, "peer %d: bad allowed prefix %s\n", i, tok); return 2; }
+        if (!eq) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
     axis_wipe(psk, 32);
@@ -958,9 +975,10 @@ int main(int argc, char **argv) {
             (unsigned long long)c.rx_msg, (unsigned long long)c.rx_wr);
     uint64_t keys = 0;
     for (int i = 0; i < np; i++) keys += c.dev.peers[i].handshakes;
-    fprintf(stderr, "axis-tun: handshake msgs ok %llu, rejected %llu, initiations sent %llu, keys installed %llu, cookies sent %llu / received %llu, no route %llu\n",
+    fprintf(stderr, "axis-tun: handshake msgs ok %llu, rejected %llu, initiations sent %llu, keys installed %llu, cookies sent %llu / received %llu, no route %llu, spoofed source %llu\n",
             (unsigned long long)c.hs_ok, (unsigned long long)c.hs_bad, (unsigned long long)c.hs_sent, (unsigned long long)keys,
-            (unsigned long long)c.ck_sent, (unsigned long long)c.ck_rx, (unsigned long long)c.tx_noroute);
+            (unsigned long long)c.ck_sent, (unsigned long long)c.ck_rx, (unsigned long long)c.tx_noroute, (unsigned long long)c.rx_spoof);
+    axis_aip_free(&c.aip);
     axis_device_free(&c.dev);
     return 0;
 }

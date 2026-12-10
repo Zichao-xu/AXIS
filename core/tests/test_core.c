@@ -7,6 +7,7 @@
 
 #include "axis/aead.h"
 #include "axis/dataplane.h"
+#include "axis/allowedips.h"
 
 #ifdef AXIS_TEST_OPENSSL
 #include <openssl/evp.h>
@@ -301,11 +302,37 @@ static void test_replay(void) {
     CHECK(!axis_replay_commit(&r, AXIS_REJECT_AFTER_MESSAGES));
 }
 
+// allowed IPs (spec 8.6): longest prefix wins, families kept apart, source vs destination
+static void test_aip(void) {
+    axis_aip t = {0};
+    int A, B, C;
+    CHECK(axis_aip_add(&t, "10.0.0.0/8", &A) == 0 && axis_aip_add(&t, "10.1.0.0/16", &B) == 0);
+    CHECK(axis_aip_add(&t, "10.1.2.3", &C) == 0 && axis_aip_add(&t, "fd00::/64", &B) == 0);
+    CHECK(axis_aip_add(&t, "10.0.0.0/33", &A) == -1 && axis_aip_add(&t, "nonsense", &A) == -1 && axis_aip_add(&t, "10.0.0.0/", &A) == -1);
+    uint8_t v4[20] = {0x45}, v6[40] = {0x60};
+    uint8_t s4[4] = {10, 1, 9, 9}, d4[4] = {10, 2, 0, 1};
+    memcpy(v4 + 12, s4, 4), memcpy(v4 + 16, d4, 4);
+    CHECK(axis_aip_lookup(&t, v4, 20, 1) == &B && axis_aip_lookup(&t, v4, 20, 0) == &A);
+    v4[15] = 3, v4[14] = 2; // source 10.1.2.3: the /32 beats the /16
+    CHECK(axis_aip_lookup(&t, v4, 20, 1) == &C);
+    v4[12] = 192; // 192.1.2.3: nobody
+    CHECK(axis_aip_lookup(&t, v4, 20, 1) == NULL);
+    v6[8] = 0xfd, v6[24] = 0xfe; // source fd00::, destination fe00::
+    CHECK(axis_aip_lookup(&t, v6, 40, 1) == &B && axis_aip_lookup(&t, v6, 40, 0) == NULL);
+    CHECK(axis_aip_lookup(&t, v4, 10, 1) == NULL); // truncated
+    CHECK(axis_aip_add(&t, "0.0.0.0/0", &C) == 0 && axis_aip_lookup(&t, v4, 20, 1) == &C); // default route
+    CHECK(axis_aip_add(&t, "10.1.0.0/16", &A) == 0); // same prefix again: reassigned
+    v4[12] = 10, v4[13] = 1, v4[14] = 7;
+    CHECK(axis_aip_lookup(&t, v4, 20, 1) == &A);
+    axis_aip_free(&t);
+}
+
 int main(void) {
     printf("axis core tests (aead: %s)\n", axis_aead_impl());
     test_aead();
     test_dataplane();
     test_replay();
+    test_aip();
     {
         uint8_t k1[32], k2[32];
         fill(k1, 32, 7), fill(k2, 32, 8);
