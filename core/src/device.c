@@ -319,7 +319,7 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
     if (c) {
         uint64_t age = now - c->born_ns;
         due = (c->we_initiated && age >= AXIS_REKEY_AFTER_TIME_NS) || age >= AXIS_TAKEOVER_TIME_NS ||
-              atomic_load_explicit(&c->kp.tx_next, memory_order_relaxed) >= AXIS_REKEY_AFTER_MESSAGES;
+              axis_keypair_tx_used(&c->kp) >= AXIS_REKEY_AFTER_MESSAGES;
     }
     if (due) initiate(d, p, now, out);
     // never send under an unconfirmed key: before the responder answers under it, an active

@@ -184,7 +184,44 @@ static void test_dataplane(void) {
     axis_buf two[2] = {{mem[2], 0, 2048}, {mem[3], 0, 2048}};
     CHECK(axis_seal_batch(&c, two, 2) == 1);
     CHECK(axis_seal_batch(&c, two, 1) == 0);
+    CHECK(axis_seal_batch_on(&c, &c.tx, 1, two, 1) == 1); // exhaustion is per lane (D006)
+    CHECK(axis_seal_batch_on(&c, &c.tx, AXIS_LANES, two, 1) == 0);
     axis_keypair_wipe(&c);
+
+    // lanes (D006): the same sequence on two lanes is two distinct packets; each lane has its
+    // own window; an out-of-range lane is malformed; the lane is authenticated
+    axis_keypair la, lb;
+    CHECK(axis_keypair_init(&la, k1, k2, 1, 2, 0) == 0 && axis_keypair_init(&lb, k2, k1, 2, 1, 0) == 0);
+    axis_buf l0 = {mem[4], 3, 2048}, l5 = {mem[5], 3, 2048};
+    memcpy(mem[4] + AXIS_HDR_LEN, "abc", 3), memcpy(mem[5] + AXIS_HDR_LEN, "abc", 3);
+    CHECK(axis_seal_batch_on(&la, &la.tx, 0, &l0, 1) == 1 && axis_seal_batch_on(&la, &la.tx, 5, &l5, 1) == 1);
+    CHECK(memcmp(mem[4] + 8, mem[5] + 8, 7) == 0 && mem[5][15] == 5 && memcmp(mem[4] + 16, mem[5] + 16, 3) != 0);
+    uint8_t keep[64];
+    memcpy(keep, mem[5], l5.len);
+    axis_buf both[2] = {{mem[4], l0.len, 2048}, {mem[5], l5.len, 2048}};
+    CHECK(axis_open_batch(&lb, both, 2, st) == 2);
+    one = (axis_buf){keep, 3 + AXIS_OVERHEAD, 64};
+    CHECK(axis_open_batch(&lb, &one, 1, st) == 0 && st[0] == AXIS_EREPLAY); // replay on lane 5
+    memcpy(q, keep, 3 + AXIS_OVERHEAD);
+    q[15] = 6; // move to another lane: authentication fails (the lane is in the nonce and the AD)
+    one = (axis_buf){q, 3 + AXIS_OVERHEAD, 64};
+    CHECK(axis_open_batch(&lb, &one, 1, st) == 0 && st[0] == AXIS_EAUTH);
+    q[15] = AXIS_LANES;
+    one = (axis_buf){q, 3 + AXIS_OVERHEAD, 64};
+    CHECK(axis_open_batch(&lb, &one, 1, st) == 0 && st[0] == AXIS_EFORMAT);
+    // one lane far ahead does not age out another lane (the E012 failure with a shared counter)
+    for (int k = 0; k < 3 * AXIS_REPLAY_BITS / 16; k++) {
+        static uint8_t fm[16][128];
+        axis_buf f[16];
+        for (int j = 0; j < 16; j++) f[j] = (axis_buf){fm[j], 1, 128};
+        axis_seal_batch_on(&la, &la.tx, 2, f, 16);
+        CHECK(axis_open_batch(&lb, f, 16, (uint8_t[16]){0}) == 16);
+    }
+    axis_buf late = {mem[6], 3, 2048};
+    memcpy(mem[6] + AXIS_HDR_LEN, "xyz", 3);
+    CHECK(axis_seal_batch_on(&la, &la.tx, 0, &late, 1) == 1 && axis_open_batch(&lb, &late, 1, st) == 1);
+    axis_keypair_wipe(&la);
+    axis_keypair_wipe(&lb);
     axis_keypair_wipe(&a);
     axis_keypair_wipe(&b);
 }
@@ -202,7 +239,7 @@ static void *seal_worker(void *arg) {
     axis_aead_copy(&tx, &pa_.tx);
     for (size_t i = w * 16; i < PN; i += PW * 16) {
         for (size_t j = i; j < i + 16; j++) pbufs[0][j] = (axis_buf){pmem[0][j], 8, 128};
-        axis_seal_batch_on(&pa_, &tx, &pbufs[0][i], 16);
+        axis_seal_batch_on(&pa_, &tx, (unsigned)(w % 3), &pbufs[0][i], 16); // lanes shared by some workers, not by others
     }
     axis_aead_wipe(&tx);
     return NULL;
@@ -230,12 +267,13 @@ static void test_parallel(const uint8_t *k1, const uint8_t *k2) {
     pthread_t t[PW];
     for (size_t w = 0; w < PW; w++) pthread_create(&t[w], NULL, seal_worker, (void *)w);
     for (size_t w = 0; w < PW; w++) pthread_join(t[w], NULL);
-    static uint8_t seen[PN];
+    static uint8_t seen[3][PN]; // (lane, sequence) unique across workers
     for (size_t i = 0; i < PN; i++) {
         uint64_t c = 0;
         for (int b = 7; b >= 0; b--) c = c << 8 | pmem[0][i][8 + b];
-        CHECK(c < PN && !seen[c]);
-        if (c < PN) seen[c] = 1;
+        uint64_t l = c >> AXIS_LANE_SHIFT, q = c & AXIS_SEQ_MASK;
+        CHECK(l < 3 && q < PN && !seen[l][q]);
+        if (l < 3 && q < PN) seen[l][q] = 1;
     }
     memcpy(pmem[1], pmem[0], sizeof pmem[0]);
     for (size_t w = 0; w < PW; w++) pthread_create(&t[w], NULL, open_worker, (void *)w);

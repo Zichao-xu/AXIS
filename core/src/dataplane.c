@@ -18,14 +18,25 @@ static inline uint64_t get64(const uint8_t *p) {
 }
 
 int axis_keypair_init(axis_keypair *kp, const uint8_t tx_key[AXIS_KEY_LEN], const uint8_t rx_key[AXIS_KEY_LEN],
-                      uint32_t local_index, uint32_t remote_index, uint64_t tx_first_counter) {
+                      uint32_t local_index, uint32_t remote_index, uint64_t tx_first_seq) {
     memset(kp, 0, sizeof *kp);
     if (axis_aead_init(&kp->tx, tx_key) || axis_aead_init(&kp->rx, rx_key)) return -1;
     kp->local_index = local_index;
     kp->remote_index = remote_index;
-    atomic_init(&kp->tx_next, tx_first_counter);
-    atomic_flag_clear(&kp->replay_lock);
+    for (int l = 0; l < AXIS_LANES; l++) {
+        atomic_init(&kp->lane[l].tx_next, tx_first_seq);
+        atomic_flag_clear(&kp->lane[l].lock);
+    }
     return 0;
+}
+
+uint64_t axis_keypair_tx_used(const axis_keypair *kp) {
+    uint64_t m = 0;
+    for (int l = 0; l < AXIS_LANES; l++) {
+        uint64_t v = atomic_load_explicit(&((axis_keypair *)kp)->lane[l].tx_next, memory_order_relaxed);
+        if (v > m) m = v;
+    }
+    return m;
 }
 
 void axis_keypair_wipe(axis_keypair *kp) {
@@ -34,19 +45,19 @@ void axis_keypair_wipe(axis_keypair *kp) {
     memset(kp, 0, sizeof *kp);
 }
 
-size_t axis_seal_batch(axis_keypair *kp, axis_buf *bufs, size_t n) { return axis_seal_batch_on(kp, &kp->tx, bufs, n); }
+size_t axis_seal_batch(axis_keypair *kp, axis_buf *bufs, size_t n) { return axis_seal_batch_on(kp, &kp->tx, 0, bufs, n); }
 
-size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, axis_buf *bufs, size_t n) {
-    if (!n) return 0;
-    // one atomic per batch: the only serial step of the send path (SN01, E007 F3)
-    uint64_t base = atomic_fetch_add_explicit(&kp->tx_next, n, memory_order_relaxed);
+size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, unsigned lane, axis_buf *bufs, size_t n) {
+    if (!n || lane >= AXIS_LANES) return 0;
+    // one atomic per batch on this lane only (SN01, E007 F3, D006)
+    uint64_t base = atomic_fetch_add_explicit(&kp->lane[lane].tx_next, n, memory_order_relaxed);
     if (base >= AXIS_REJECT_AFTER_MESSAGES) return 0;
     if (base + n > AXIS_REJECT_AFTER_MESSAGES) n = (size_t)(AXIS_REJECT_AFTER_MESSAGES - base);
     for (size_t i = 0; i < n; i++) {
         axis_buf *b = &bufs[i];
         uint8_t *h = b->data;
         uint32_t len = b->len;
-        uint64_t ctr = base + i;
+        uint64_t ctr = (uint64_t)lane << AXIS_LANE_SHIFT | (base + i);
         h[0] = AXIS_MSG_DATA, h[1] = AXIS_PROTOCOL_VERSION, h[2] = h[3] = 0;
         put32(h + 4, kp->remote_index);
         put64(h + 8, ctr);
@@ -95,14 +106,16 @@ size_t axis_open_batch(axis_keypair *kp, axis_buf *bufs, size_t n, uint8_t *stat
 }
 
 // Authenticate the whole batch without touching shared state, then commit every
-// authenticated counter under one lock (H-DP-07). A duplicate, inside the batch or against
-// another worker, is caught at commit; no unlocked pre-check, so no data race.
+// authenticated sequence into its lane's window, taking the lane lock once per run of
+// same-lane packets (H-DP-07, D006). A duplicate, inside the batch or against another
+// worker, is caught at commit; no unlocked pre-check, so no data race.
 size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_t n, uint8_t *status) {
     for (size_t i = 0; i < n; i++) {
         axis_buf *b = &bufs[i];
         uint32_t idx;
         if (axis_peek_index(b->data, b->len, &idx)) { status[i] = AXIS_EFORMAT; continue; }
         if (idx != kp->local_index) { status[i] = AXIS_EINDEX; continue; }
+        if (get64(b->data + 8) >> AXIS_LANE_SHIFT >= AXIS_LANES) { status[i] = AXIS_EFORMAT; continue; }
         uint32_t len = b->len - AXIS_OVERHEAD;
         uint8_t *h = b->data;
         if (axis_aead_open(rx, get64(h + 8), h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
@@ -113,13 +126,20 @@ size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_
         status[i] = AXIS_OK;
     }
     size_t ok = 0;
-    while (atomic_flag_test_and_set_explicit(&kp->replay_lock, memory_order_acquire)) {}
+    axis_lane *held = NULL;
     for (size_t i = 0; i < n; i++) {
         if (status[i] != AXIS_OK) continue;
-        if (!axis_replay_commit(&kp->replay, get64(bufs[i].data + 8))) { status[i] = AXIS_EREPLAY; continue; }
+        uint64_t c = get64(bufs[i].data + 8);
+        axis_lane *l = &kp->lane[c >> AXIS_LANE_SHIFT];
+        if (l != held) {
+            if (held) atomic_flag_clear_explicit(&held->lock, memory_order_release);
+            while (atomic_flag_test_and_set_explicit(&l->lock, memory_order_acquire)) {}
+            held = l;
+        }
+        if (!axis_replay_commit(&l->rx, c & AXIS_SEQ_MASK)) { status[i] = AXIS_EREPLAY; continue; }
         bufs[i].len -= AXIS_OVERHEAD;
         ok++;
     }
-    atomic_flag_clear_explicit(&kp->replay_lock, memory_order_release);
+    if (held) atomic_flag_clear_explicit(&held->lock, memory_order_release);
     return ok;
 }

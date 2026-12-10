@@ -8,7 +8,7 @@
 //   -W n  receive-side TUN writer threads (0 = the ordered stage writes directly)
 // Send:    queue q reads TSO packets -> split -> [pool: seal] -> ordered per queue -> UDP
 //          (port q when P == Q, else inner-flow hash % P)
-// Receive: socket s recvmmsg (+GRO) -> [pool: open, replay under one lock per batch] ->
+// Receive: socket s recvmmsg (+GRO) -> [pool: open, replay under the lane lock (D006)] ->
 //          ordered per socket -> TCP coalesce -> write (direct, or by inner-flow hash to W writers)
 // Ordering: one inner flow uses one TUN queue, one outer port and one receive socket; each
 // of those is a source with an ordered ring, so a flow is never reordered by the pool.
@@ -137,7 +137,7 @@ static txsrc TX[MAXN];
 static void tx_process(pjob *h) {
     txjob *j = (txjob *)h;
     for (size_t i = 0; i < j->n; i++) j->bufs[i] = (axis_buf){j->mem[i], j->lens[i], BUFSZ};
-    j->n = axis_seal_batch_on(&G.kp, my_tx(), j->bufs, j->n);
+    j->n = axis_seal_batch_on(&G.kp, my_tx(), (unsigned)j->q % AXIS_LANES, j->bufs, j->n); // lane = TUN queue (D006)
 }
 
 // send b[idx[0..n)] on socket s as UDP GSO runs (equal sizes, optionally one short tail)
