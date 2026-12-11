@@ -1,7 +1,18 @@
 // AES-256-GCM on AArch64: our per-packet driver around OpenSSL's GCM assembly kernels
-// (arch/aarch64, Apache-2.0). Requires ARMv8 Crypto Extensions (AES + PMULL).
+// (arch/aarch64, Apache-2.0). Requires ARMv8 Crypto Extensions (AES + PMULL). Two kernels:
+//   4-way  every ARMv8 core with the Crypto Extensions
+//   8-way  cores with SHA3 (EOR3): Apple M and A series, Neoverse. Used from 256 bytes of
+//          whole blocks: it processes 8 blocks per iteration and its setup costs about one
+//          iteration, so it pays from two (M3 Pro: 128 B 37 vs 43 ns, 256 B equal, 1420 B +13%).
+// AXIS_ARM_TIER=1 keeps the 4-way kernel, for tests.
 #if defined(__aarch64__) && !defined(AXIS_AEAD_EVP)
+#include <stdlib.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#elif defined(__linux__)
+#include <sys/auxv.h>
+#endif
 
 #include "axis/aead.h"
 
@@ -11,6 +22,25 @@ void gcm_init_v8(uint64_t htable[32], const uint64_t h[2]);
 void gcm_ghash_v8(uint8_t xi[16], const uint64_t htable[32], const uint8_t *in, size_t len);
 size_t aes_gcm_enc_256_kernel(const uint8_t *in, uint64_t bits, uint8_t *out, uint8_t *xi, unsigned char ivec[16], const void *key);
 size_t aes_gcm_dec_256_kernel(const uint8_t *in, uint64_t bits, uint8_t *out, uint8_t *xi, unsigned char ivec[16], const void *key);
+size_t unroll8_eor3_aes_gcm_enc_256_kernel(const uint8_t *in, uint64_t bits, uint8_t *out, uint8_t *xi, unsigned char ivec[16],
+                                           const void *key);
+size_t unroll8_eor3_aes_gcm_dec_256_kernel(const uint8_t *in, uint64_t bits, uint8_t *out, uint8_t *xi, unsigned char ivec[16],
+                                           const void *key);
+
+#define EOR3_MIN 256 // bytes of whole blocks from which the 8-way kernel is faster (see top)
+static int g_eor3;
+
+__attribute__((constructor)) static void detect(void) {
+    int sha3 = 0;
+#if defined(__APPLE__)
+    size_t n = sizeof sha3;
+    if (sysctlbyname("hw.optional.arm.FEAT_SHA3", &sha3, &n, NULL, 0)) sha3 = 0;
+#elif defined(__linux__)
+    sha3 = (getauxval(AT_HWCAP) >> 17) & 1; // HWCAP_SHA3
+#endif
+    const char *cap = getenv("AXIS_ARM_TIER");
+    g_eor3 = sha3 && !(cap && *cap == '1');
+}
 
 typedef struct {
     struct { uint32_t rd_key[60]; int rounds; } aes; // OpenSSL AES_KEY layout
@@ -23,7 +53,9 @@ typedef struct {
 _Static_assert(sizeof(impl) <= sizeof(((axis_aead *)0)->opaque), "axis_aead too small");
 #define IMPL(a) ((impl *)(void *)(a)->opaque)
 
-const char *axis_aead_impl(void) { return "aarch64-pmull (openssl asm kernels)"; }
+const char *axis_aead_impl(void) {
+    return g_eor3 ? "aarch64 pmull + 8-way eor3 (openssl asm)" : "aarch64 pmull 4-way (openssl asm)";
+}
 
 int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]) {
     impl *k = IMPL(a);
@@ -73,7 +105,10 @@ static void core(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, uin
     if (full) {
         uint8_t ivec[16];
         ctr_block(ivec, counter, 2);
-        if (enc) aes_gcm_enc_256_kernel(in, (uint64_t)full * 8, out, k->xi, ivec, &k->aes);
+        if (g_eor3 && full >= EOR3_MIN) {
+            if (enc) unroll8_eor3_aes_gcm_enc_256_kernel(in, (uint64_t)full * 8, out, k->xi, ivec, &k->aes);
+            else unroll8_eor3_aes_gcm_dec_256_kernel(in, (uint64_t)full * 8, out, k->xi, ivec, &k->aes);
+        } else if (enc) aes_gcm_enc_256_kernel(in, (uint64_t)full * 8, out, k->xi, ivec, &k->aes);
         else aes_gcm_dec_256_kernel(in, (uint64_t)full * 8, out, k->xi, ivec, &k->aes);
     }
     size_t rem = len - full;

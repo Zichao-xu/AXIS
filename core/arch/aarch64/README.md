@@ -1,7 +1,8 @@
 # arch/aarch64：AES-256-GCM 汇编内核（生成物，勿手改）
 
-来源：OpenSSL 3.5.0 官方 perlasm（tag `openssl-3.5.0`）：
+来源：OpenSSL 3.5.10 官方 perlasm（tag `openssl-3.5.10`；2026-12-12 从 3.5.0 重新生成，汇编内容未变）：
 - `crypto/modes/asm/aes-gcm-armv8_64.pl` → `aes-gcm-armv8_64-{linux64,ios64}.S`（整块 AES-CTR + GHASH 交错内核）
+- `crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl` → `aes-gcm-armv8-unroll8_64-*.S`（8 路 + EOR3 内核，需 SHA3 扩展；整块 ≥ 256 字节时使用，见 `src/aead_aarch64.c` 开头）
 - `crypto/modes/asm/ghashv8-armx.pl` → `ghashv8-armx-*.S`（`gcm_init_v8` / `gcm_ghash_v8`）
 - `crypto/aes/asm/aesv8-armx.pl` → `aesv8-armx-*.S`（`aes_v8_set_encrypt_key` / `aes_v8_encrypt`）
 - `arm_arch.h` 原样
