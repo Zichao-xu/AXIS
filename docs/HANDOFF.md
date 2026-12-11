@@ -37,7 +37,8 @@ Per link: a week of daily use with no manual restart; rekeying, sleep and wake, 
 
 - **x86-64 AEAD by direct call: done** (merged to main 2026-12-12). Three tiers from OpenSSL 3.5.10 assembly, chosen from CPUID; x86 builds no longer link libcrypto. Stripped static Linux amd64 binary 4.3 MB -> about 0.5 MB (the AVX-512 GCM code is generated for 256-bit keys only). Every tier is faster than EVP at the same tier ([lab/x86aead](../lab/x86aead/README.md)). All ELF assembly now carries `.note.GNU-stack`: earlier Linux binaries, including the one on op, had an executable stack.
 
-- **x86-64 VAES kernels from BoringSSL (decided by measurement, 7945HX).** Add BoringSSL's VAES-AVX2 GCM as a tier between AVX stitched and AVX-512: 1420 B 179 vs 295 ns, 8 KB 98 vs 51 Gb/s, about 5 KB of code. Pending the owner's call: replace OpenSSL's AVX-512 tier (255 KB, 49.5k lines) with BoringSSL's (5 KB, 1.3k lines); trade-off 64-128 B +27% (53 vs 41 ns), 1420 B +4%, 512 B -22%, 8 KB -7%. BoringSSL avoids zmm registers on Skylake-SP to Tiger Lake (downclocking); follow that list.
+- **AEAD baseline (2026-12-12, merged from branch whole-packet).** Short packets: one whole-packet pass (`core/src/gcm_small.h`); bulk: BoringSSL VAES kernels on x86 (tiers 3-4), OpenSSL kernels elsewhere. All tiers match OpenSSL byte for byte. Reasoning and sources: [SN07](kb/source-notes/SN07-short-packet-aead.md).
+- **Next: measure before optimizing further (H-DP-09).** Instrument the axis-tun data path per stage (TUN I/O, batch send/receive, lookup, replay, AEAD, ordered delivery) for 64, 256 and 1420 B on x86, Mac and op (ask before op). Only where AEAD is a large share (likely op) build batch AEAD that interleaves the packets of a batch (H-DP-10), measured against this baseline.
 
 ## Later
 
