@@ -18,3 +18,20 @@ Every tier is faster than EVP at the same tier: 2.2-2.6x for small packets (EVP'
 | 8-way EOR3 from 256 B | same (not used) | 199-206 ns, 55-57 Gb/s | 963 ns, 68 Gb/s |
 
 Crossover (whole-block bytes, 4-way vs 8-way): 128 B 37 vs 43 ns, 192 B 45 vs 50, 256 B 53 vs 52, 384 B 73 vs 65. The BPI-R4's Cortex-A73 has no SHA3 and keeps the 4-way kernel.
+
+## Whole-packet path and BoringSSL kernels (2026-12-12, branch whole-packet)
+
+Short packets: one AES pass (E(J0) and every counter block) and one aggregated GHASH reduction (`core/src/gcm_small.h`), instead of three or four calls into bulk code. Bulk: BoringSSL's VAES kernels (AVX2, AVX-512) replace OpenSSL's AVX-512 code (255 KB -> 5 KB). Static Linux amd64 binary: 461 KB -> 254 KB.
+
+7945HX, tier 4, ns per packet (16-byte AAD):
+
+| | 16 | 64 | 112 | 128 | 256 | 512 | 1420 | 8192 |
+|---|---|---|---|---|---|---|---|---|
+| this | 39 | 43 | 48 | 60 | 63 | 78 | 161 | 550 |
+| OpenSSL AVX-512 (v0.1.2) | 38 | 41 | - | 43 | 53 | 94 | 162 | 580 |
+
+Tier 3 (VAES-AVX2) against the AVX stitched kernel it replaces on Zen 3 / Alder Lake class CPUs: 1420 B 178 vs 292 ns, 8 KB 684 vs 1298 ns. Tiers 1-2: whole-packet path up to 224 B (160 B 67 vs 76 ns).
+
+Open: 128-256 B is 10-17 ns behind OpenSSL's AVX-512 code, which handles that range with 512-bit VAES; the whole-packet path there needs two 8-lane AES-NI groups and is throughput-bound.
+
+AArch64, M3 Pro (whole-packet up to 112 B, SHA3 cores only): 16 B 31 -> 21 ns, 64 B 28 -> 27, 96 B 36 -> 31. Cortex-A73 (BPI-R4) keeps the kernels: there the kernels' Karatsuba GHASH stays ahead (64 B 290 vs 310 ns).
