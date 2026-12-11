@@ -11,26 +11,26 @@ permissions:
 
 jobs:
   macos-arm64:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: brew list openssl@3 >/dev/null || brew install openssl@3
       - run: make -C core -j"$(sysctl -n hw.ncpu)" test
       - run: cp core/build/axis-tun axis-tun-macos-arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: macos-arm64, path: axis-tun-macos-arm64 }
 
   linux-arm64:
     # static musl build for any ARMv8 Linux with the Crypto Extension (OpenWrt included)
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
         with: { version: 0.14.1 }
       - run: make -C core -j"$(nproc)" op
       - run: core/build/op/test_core
       - run: cp core/build/op/axis-tun axis-tun-linux-arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: linux-arm64, path: axis-tun-linux-arm64 }
 
   linux-amd64:
@@ -39,11 +39,11 @@ jobs:
     container: alpine:3.22
     steps:
       - run: apk add --no-cache build-base linux-headers openssl-dev openssl-libs-static git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static"
       - run: core/build/x86/test_core
       - run: cp core/build/x86/axis-tun axis-tun-linux-amd64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: linux-amd64, path: axis-tun-linux-amd64 }
 
   publish:
@@ -51,7 +51,7 @@ jobs:
     needs: [macos-arm64, linux-arm64, linux-amd64]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
       - run: chmod 755 axis-tun-* && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
