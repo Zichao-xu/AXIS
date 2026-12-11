@@ -33,7 +33,7 @@ Per link: a week of daily use with no manual restart; rekeying, sleep and wake, 
 
 ## Platform backlog
 
-- **x86-64 AEAD by direct call: done** (branch `x86-direct-aead`). Three tiers from OpenSSL 3.5.10 assembly, chosen from CPUID; x86 builds no longer link libcrypto. Stripped static Linux amd64 binary 4.3 MB -> about 0.9 MB (the AVX-512 GCM file holds code for all three key sizes; trimming it to 256-bit keys is the next size step). Every tier is faster than EVP at the same tier ([lab/x86aead](../lab/x86aead/README.md)). All ELF assembly now carries `.note.GNU-stack`: earlier Linux binaries, including the one on op, had an executable stack.
+- **x86-64 AEAD by direct call: done** (merged to main 2026-12-12). Three tiers from OpenSSL 3.5.10 assembly, chosen from CPUID; x86 builds no longer link libcrypto. Stripped static Linux amd64 binary 4.3 MB -> about 0.9 MB (the AVX-512 GCM file holds code for all three key sizes; trimming it to 256-bit keys is the next size step). Every tier is faster than EVP at the same tier ([lab/x86aead](../lab/x86aead/README.md)). All ELF assembly now carries `.note.GNU-stack`: earlier Linux binaries, including the one on op, had an executable stack.
 
 ## Later
 
