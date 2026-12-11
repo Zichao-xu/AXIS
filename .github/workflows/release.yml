@@ -15,10 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: brew list openssl@3 >/dev/null || brew install openssl@3
-      - run: make -C core -j"$(sysctl -n hw.ncpu)" all test
-      - run: cp core/build/axis-tun axis-tun-macos-arm64
+      - run: make -C core -j"$(sysctl -n hw.ncpu)" all test CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
+      - name: split debug symbols
+        run: |
+          dsymutil core/build/axis-tun -o axis-tun-macos-arm64.dSYM
+          ditto -c -k --keepParent axis-tun-macos-arm64.dSYM axis-tun-macos-arm64.dSYM.zip
+          strip -o axis-tun-macos-arm64 core/build/axis-tun
       - uses: actions/upload-artifact@v5
-        with: { name: macos-arm64, path: axis-tun-macos-arm64 }
+        with: { name: macos-arm64, path: "axis-tun-macos-arm64\naxis-tun-macos-arm64.dSYM.zip" }
 
   linux-arm64:
     # static musl build for any ARMv8 Linux with the Crypto Extension (OpenWrt included)
@@ -27,11 +31,15 @@ jobs:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
         with: { version: 0.14.1 }
-      - run: make -C core -j"$(nproc)" op
+      - run: make -C core -j"$(nproc)" op CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
       - run: core/build/op/test_core
-      - run: cp core/build/op/axis-tun axis-tun-linux-arm64
+      - name: split debug symbols
+        run: |
+          objcopy --only-keep-debug core/build/op/axis-tun axis-tun-linux-arm64.debug
+          strip -o axis-tun-linux-arm64 core/build/op/axis-tun
+          objcopy --add-gnu-debuglink=axis-tun-linux-arm64.debug axis-tun-linux-arm64
       - uses: actions/upload-artifact@v5
-        with: { name: linux-arm64, path: axis-tun-linux-arm64 }
+        with: { name: linux-arm64, path: "axis-tun-linux-arm64*" }
 
   linux-amd64:
     # static build against Alpine's OpenSSL 3.5 (AES-NI and VAES GCM)
@@ -40,11 +48,15 @@ jobs:
     steps:
       - run: apk add --no-cache build-base linux-headers openssl-dev openssl-libs-static git
       - uses: actions/checkout@v5
-      - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static"
+      - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static" CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
       - run: core/build/x86/test_core
-      - run: cp core/build/x86/axis-tun axis-tun-linux-amd64
+      - name: split debug symbols
+        run: |
+          objcopy --only-keep-debug core/build/x86/axis-tun axis-tun-linux-amd64.debug
+          strip -o axis-tun-linux-amd64 core/build/x86/axis-tun
+          objcopy --add-gnu-debuglink=axis-tun-linux-amd64.debug axis-tun-linux-amd64
       - uses: actions/upload-artifact@v5
-        with: { name: linux-amd64, path: axis-tun-linux-amd64 }
+        with: { name: linux-amd64, path: "axis-tun-linux-amd64*" }
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -53,9 +65,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
-      - run: chmod 755 axis-tun-* && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
+      - run: chmod 755 axis-tun-macos-arm64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: >
           gh release create "$GITHUB_REF_NAME" axis-tun-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "$GITHUB_REF_NAME" --prerelease
-          --notes "Experimental. Protocol: AXIS v1 (docs/spec/axis-v1.md). Not interoperable with WireGuard. Verify downloads with SHA256SUMS."
+          --notes "Experimental. Protocol: AXIS v1 (docs/spec/axis-v1.md). Not interoperable with WireGuard. Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
