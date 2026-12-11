@@ -1,14 +1,16 @@
 # AXIS core (experimental, D001). Targets:
-#   make / make test  native: macOS (AArch64), Linux AArch64 or Linux x86_64 (AEAD via OpenSSL
-#                     EVP there; needs libssl-dev). test_hs checks ML-KEM against OpenSSL >= 3.5 only
+#   make / make test  native: macOS (AArch64), Linux AArch64 or Linux x86_64. The AEAD calls
+#                     OpenSSL's assembly directly (arch/); OpenSSL itself is linked only by the
+#                     tests that compare against it. test_hs checks ML-KEM against OpenSSL >= 3.5 only
 #   make op           op (BPI-R4, aarch64-linux-musl via zig, static)
-#   make linux-x86    x86_64 Linux tunnel binary into build/x86 (kept for the lab scripts)
+#   make linux-x86    x86_64 Linux tunnel binary into build/x86 (CI release, lab scripts)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 INC := -Iinclude -Isrc -Iarch/aarch64
-SRC := src/allowedips.c src/aead_aarch64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c
+SRC := src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c
 ASM_PQ := src/pq_asm.S
 ASM_MAC := $(wildcard arch/aarch64/*-ios64.S)
 ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
+ASM_X86 := $(wildcard arch/x86_64/*-elf.S)
 OUT ?= build
 
 # native build (make / make test): pick assembly and OpenSSL by platform
@@ -21,10 +23,10 @@ SSL_INC := -I$(OPENSSL)/include
 SSL_LIB := $(OPENSSL)/lib/libcrypto.a
 LIBS :=
 else
-ASM_NATIVE := $(if $(filter aarch64 arm64,$(UNAME_M)),$(ASM_LINUX),)
+ASM_NATIVE := $(if $(filter aarch64 arm64,$(UNAME_M)),$(ASM_LINUX),$(ASM_X86))
 SSL_INC :=
 SSL_LIB := -lcrypto
-LIBS := $(if $(filter aarch64 arm64,$(UNAME_M)),,-lcrypto) # x86: the AEAD itself is OpenSSL EVP
+LIBS :=
 endif
 NATIVE := $(SRC) $(ASM_PQ) $(ASM_NATIVE)
 
@@ -60,13 +62,16 @@ $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c
 
-linux-x86: $(OUT)/x86/test_core $(OUT)/x86/axis-tun
-$(OUT)/x86/axis-tun: $(SRC) tools/axis-tun.c tools/pipe.h
+linux-x86: $(OUT)/x86/test_core $(OUT)/x86/test_vectors $(OUT)/x86/axis-tun
+$(OUT)/x86/axis-tun: $(SRC) $(ASM_X86) tools/axis-tun.c tools/pipe.h
 	mkdir -p $(OUT)/x86
-	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) tools/axis-tun.c -lcrypto
-$(OUT)/x86/test_core: $(SRC) tests/test_core.c tests/kat.h
+	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tools/axis-tun.c
+$(OUT)/x86/test_core: $(SRC) $(ASM_X86) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/x86
-	$(CC) $(CFLAGS) $(INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) tests/test_core.c -lcrypto
+	$(CC) $(CFLAGS) $(INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_core.c -lcrypto
+$(OUT)/x86/test_vectors: $(SRC) $(ASM_X86) tests/test_vectors.c
+	mkdir -p $(OUT)/x86
+	$(CC) $(CFLAGS) -DAXIS_TEST_RNG $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_vectors.c
 
 test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
 	$(OUT)/test_core

@@ -1,0 +1,24 @@
+name: x86-tiers
+
+# AEAD correctness on every x86-64 tier the runner supports: each tier is checked against
+# OpenSSL EVP (0..9000 bytes) and the protocol test vectors.
+on:
+  push:
+    paths: ['core/**', '.github/workflows/x86-tiers.yml']
+  workflow_dispatch:
+
+jobs:
+  tiers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get install -y libssl-dev >/dev/null
+      - run: grep -m1 'model name' /proc/cpuinfo; grep -o -w -E 'aes|pclmulqdq|avx|movbe|avx512f|vaes|vpclmulqdq' /proc/cpuinfo | sort -u | tr '\n' ' '
+      - run: make -C core -j"$(nproc)" linux-x86
+      - name: each tier
+        run: |
+          for t in 1 2 3; do
+            echo "== AXIS_X86_TIER=$t"
+            AXIS_X86_TIER=$t core/build/x86/test_core | grep -E 'aead|impl|FAIL|passed' || exit 1
+            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-v1-vectors.txt || exit 1
+          done

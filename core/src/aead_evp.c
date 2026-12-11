@@ -1,6 +1,6 @@
 // Fallback AES-256-GCM through OpenSSL EVP, for platforms without an AXIS kernel yet
-// (x86_64 today). Slower per packet (E007/E009); kept only so the core builds everywhere.
-#if !defined(__aarch64__) || defined(AXIS_AEAD_EVP)
+// (none today; -DAXIS_AEAD_EVP forces it). Slower per packet (E007/E009); kept as a reference.
+#if (!defined(__aarch64__) && !defined(__x86_64__)) || defined(AXIS_AEAD_EVP)
 #include <openssl/evp.h>
 #include <string.h>
 

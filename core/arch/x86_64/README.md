@@ -1,0 +1,14 @@
+# arch/x86_64: AES-256-GCM assembly (generated; do not edit)
+
+Source: OpenSSL 3.5.10 perlasm (tag `openssl-3.5.10`, tarball SHA-256 `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03`):
+
+| Generator | Output | Used for |
+|---|---|---|
+| `crypto/aes/asm/aesni-x86_64.pl` | `aesni-x86_64-{elf,macosx}.S` | key schedule, single blocks, CTR (all tiers) |
+| `crypto/modes/asm/ghash-x86_64.pl` | `ghash-x86_64-*.S` | GHASH with PCLMULQDQ (tier 1) and AVX (tier 2) |
+| `crypto/modes/asm/aesni-gcm-x86_64.pl` | `aesni-gcm-x86_64-*.S` | stitched AES-CTR + GHASH, AVX + MOVBE (tier 2) |
+| `crypto/modes/asm/aes-gcm-avx512.pl` | `aes-gcm-avx512-*.S` | VAES + VPCLMULQDQ on AVX-512 (tier 3) |
+
+Generate with `CC=clang perl -I crypto/perlasm <generator>.pl elf|macosx <out>.S`, then prefix every global symbol with `axis_` (one Perl substitution over the `.globl` names and `OPENSSL_ia32cap_P`), so a program can link AXIS and OpenSSL together. Windows (`mingw64` or `nasm`) output is added with the Windows platform. License: Apache-2.0.
+
+`src/aead_x86_64.c` picks the tier once from CPUID and the OS-enabled register state, fills `axis_OPENSSL_ia32cap_P` the way OpenSSL does for the words the assembly reads, and handles the nonce, AAD, partial blocks, length block, and tag itself. The calling conventions are OpenSSL-internal: after updating the source version, run `make linux-x86` and the x86 tier tests (`.github/workflows/x86-tiers.yml`).
