@@ -1,0 +1,248 @@
+== env
+5.15.153.1-microsoft-standard-WSL2
+32
+model name	: AMD Ryzen 9 7945HX with Radeon Graphics
+tsc
+== 64 B
+  build        64 B @  100 kpps: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %), machine 6.19 cores busy = 61917 ns/delivered pkt
+    A tx 499929 pkts 47993873 B 
+  buildprof    64 B @  100 kpps: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %), machine 6.39 cores busy = 63928 ns/delivered pkt
+    prof tx0: 499926 pkts, 98.1 pkts/batch, busy 794.9 ns/pkt, thread cpu 836.5 ns/pkt, clock 14.0 ns/read
+    prof tx0:   tun read   564.9 ns/pkt  71.1 %
+    prof tx0:   route        9.2 ns/pkt   1.2 %
+    prof tx0:   key          2.6 ns/pkt   0.3 %
+    prof tx0:   seal        50.1 ns/pkt   6.3 %
+    prof tx0:   send       168.0 ns/pkt  21.1 %
+    prof rx0: 499926 pkts, 98.7 pkts/batch, busy 2743.5 ns/pkt, thread cpu 2778.4 ns/pkt, clock 13.9 ns/read
+    prof rx0:   recv        29.4 ns/pkt   1.1 %
+    prof rx0:   demux        5.6 ns/pkt   0.2 %
+    prof rx0:   open        60.3 ns/pkt   2.2 %
+    prof rx0:   check       10.6 ns/pkt   0.4 %
+    prof rx0:   write     2637.6 ns/pkt  96.1 %
+    A tx 499926 pkts 47993600 B 
+  build        64 B @  200 kpps: sent 0.200 Mpps, delivered 0.200 Mpps (lost 0.0 %), machine 6.79 cores busy = 33983 ns/delivered pkt
+    A tx 999852 pkts 95986482 B 
+  buildprof    64 B @  200 kpps: sent 0.200 Mpps, delivered 0.199 Mpps (lost 0.2 %), machine 6.72 cores busy = 33685 ns/delivered pkt
+    prof tx0: 999854 pkts, 97.7 pkts/batch, busy 1069.5 ns/pkt, thread cpu 1092.9 ns/pkt, clock 14.9 ns/read
+    prof tx0:   tun read   815.7 ns/pkt  76.3 %
+    prof tx0:   route       11.5 ns/pkt   1.1 %
+    prof tx0:   key          5.2 ns/pkt   0.5 %
+    prof tx0:   seal        86.2 ns/pkt   8.1 %
+    prof tx0:   send       150.9 ns/pkt  14.1 %
+    prof rx0: 997617 pkts, 156.1 pkts/batch, busy 4825.1 ns/pkt, thread cpu 4784.0 ns/pkt, clock 14.9 ns/read
+    prof rx0:   recv        28.9 ns/pkt   0.6 %
+    prof rx0:   demux        3.8 ns/pkt   0.1 %
+    prof rx0:   open        63.2 ns/pkt   1.3 %
+    prof rx0:   check       10.2 ns/pkt   0.2 %
+    prof rx0:   write     4719.0 ns/pkt  97.8 %
+    A tx 999854 pkts 95986688 B 
+  build        64 B @  400 kpps: sent 0.358 Mpps, delivered 0.161 Mpps (lost 55.0 %), machine 7.47 cores busy = 46418 ns/delivered pkt
+    A tx 1999715 pkts 191973328 B 
+  buildprof    64 B @  400 kpps: sent 0.351 Mpps, delivered 0.163 Mpps (lost 53.7 %), machine 7.42 cores busy = 45644 ns/delivered pkt
+    prof tx0: 1999710 pkts, 95.1 pkts/batch, busy 1046.0 ns/pkt, thread cpu 1067.5 ns/pkt, clock 25.8 ns/read
+    prof tx0:   tun read   825.6 ns/pkt  78.9 %
+    prof tx0:   route       11.1 ns/pkt   1.1 %
+    prof tx0:   key          4.9 ns/pkt   0.5 %
+    prof tx0:   seal        93.6 ns/pkt   8.9 %
+    prof tx0:   send       110.8 ns/pkt  10.6 %
+    prof rx0: 922931 pkts, 318.1 pkts/batch, busy 6162.2 ns/pkt, thread cpu 6169.5 ns/pkt, clock 25.8 ns/read
+    prof rx0:   recv        30.3 ns/pkt   0.5 %
+    prof rx0:   demux        3.3 ns/pkt   0.1 %
+    prof rx0:   open        61.6 ns/pkt   1.0 %
+    prof rx0:   check        9.7 ns/pkt   0.2 %
+    prof rx0:   write     6057.3 ns/pkt  98.3 %
+    A tx 1999710 pkts 191972847 B 
+  build        64 B @  800 kpps: sent 0.706 Mpps, delivered 0.169 Mpps (lost 76.0 %), machine 7.59 cores busy = 44842 ns/delivered pkt
+    A tx 3792393 pkts 364070417 B 
+  buildprof    64 B @  800 kpps: sent 0.688 Mpps, delivered 0.147 Mpps (lost 78.6 %), machine 6.86 cores busy = 46548 ns/delivered pkt
+    prof tx0: 3746011 pkts, 106.6 pkts/batch, busy 987.7 ns/pkt, thread cpu 1001.2 ns/pkt, clock 26.1 ns/read
+    prof tx0:   tun read   801.0 ns/pkt  81.1 %
+    prof tx0:   route       10.2 ns/pkt   1.0 %
+    prof tx0:   key          3.3 ns/pkt   0.3 %
+    prof tx0:   seal        79.5 ns/pkt   8.1 %
+    prof tx0:   send        93.5 ns/pkt   9.5 %
+    prof rx0: 820808 pkts, 343.1 pkts/batch, busy 7077.1 ns/pkt, thread cpu 7079.8 ns/pkt, clock 26.1 ns/read
+    prof rx0:   recv        29.6 ns/pkt   0.4 %
+    prof rx0:   demux        3.3 ns/pkt   0.0 %
+    prof rx0:   open        61.8 ns/pkt   0.9 %
+    prof rx0:   check        9.8 ns/pkt   0.1 %
+    prof rx0:   write     6972.6 ns/pkt  98.5 %
+    A tx 3746011 pkts 359617743 B 
+  build        64 B @    0 kpps: sent 2.751 Mpps, delivered 0.220 Mpps (lost 92.0 %), machine 7.64 cores busy = 34750 ns/delivered pkt
+    A tx 6952457 pkts 667436545 B 
+  buildprof    64 B @    0 kpps: sent 2.729 Mpps, delivered 0.268 Mpps (lost 90.2 %), machine 7.56 cores busy = 28175 ns/delivered pkt
+    prof tx0: 6916230 pkts, 122.6 pkts/batch, busy 718.1 ns/pkt, thread cpu 725.4 ns/pkt, clock 25.8 ns/read
+    prof tx0:   tun read   580.9 ns/pkt  80.9 %
+    prof tx0:   route        8.7 ns/pkt   1.2 %
+    prof tx0:   key          1.1 ns/pkt   0.2 %
+    prof tx0:   seal        50.6 ns/pkt   7.0 %
+    prof tx0:   send        76.8 ns/pkt  10.7 %
+    prof rx0: 670321 pkts, 339.4 pkts/batch, busy 8538.7 ns/pkt, thread cpu 8564.2 ns/pkt, clock 25.8 ns/read
+    prof rx0:   recv        29.0 ns/pkt   0.3 %
+    prof rx0:   demux        3.3 ns/pkt   0.0 %
+    prof rx0:   open        61.8 ns/pkt   0.7 %
+    prof rx0:   check        9.6 ns/pkt   0.1 %
+    prof rx0:   write     8434.9 ns/pkt  98.8 %
+    A tx 6916230 pkts 663958756 B 
+== 256 B
+  build       256 B @  100 kpps: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %), machine 5.09 cores busy = 50906 ns/delivered pkt
+    A tx 499932 pkts 143977268 B 
+  buildprof   256 B @  100 kpps: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %), machine 6.17 cores busy = 61766 ns/delivered pkt
+    prof tx0: 499933 pkts, 98.4 pkts/batch, busy 858.1 ns/pkt, thread cpu 892.1 ns/pkt, clock 19.3 ns/read
+    prof tx0:   tun read   601.8 ns/pkt  70.1 %
+    prof tx0:   route        9.4 ns/pkt   1.1 %
+    prof tx0:   key          2.7 ns/pkt   0.3 %
+    prof tx0:   seal        68.4 ns/pkt   8.0 %
+    prof tx0:   send       175.7 ns/pkt  20.5 %
+    prof rx0: 499933 pkts, 98.8 pkts/batch, busy 3107.3 ns/pkt, thread cpu 3124.9 ns/pkt, clock 14.9 ns/read
+    prof rx0:   recv        32.9 ns/pkt   1.1 %
+    prof rx0:   demux        5.6 ns/pkt   0.2 %
+    prof rx0:   open        71.0 ns/pkt   2.3 %
+    prof rx0:   check       11.1 ns/pkt   0.4 %
+    prof rx0:   write     2986.8 ns/pkt  96.1 %
+    A tx 499933 pkts 143977559 B 
+  build       256 B @  200 kpps: sent 0.192 Mpps, delivered 0.184 Mpps (lost 4.4 %), machine 6.71 cores busy = 36476 ns/delivered pkt
+    A tx 999849 pkts 287953381 B 
+  buildprof   256 B @  200 kpps: sent 0.192 Mpps, delivered 0.187 Mpps (lost 2.9 %), machine 7.56 cores busy = 40453 ns/delivered pkt
+    prof tx0: 999854 pkts, 98.4 pkts/batch, busy 1148.9 ns/pkt, thread cpu 1187.0 ns/pkt, clock 14.8 ns/read
+    prof tx0:   tun read   887.9 ns/pkt  77.3 %
+    prof tx0:   route       11.6 ns/pkt   1.0 %
+    prof tx0:   key          5.2 ns/pkt   0.5 %
+    prof tx0:   seal       101.3 ns/pkt   8.8 %
+    prof tx0:   send       143.0 ns/pkt  12.4 %
+    prof rx0: 970950 pkts, 314.3 pkts/batch, busy 5346.5 ns/pkt, thread cpu 5366.3 ns/pkt, clock 25.9 ns/read
+    prof rx0:   recv        38.8 ns/pkt   0.7 %
+    prof rx0:   demux        3.4 ns/pkt   0.1 %
+    prof rx0:   open        71.8 ns/pkt   1.3 %
+    prof rx0:   check        9.8 ns/pkt   0.2 %
+    prof rx0:   write     5222.7 ns/pkt  97.7 %
+    A tx 999854 pkts 287954823 B 
+  build       256 B @  400 kpps: sent 0.382 Mpps, delivered 0.153 Mpps (lost 59.9 %), machine 7.24 cores busy = 47284 ns/delivered pkt
+    A tx 1999719 pkts 575915742 B 
+  buildprof   256 B @  400 kpps: sent 0.381 Mpps, delivered 0.153 Mpps (lost 59.8 %), machine 6.78 cores busy = 44178 ns/delivered pkt
+    prof tx0: 1999705 pkts, 97.2 pkts/batch, busy 1141.4 ns/pkt, thread cpu 1162.3 ns/pkt, clock 14.9 ns/read
+    prof tx0:   tun read   899.6 ns/pkt  78.8 %
+    prof tx0:   route       11.2 ns/pkt   1.0 %
+    prof tx0:   key          4.9 ns/pkt   0.4 %
+    prof tx0:   seal       108.2 ns/pkt   9.5 %
+    prof tx0:   send       117.6 ns/pkt  10.3 %
+    prof rx0: 782061 pkts, 317.5 pkts/batch, busy 6701.7 ns/pkt, thread cpu 6699.2 ns/pkt, clock 26.0 ns/read
+    prof rx0:   recv        43.3 ns/pkt   0.6 %
+    prof rx0:   demux        3.5 ns/pkt   0.1 %
+    prof rx0:   open        72.7 ns/pkt   1.1 %
+    prof rx0:   check        9.8 ns/pkt   0.1 %
+    prof rx0:   write     6572.3 ns/pkt  98.1 %
+    A tx 1999705 pkts 575911697 B 
+  build       256 B @  800 kpps: sent 0.757 Mpps, delivered 0.140 Mpps (lost 81.5 %), machine 7.75 cores busy = 55486 ns/delivered pkt
+    A tx 3741929 pkts 1077672221 B 
+  buildprof   256 B @  800 kpps: sent 0.755 Mpps, delivered 0.141 Mpps (lost 81.3 %), machine 7.53 cores busy = 53293 ns/delivered pkt
+    prof tx0: 3725927 pkts, 105.7 pkts/batch, busy 1059.0 ns/pkt, thread cpu 1082.1 ns/pkt, clock 14.7 ns/read
+    prof tx0:   tun read   850.1 ns/pkt  80.3 %
+    prof tx0:   route       10.2 ns/pkt   1.0 %
+    prof tx0:   key          3.3 ns/pkt   0.3 %
+    prof tx0:   seal        93.9 ns/pkt   8.9 %
+    prof tx0:   send       101.6 ns/pkt   9.6 %
+    prof rx0: 707800 pkts, 340.8 pkts/batch, busy 7476.0 ns/pkt, thread cpu 7546.4 ns/pkt, clock 14.7 ns/read
+    prof rx0:   recv        44.7 ns/pkt   0.6 %
+    prof rx0:   demux        3.5 ns/pkt   0.0 %
+    prof rx0:   open        71.4 ns/pkt   1.0 %
+    prof rx0:   check        9.8 ns/pkt   0.1 %
+    prof rx0:   write     7346.5 ns/pkt  98.3 %
+    A tx 3725927 pkts 1073063647 B 
+  build       256 B @    0 kpps: sent 2.887 Mpps, delivered 0.114 Mpps (lost 96.1 %), machine 7.64 cores busy = 67270 ns/delivered pkt
+    A tx 6406023 pkts 1844931275 B 
+  buildprof   256 B @    0 kpps: sent 2.936 Mpps, delivered 0.142 Mpps (lost 95.2 %), machine 7.87 cores busy = 55564 ns/delivered pkt
+    prof tx0: 6468029 pkts, 118.8 pkts/batch, busy 767.9 ns/pkt, thread cpu 773.0 ns/pkt, clock 14.7 ns/read
+    prof tx0:   tun read   603.9 ns/pkt  78.6 %
+    prof tx0:   route        8.8 ns/pkt   1.1 %
+    prof tx0:   key          1.2 ns/pkt   0.2 %
+    prof tx0:   seal        68.8 ns/pkt   9.0 %
+    prof tx0:   send        85.3 ns/pkt  11.1 %
+    prof rx0: 594739 pkts, 341.2 pkts/batch, busy 8944.1 ns/pkt, thread cpu 8943.8 ns/pkt, clock 51.6 ns/read
+    prof rx0:   recv        41.1 ns/pkt   0.5 %
+    prof rx0:   demux        3.7 ns/pkt   0.0 %
+    prof rx0:   open        72.3 ns/pkt   0.8 %
+    prof rx0:   check        9.9 ns/pkt   0.1 %
+    prof rx0:   write     8817.2 ns/pkt  98.6 %
+    A tx 6468029 pkts 1862789006 B 
+== 1420 B
+  build      1420 B @  100 kpps: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %), machine 4.46 cores busy = 44569 ns/delivered pkt
+    A tx 499933 pkts 725876297 B 
+  buildprof  1420 B @  100 kpps: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %), machine 6.35 cores busy = 63493 ns/delivered pkt
+    prof tx0: 499932 pkts, 98.1 pkts/batch, busy 1127.0 ns/pkt, thread cpu 1163.9 ns/pkt, clock 14.8 ns/read
+    prof tx0:   tun read   700.6 ns/pkt  62.2 %
+    prof tx0:   route        9.5 ns/pkt   0.8 %
+    prof tx0:   key          2.8 ns/pkt   0.3 %
+    prof tx0:   seal       171.3 ns/pkt  15.2 %
+    prof tx0:   send       242.7 ns/pkt  21.5 %
+    prof rx0: 499932 pkts, 96.6 pkts/batch, busy 6148.4 ns/pkt, thread cpu 6172.5 ns/pkt, clock 22.4 ns/read
+    prof rx0:   recv        81.6 ns/pkt   1.3 %
+    prof rx0:   demux        5.9 ns/pkt   0.1 %
+    prof rx0:   open       171.5 ns/pkt   2.8 %
+    prof rx0:   check       10.8 ns/pkt   0.2 %
+    prof rx0:   write     5878.5 ns/pkt  95.6 %
+    A tx 499932 pkts 725874841 B 
+  build      1420 B @  200 kpps: sent 0.198 Mpps, delivered 0.135 Mpps (lost 31.6 %), machine 6.75 cores busy = 49925 ns/delivered pkt
+    A tx 999854 pkts 1451761607 B 
+  buildprof  1420 B @  200 kpps: sent 0.198 Mpps, delivered 0.139 Mpps (lost 29.9 %), machine 6.97 cores busy = 50349 ns/delivered pkt
+    prof tx0: 999854 pkts, 99.1 pkts/batch, busy 1537.4 ns/pkt, thread cpu 1575.9 ns/pkt, clock 25.7 ns/read
+    prof tx0:   tun read  1076.7 ns/pkt  70.0 %
+    prof tx0:   route       12.2 ns/pkt   0.8 %
+    prof tx0:   key          5.1 ns/pkt   0.3 %
+    prof tx0:   seal       208.5 ns/pkt  13.6 %
+    prof tx0:   send       234.7 ns/pkt  15.3 %
+    prof rx0: 700572 pkts, 316.7 pkts/batch, busy 7215.7 ns/pkt, thread cpu 7223.4 ns/pkt, clock 14.7 ns/read
+    prof rx0:   recv       101.0 ns/pkt   1.4 %
+    prof rx0:   demux        3.8 ns/pkt   0.1 %
+    prof rx0:   open       174.8 ns/pkt   2.4 %
+    prof rx0:   check        9.9 ns/pkt   0.1 %
+    prof rx0:   write     6926.2 ns/pkt  96.0 %
+    A tx 999854 pkts 1451758853 B 
+  build      1420 B @  400 kpps: sent 0.384 Mpps, delivered 0.123 Mpps (lost 68.0 %), machine 7.50 cores busy = 61106 ns/delivered pkt
+    A tx 1999706 pkts 2903545344 B 
+  buildprof  1420 B @  400 kpps: sent 0.384 Mpps, delivered 0.122 Mpps (lost 68.2 %), machine 6.80 cores busy = 55771 ns/delivered pkt
+    prof tx0: 1999712 pkts, 98.8 pkts/batch, busy 1515.5 ns/pkt, thread cpu 1537.1 ns/pkt, clock 23.4 ns/read
+    prof tx0:   tun read  1103.2 ns/pkt  72.8 %
+    prof tx0:   route       11.7 ns/pkt   0.8 %
+    prof tx0:   key          4.6 ns/pkt   0.3 %
+    prof tx0:   seal       212.8 ns/pkt  14.0 %
+    prof tx0:   send       183.2 ns/pkt  12.1 %
+    prof rx0: 633651 pkts, 317.3 pkts/batch, busy 7996.5 ns/pkt, thread cpu 8002.7 ns/pkt, clock 22.3 ns/read
+    prof rx0:   recv       140.1 ns/pkt   1.8 %
+    prof rx0:   demux        4.0 ns/pkt   0.1 %
+    prof rx0:   open       175.2 ns/pkt   2.2 %
+    prof rx0:   check        9.9 ns/pkt   0.1 %
+    prof rx0:   write     7667.2 ns/pkt  95.9 %
+    A tx 1999712 pkts 2903554057 B 
+  build      1420 B @  800 kpps: sent 0.767 Mpps, delivered 0.121 Mpps (lost 84.2 %), machine 7.59 cores busy = 62659 ns/delivered pkt
+    A tx 3399882 pkts 4936600899 B 
+  buildprof  1420 B @  800 kpps: sent 0.767 Mpps, delivered 0.119 Mpps (lost 84.5 %), machine 7.63 cores busy = 64338 ns/delivered pkt
+    prof tx0: 3359648 pkts, 118.8 pkts/batch, busy 1396.1 ns/pkt, thread cpu 1424.4 ns/pkt, clock 14.6 ns/read
+    prof tx0:   tun read  1036.7 ns/pkt  74.3 %
+    prof tx0:   route       10.0 ns/pkt   0.7 %
+    prof tx0:   key          2.4 ns/pkt   0.2 %
+    prof tx0:   seal       190.9 ns/pkt  13.7 %
+    prof tx0:   send       156.1 ns/pkt  11.2 %
+    prof rx0: 613346 pkts, 333.5 pkts/batch, busy 8269.8 ns/pkt, thread cpu 8385.1 ns/pkt, clock 25.5 ns/read
+    prof rx0:   recv       106.4 ns/pkt   1.3 %
+    prof rx0:   demux        3.9 ns/pkt   0.0 %
+    prof rx0:   open       173.1 ns/pkt   2.1 %
+    prof rx0:   check        9.8 ns/pkt   0.1 %
+    prof rx0:   write     7976.6 ns/pkt  96.5 %
+    A tx 3359648 pkts 4878181129 B 
+  build      1420 B @    0 kpps: sent 2.897 Mpps, delivered 0.106 Mpps (lost 96.4 %), machine 7.70 cores busy = 72920 ns/delivered pkt
+    A tx 4846239 pkts 7036711244 B 
+  buildprof  1420 B @    0 kpps: sent 2.944 Mpps, delivered 0.107 Mpps (lost 96.4 %), machine 7.79 cores busy = 72606 ns/delivered pkt
+    prof tx0: 4915167 pkts, 112.4 pkts/batch, busy 1011.3 ns/pkt, thread cpu 1016.1 ns/pkt, clock 14.7 ns/read
+    prof tx0:   tun read   705.1 ns/pkt  69.7 %
+    prof tx0:   route        8.9 ns/pkt   0.9 %
+    prof tx0:   key          1.3 ns/pkt   0.1 %
+    prof tx0:   seal       174.2 ns/pkt  17.2 %
+    prof tx0:   send       121.8 ns/pkt  12.0 %
+    prof rx0: 532170 pkts, 322.7 pkts/batch, busy 9536.8 ns/pkt, thread cpu 9527.2 ns/pkt, clock 25.8 ns/read
+    prof rx0:   recv       100.4 ns/pkt   1.1 %
+    prof rx0:   demux        4.1 ns/pkt   0.0 %
+    prof rx0:   open       175.6 ns/pkt   1.8 %
+    prof rx0:   check        9.9 ns/pkt   0.1 %
+    prof rx0:   write     9246.7 ns/pkt  97.0 %
+    A tx 4915167 pkts 7136794700 B 

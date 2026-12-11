@@ -1,0 +1,51 @@
+# E015 Per-stage cost of the data path (H-DP-09)
+
+Question: at 64, 256 and 1420 B inner packets, what share of a tunnel endpoint's per-packet CPU goes to AEAD? H-DP-09 predicts under 20 % on a large x86 core; SN07 makes further short-packet AEAD work conditional on the answer.
+
+## Design
+
+**Workload.** One lane, no crypto workers (`-j 1 -c 0`), so every stage of a direction runs on one source thread and the stages add up. Inner traffic: `iperf3 -u -l (size - 28)`, 4 streams (all land on the one lane), 5 s, offered at 100, 200, 400 and 800 kpps and unlimited. The operating point is the highest rate with < 1 % loss: a first run at unlimited rate only (overload) showed the receiver's TUN write inflated by lock contention and wake-ups in the inner stack, so overload numbers describe the overload, not the path. Sizes are inner IP packet lengths: 64, 256, 1420 (the MTU).
+
+**Instrumentation.** `make ... CFLAGS="-O2 -DAXIS_PROF"` (off by default; without it the macros compile to nothing). Each source thread runs a lap timer: at each stage boundary it reads `CLOCK_MONOTONIC` once and adds the interval to that stage, with the packet count of the batch. One clock read per stage per batch, not per packet. Stages:
+
+| thread | stages |
+|---|---|
+| tx | wait (poll), tun read (incl. TSO split), route (allowed-IP lookup), key (keypair under the device lock), **seal**, send |
+| rx | wait (poll), recv, demux (message types, receiver index, keypair), **open** (AEAD and replay commit), check (source check, liveness), write (queue choice, TUN write) |
+
+Seal and open include their header and replay work, so their share is an upper bound on the AEAD share. Syscall stages include the kernel work done inside the call.
+
+**Denominators.** (1) the thread's busy time per packet (all stages but wait); this is the cost that bounds a lane. (2) the whole machine's CPU per packet from `/proc/stat` during the run (both endpoints, iperf3, kernel); this is the Amdahl share for a box that carries the traffic end to end.
+
+**Controls.** Report the clock's own cost (calibrated at start) and the packet rate with and without `AXIS_PROF`; a run where the two differ by more than 5 % is not reported. Report packets per batch: a stage share measured on batches of one is not the saturated cost. Check delivered packets against sent; no results from runs with authentication failures.
+
+**Platforms.** x86: 7945HX (Zen 4), two network namespaces over veth, as in E012. Mac and the router only against a real peer.
+
+## Results
+
+7945HX (Zen 4), WSL2 kernel 5.15, 2026-12-12, main after `9c7de2d` plus this instrumentation. Raw output: [data/E015-x86-2026-12-12.txt](data/E015-x86-2026-12-12.txt). Script: [scripts/E015-run.sh](scripts/E015-run.sh).
+
+**Controls.** At the operating points the plain and the instrumented build deliver the same rate (64 B: 0.100 / 0.100 and 0.200 / 0.199 Mpps; sender packet counts equal). A clock read costs 15–26 ns; about 6 per batch of ~100 packets, so ~1 ns per packet. Batches hold 95–120 packets on the sender and 97–340 on the receiver. Delivered = sent at the operating points; no authentication failures (after the fix below). The whole-machine denominator is not usable here: at 100 kpps six cores show busy, mostly iperf3 pacing loops and the hypervisor, so no conclusion uses it.
+
+**Operating points** (loss < 1 %): 64 B at 200 kpps, 256 B and 1420 B at 100 kpps. The receiver limits: one lane delivers 0.10–0.20 Mpps of inner UDP.
+
+ns per packet on the source thread at the operating point (share of the thread's busy time):
+
+| size | tx: tun read | route + key | **seal** | send | busy | rx: recv + demux | **open** | check | tun write | busy |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 64 B @ 100k | 565 | 12 | **50 (6.3 %)** | 168 | 795 | 35 | **60 (2.2 %)** | 11 | 2638 | 2744 |
+| 64 B @ 200k | 816 | 17 | **86 (8.1 %)** | 151 | 1070 | 33 | **63 (1.3 %)** | 10 | 4719 | 4825 |
+| 256 B @ 100k | 602 | 12 | **68 (8.0 %)** | 176 | 858 | 39 | **71 (2.3 %)** | 11 | 2987 | 3107 |
+| 1420 B @ 100k | 701 | 12 | **171 (15.2 %)** | 243 | 1127 | 88 | **172 (2.8 %)** | 11 | 5879 | 6148 |
+
+Under overload (unlimited) the sender thread saturates at 1.0–1.4 Mpps with seal at 7.0 % (64 B), 9.0 % (256 B) and 17.2 % (1420 B) of its time; the receiver's TUN write grows to 8.4–9.2 µs per packet.
+
+Seal and open cost what the AEAD microbenchmarks predict (64 B: 50–60 ns in the tunnel against 43 ns alone; 1420 B: 171 ns against 161 ns), so the batch adds little around the cipher.
+
+## Findings
+
+1. **H-DP-09 holds on x86.** AEAD is 6–9 % of the sender's time for 64–256 B and 15–17 % at 1420 B; 1–3 % of the receiver's. Counting both endpoints of one packet, 3 % at 64 B and 5 % at 1420 B. Making short-packet AEAD free would not move the packet rate measurably here (SN07).
+2. **The TUN boundary is the cost.** One read per packet on send (0.6–1.1 µs; UDP has no TSO to batch it) and one write per packet on receive (2.6–6 µs at the operating point, nearly all kernel: a perf sample of the receive thread at 64 B is led by `tun_get_user`, `try_to_wake_up`, UDP enqueue and route lookup, with no AXIS symbol in the top 25). TCP avoids both through TSO reads and coalesced writes (E011); inner UDP gets neither, which is why one lane delivers only 0.1–0.2 Mpps of it. Linux 6.2 added UDP segmentation offload to TUN (`TUN_F_USO4/6`); that is the candidate lever (H-DP-11); this 5.15 kernel lacks it.
+3. **Bug found and fixed: GRO bursts truncated in one-packet receive mode.** The receiver switches between 64 KB buffers (while the kernel merges datagrams) and 2 KB buffers (while it does not), and decided by the received length. A merged burst read into a 2 KB buffer is truncated, its reported length never exceeds 2 KB, so the switch back never happened: the tail of every burst was lost and the cut segment failed authentication (first run: 30 517 truncated datagrams, 15 830 authentication failures, equal to the rejected count; no replays). Now a truncated datagram (`MSG_TRUNC`) keeps its whole segments and switches to 64 KB buffers at once; rerun: 21–111 truncations in 5 s, 0 authentication failures.
+
+Limits: WSL2 under Hyper-V with the SRSO mitigation makes syscalls dearer than bare metal, which would raise the AEAD share somewhat; the conclusion has a factor of 3 or more of margin at short packets. The receiver's write includes delivery to a local iperf3; a router forwards instead. Mac and the router are not measured yet.

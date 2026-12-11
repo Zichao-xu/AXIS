@@ -38,6 +38,7 @@
 #include "axis/device.h"
 #include "axis/offload.h"
 #include "pipe.h"
+#include "prof.h"
 
 // Every constant has a source (PRINCIPLES 10).
 #define MTU 1420     // 1500 - 40 (IPv6) - 8 (UDP) - 32 (AXIS header + tag)
@@ -306,7 +307,7 @@ static int udp_recv(tun_ctx *c, int s, rxjob *j, int *coalescing) {
         j->io.mh[i] = (struct mmsghdr){.msg_hdr = {.msg_name = &j->from[i], .msg_namelen = sizeof j->from[i], .msg_iov = &j->io.iv[i],
                                                    .msg_iovlen = 1, .msg_control = j->io.cm[i].buf, .msg_controllen = sizeof j->io.cm[i].buf}};
     }
-    int got = recvmmsg(s, j->io.mh, (unsigned)nmsg, MSG_DONTWAIT, NULL), big = 0;
+    int got = recvmmsg(s, j->io.mh, (unsigned)nmsg, MSG_DONTWAIT, NULL), big = 0, cut = 0;
     for (int i = 0; i < got; i++) {
         j->mbase[i] = j->io.iv[i].iov_base, j->mlen[i] = j->io.mh[i].msg_len, j->mseg[i] = j->mlen[i];
         for (struct cmsghdr *h = CMSG_FIRSTHDR(&j->io.mh[i].msg_hdr); h; h = CMSG_NXTHDR(&j->io.mh[i].msg_hdr, h))
@@ -315,9 +316,12 @@ static int udp_recv(tun_ctx *c, int s, rxjob *j, int *coalescing) {
                 memcpy(&g, CMSG_DATA(h), sizeof g);
                 if (g > 0) j->mseg[i] = (uint32_t)g;
             }
+        if (j->io.mh[i].msg_hdr.msg_flags & MSG_TRUNC) // a GRO burst cut by a one-packet buffer: keep the whole
+            j->mlen[i] = j->mseg[i] < j->mlen[i] ? j->mlen[i] - j->mlen[i] % j->mseg[i] : 0, cut = 1; // segments (E015)
         big += j->mlen[i] > BUFSZ;
     }
-    if (c->gro && got == (int)nmsg) *coalescing = big > 0; // full batches tell whether GRO really merges (E011)
+    if (cut) *coalescing = 1;
+    else if (c->gro && got == (int)nmsg) *coalescing = big > 0; // full batches tell whether GRO really merges (E011)
     return got;
 }
 
@@ -678,10 +682,12 @@ static int inner_q(const uint8_t *ip, uint32_t len, int L) {
 
 static void tx_process(pjob *h) {
     txjob *j = (txjob *)h;
+    size_t n = 0;
     for (size_t k = 0; k < j->nruns; k++) {
         run_t *u = &j->run[k];
-        u->n = axis_seal_batch_on(u->kp, aead_for(0, u->kp), (unsigned)j->lane, j->bufs + u->off, u->n);
+        n += u->n = axis_seal_batch_on(u->kp, aead_for(0, u->kp), (unsigned)j->lane, j->bufs + u->off, u->n);
     }
+    PROF_LAP(PS_SEAL, n);
 }
 
 static void tx_deliver(pjob *h) {
@@ -695,6 +701,7 @@ static void tx_deliver(pjob *h) {
         axis_keypair_put(u->kp);
         ADD(c->tx_pk, u->n), ADD(c->tx_by, by);
     }
+    PROF_LAP(PS_SEND, 0);
     atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
 }
 
@@ -705,17 +712,23 @@ static void *tx_source(void *arg) {
     snprintf(nm, sizeof nm, "tx%d", l);
     pipe_setname(nm);
     pring *r = &g_txr[l].r;
+    PROF_START();
     while (!g_stop) {
-        if (!wait_in(c->tfq[l])) { pload_mark(&g_load, &sat, 0); continue; }
+        int ready = wait_in(c->tfq[l]);
+        PROF_LAP(PS_WAIT, 0);
+        if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
         txjob *j = (txjob *)pring_acquire(r);
         int drained;
         size_t n = tun_read(c, l, j, &drained), bytes = 0, m = 0;
+        if (n) PROF_BATCH();
+        PROF_LAP(PS_TUNRD, n);
         for (size_t i = 0; i < n; i++) {
             bytes += j->lens[i];
             j->peer[i] = (int16_t)route(c, j->mem[i] + AXIS_HDR_LEN, j->lens[i]);
             if (j->peer[i] < 0) ADD(c->tx_noroute, 1);
         }
         pload_mark(&g_load, &sat, !drained && bytes >= BURST); // saturated: bulk data, not a trickle of ACKs
+        PROF_LAP(PS_ROUTE, n);
         j->nruns = 0;
         for (int pi = 0; pi < c->npeers && n; pi++) { // one run per peer, each with its keypair
             size_t off = m;
@@ -728,17 +741,22 @@ static void *tx_source(void *arg) {
             u->off = off, u->n = m - off;
             j->nruns++;
         }
+        PROF_LAP(PS_KEY, n);
         if (j->nruns) pring_submit_auto(r, &j->h, &g_pool, &g_load); // else the job stays free
     }
+    PROF_DUMP(nm, PS_SEAL);
     return NULL;
 }
 
 static void rx_process(pjob *h) {
     rxjob *j = (rxjob *)h;
+    size_t n = 0;
     for (size_t k = 0; k < j->nruns; k++) {
         run_t *u = &j->run[k];
         axis_open_batch_on(u->kp, aead_for(1, u->kp), j->bufs + u->off, u->n, j->st + u->off);
+        n += u->n;
     }
+    PROF_LAP(PS_OPEN, n);
 }
 
 static void rx_deliver(pjob *h) {
@@ -761,6 +779,7 @@ static void rx_deliver(pjob *h) {
         }
         axis_keypair_put(u->kp);
     }
+    PROF_LAP(PS_CHECK, 0);
     size_t bad = 0, total = 0;
     for (size_t i = 0; i < j->n; i++) {
         if (j->st[i] != AXIS_OK) bad += j->st[i] != ST_CONTROL && j->st[i] != ST_SPOOF;
@@ -773,6 +792,7 @@ static void rx_deliver(pjob *h) {
             if (j->st[i] == AXIS_OK && j->bufs[i].len && j->q[i] == q) j->pk[m] = j->bufs[i].data + AXIS_HDR_LEN, j->pl[m++] = j->bufs[i].len;
         if (m) tun_write(c, c->tfq[q], j, m);
     }
+    PROF_LAP(PS_WRITE, 0);
     atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
 }
 
@@ -783,15 +803,20 @@ static void *rx_source(void *arg) {
     snprintf(nm, sizeof nm, "rx%d", r);
     pipe_setname(nm);
     pring *ring = &g_rxr[r].r;
+    PROF_START();
     while (!g_stop) {
         if (r == 0) ticks(c);
-        if (!wait_in(c->rs[r])) { pload_mark(&g_load, &sat, 0); continue; }
+        int ready = wait_in(c->rs[r]);
+        PROF_LAP(PS_WAIT, 0);
+        if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
         rxjob *j = (rxjob *)pring_acquire(ring);
         int want = coalescing ? RXJGRO : RXJMSG, got = udp_recv(c, c->rs[r], j, &coalescing);
+        PROF_LAP(PS_RECV, 0);
         size_t bytes = 0, n = 0;
         for (int i = 0; i < got; i++) bytes += j->mlen[i];
         pload_mark(&g_load, &sat, got == want && bytes >= BURST);
         if (got <= 0) continue;
+        PROF_BATCH();
         ADD(c->rx_msg, (uint64_t)got), ADD(c->rx_by, bytes);
         for (int i = 0; i < got; i++) // datagrams -> packets (a GRO burst holds several)
             for (uint32_t off = 0; off < j->mlen[i] && n < RXJPKT; off += j->mseg[i]) {
@@ -826,8 +851,10 @@ static void *rx_source(void *arg) {
             }
             i = e;
         }
+        PROF_LAP(PS_DEMUX, n);
         pring_submit_auto(ring, &j->h, &g_pool, &g_load);
     }
+    PROF_DUMP(nm, PS_OPEN);
     return NULL;
 }
 
@@ -934,6 +961,9 @@ int main(int argc, char **argv) {
     struct sigaction sa = {.sa_handler = on_sig};
     sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL);
 
+#ifdef AXIS_PROF
+    if (c.C) fprintf(stderr, "axis-tun: AXIS_PROF needs -c 0 (seal/open on pool workers are not timed)\n");
+#endif
     ppool_start(&g_pool, c.C, &g_pool_stop);
     static void *args[2 * MAXL][2];
     pthread_t th[2 * MAXL];
