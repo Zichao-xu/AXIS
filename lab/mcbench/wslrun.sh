@@ -7,5 +7,5 @@ S=$1; shift
   echo 'cat > /root/axis-mc/run.sh <<"EOS"'
   cat "$S"
   echo 'EOS'
-  echo 'bash /root/axis-mc/run.sh </dev/null 2>&1'; } | ssh adams-win 'wsl -d Ubuntu-24.04 -u root -e bash -s' 2>&1 | grep -v "UtilTranslatePathList"
+  echo 'bash /root/axis-mc/run.sh </dev/null 2>&1'; } | ssh "${WIN_HOST:?set WIN_HOST}" 'wsl -d Ubuntu-24.04 -u root -e bash -s' 2>&1 | grep -v "UtilTranslatePathList"
 true

@@ -1,8 +1,13 @@
 # AXIS
 
-AXIS is the encrypted transport for a post-quantum AES mesh VPN. Keep the protocol core small enough for one person to read end to end. See [design principles](docs/PRINCIPLES.md) and the [protocol specification](docs/spec/axis-v1.md).
+AXIS is a secure connection core. **The connection is the invariant; the machine and the path are variables.** A session keeps its shape and guarantees whatever the hardware, the network path, or the next broken cryptographic assumption. Read [the principles](docs/PRINCIPLES.md) and [the protocol specification](docs/spec/axis-v1.md) before changing anything.
 
-- Keep identity, enrollment, authorization, and address assignment in the coordination service. The node client applies peer configuration and chooses paths. Relays forward ciphertext. Keep these concerns outside the protocol core.
+- Hold the principles. Do not trade one away to ship a feature, widen platform support, or make a benchmark pass. If a change needs an exception, write the evidence and the principle it bends into the handoff and ask first.
+- Decide by evidence. A new mechanism, platform path, or constant needs a measurement or proof that the current design fails without it.
+- The core owns session identity across paths: authentication, replay protection, denial-of-service defenses, and endpoint changes. Membership, address assignment, path discovery, relays, and user interfaces live outside it ([Mesh](docs/mesh.md), [Platform](platform/README.md), [App](docs/app.md)).
+- One data path. Protocol and data-plane logic exist once; platform differences stay at the I/O boundary (principle 9). Keep the code within the size budget (principle 11).
 - Check `git status --short --branch` and read [the handoff](docs/HANDOFF.md) before changing code. Use separate branches and worktrees for simultaneous edits. Record the branch or commit, verification results, and remaining work in the handoff when you finish a milestone or pass it on.
 - Run `make -C core test` for core changes. For peer or path changes, also verify actual traffic between nodes through the affected transitions.
+- Keep experimental code out of production builds of other projects until the handoff records acceptance on real devices.
+- Keep personal infrastructure out of the repository: no host names, public addresses, ports, or machine names of real deployments. Use placeholders.
 - Develop in `Zichao-xu/AXIS`. Treat `Zichao-xu/AXIS-core` as a separately reviewed public source snapshot. Write public-facing text in concise English.

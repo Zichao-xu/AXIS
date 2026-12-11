@@ -14,6 +14,8 @@
 //            [-L] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP
 //     HOST may be [IPv6]; sockets are dual-stack. -L: always "under load" (forces cookies).
 //     -j / -c: lanes / crypto workers (default from the core count). -A: persistent keepalive.
+//     Each PREFIX other than a default route gets a route into the tunnel unless one exists
+//     (the LAN we are on keeps its own). HOST is looked up again while handshakes stall.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -70,6 +72,8 @@ typedef struct {
     int tfq[MAXL], rs[MAXL], ss[MAXL]; // per lane: TUN queue, receiving socket, sending socket
     int us;              // handshakes, cookies, keepalives and lane 0 leave from here
     uint64_t load_t0, load_n, load_limit, last_tick;
+    const char *host[16]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
+    uint64_t resolved_ns[16];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
         ck_sent, ck_rx, rx_spoof;
 } tun_ctx;
@@ -204,6 +208,12 @@ static void configure(const char *ifn, const char *addr, const char *peer) {
     snprintf(cmd, sizeof cmd, "(ip addr add %s peer %s dev %s && ip link set %s mtu %d up) 2>/dev/null || ifconfig %s %s pointopoint %s mtu %d up",
              addr, peer, ifn, ifn, MTU, ifn, addr, peer, MTU);
     if (run(cmd)) exit(1);
+}
+
+static void route_add(const char *ifn, const char *prefix) {
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "ip route add %s dev %s 2>/dev/null", prefix, ifn);
+    if (system(cmd)) fprintf(stderr, "axis-tun: route %s not added (exists?)\n", prefix);
 }
 
 // (3) sockets: a SO_REUSEPORT group on the listening port, one socket per lane; a classic BPF
@@ -371,6 +381,12 @@ static void configure(const char *ifn, const char *addr, const char *peer) {
     char cmd[512];
     snprintf(cmd, sizeof cmd, "ifconfig %s inet %s %s mtu %d up", ifn, addr, peer, MTU);
     if (run(cmd)) exit(1);
+}
+
+static void route_add(const char *ifn, const char *prefix) {
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "route -q -n add %s %s -interface %s >/dev/null 2>&1", strchr(prefix, ':') ? "-inet6" : "-net", prefix, ifn);
+    if (system(cmd)) fprintf(stderr, "axis-tun: route %s not added (exists?)\n", prefix);
 }
 
 static int udp_open(tun_ctx *c, int lport) {
@@ -577,6 +593,30 @@ static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct so
     send_out(c, &o);
 }
 
+static int resolve(const char *hostport, struct sockaddr_in6 *out);
+
+// A name's address can change (dynamic DNS). While an initiation has gone unanswered for 15 s,
+// look the name up again, at most every 30 s. Blocking is acceptable: no key, no traffic.
+static void reresolve(tun_ctx *c, uint64_t now) {
+    for (int i = 0; i < c->npeers; i++) {
+        axis_dpeer *p = &c->dev.peers[i];
+        if (!c->host[i] || !p->attempt_start_ns || now - p->attempt_start_ns < 15000000000ULL ||
+            now - c->resolved_ns[i] < 30000000000ULL)
+            continue;
+        c->resolved_ns[i] = now;
+        struct sockaddr_in6 sa;
+        if (resolve(c->host[i], &sa)) continue;
+        axis_endpoint e;
+        ep_of(&e, &sa);
+        pthread_mutex_lock(&c->smu);
+        if (!p->have_ep || p->ep.len != e.len || memcmp(p->ep.b, e.b, e.len)) {
+            p->ep = e, p->have_ep = 1;
+            fprintf(stderr, "axis-tun: peer %d: %s re-resolved\n", i, c->host[i]);
+        }
+        pthread_mutex_unlock(&c->smu);
+    }
+}
+
 static void ticks(tun_ctx *c) { // once a second: rotation, erasure, retries, keepalives
     uint64_t now = now_ns();
     if (now - c->last_tick < 1000000000ULL) return;
@@ -584,6 +624,7 @@ static void ticks(tun_ctx *c) { // once a second: rotation, erasure, retries, ke
     pthread_mutex_lock(&c->smu);
     axis_device_tick(&c->dev, now, send_out, c);
     pthread_mutex_unlock(&c->smu);
+    reresolve(c, now);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -817,6 +858,8 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
     static tun_ctx c;
     const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *peers[16];
+    char *routes[64];
+    int nr = 0;
     int lport = 0, opt, np = 0, lanes = 0, pool = -1, keepalive = 0;
     while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Lj:c:A:")) != -1) {
         if (opt == 'k') keyf = optarg;
@@ -853,13 +896,15 @@ int main(int argc, char **argv) {
         axis_endpoint e;
         if (strlen(spec) != 64 || parse_hex(spec, pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
         if (at && resolve(at, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, at); return 2; }
-        if (at) ep_of(&e, &sa);
+        if (at) ep_of(&e, &sa), c.host[i] = strdup(at), c.resolved_ns[i] = now_ns();
         axis_dpeer *dp = axis_device_add_peer(&c.dev, pub, pskf ? psk : NULL, at ? &e : NULL);
         if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
         dp->keepalive_ns = (uint64_t)keepalive * 1000000000ULL;
         if (!eq && np == 1) eq = all; // the only peer: everything
-        for (char *tok = eq ? strtok(eq, ",") : NULL; tok; tok = strtok(NULL, ","))
+        for (char *tok = eq ? strtok(eq, ",") : NULL; tok; tok = strtok(NULL, ",")) {
             if (axis_aip_add(&c.aip, tok, dp)) { fprintf(stderr, "peer %d: bad allowed prefix %s\n", i, tok); return 2; }
+            if (nr < 64 && strcmp(tok, "0.0.0.0/0") && strcmp(tok, "::/0")) routes[nr++] = strdup(tok); // never take the default route
+        }
         if (!eq) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
@@ -876,6 +921,7 @@ int main(int argc, char **argv) {
     char ifn[64] = {0};
     tun_open(&c, ifn, sizeof ifn);
     configure(ifn, addr, paddr);
+    for (int i = 0; i < nr; i++) route_add(ifn, routes[i]); // a prefix that already has a route (say, the LAN we are on) keeps it
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
