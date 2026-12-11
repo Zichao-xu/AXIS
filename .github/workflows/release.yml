@@ -18,7 +18,9 @@ jobs:
       - run: make -C core -j"$(sysctl -n hw.ncpu)" all test CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
       - name: split debug symbols
         run: |
-          dsymutil core/build/axis-tun -o axis-tun-macos-arm64.dSYM
+          # clang writes core/build/axis-tun.dSYM when it compiles and links in one step
+          mv core/build/axis-tun.dSYM axis-tun-macos-arm64.dSYM
+          test -s axis-tun-macos-arm64.dSYM/Contents/Resources/DWARF/axis-tun
           ditto -c -k --keepParent axis-tun-macos-arm64.dSYM axis-tun-macos-arm64.dSYM.zip
           strip -o axis-tun-macos-arm64 core/build/axis-tun
       - uses: actions/upload-artifact@v5
