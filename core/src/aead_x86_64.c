@@ -203,14 +203,17 @@ static void core3(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, ui
     c->len[0] = adlen, c->len[1] = len;
     size_t full = adlen & ~(size_t)15;
     if (full) axis_ossl_aes_gcm_update_aad_avx512(c, ad, full);
-    unsigned ares = (unsigned)(adlen - full), mres = 0;
+    unsigned ares = (unsigned)(adlen - full);
+    // the partial-block length: declared unsigned int *, but the assembly loads and stores it with
+    // 64-bit moves (in OpenSSL it is GCM128_CONTEXT.mres followed by .ares). Give it both words.
+    _Alignas(8) unsigned pb[2] = {0, 0};
     for (unsigned i = 0; i < ares; i++) c->xi[15 - i] ^= ad[full + i]; // the hash is stored reflected
     if (len) {
         if (ares) axis_ossl_gcm_gmult_avx512((uint64_t *)(void *)c->xi, c), ares = 0;
-        if (enc) axis_ossl_aes_gcm_encrypt_avx512(&k->aes, c, &mres, in, len, out);
-        else axis_ossl_aes_gcm_decrypt_avx512(&k->aes, c, &mres, in, len, out);
+        if (enc) axis_ossl_aes_gcm_encrypt_avx512(&k->aes, c, pb, in, len, out);
+        else axis_ossl_aes_gcm_decrypt_avx512(&k->aes, c, pb, in, len, out);
     }
-    axis_ossl_aes_gcm_finalize_avx512(c, ares ? ares : mres);
+    axis_ossl_aes_gcm_finalize_avx512(c, ares ? ares : pb[0]);
     memcpy(tag, c->xi, 16);
 }
 
