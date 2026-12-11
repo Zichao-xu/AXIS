@@ -10,4 +10,4 @@ AXIS is a secure connection core. **The connection is the invariant; the machine
 - Run `make -C core test` for core changes. For peer or path changes, also verify actual traffic between nodes through the affected transitions.
 - Keep experimental code out of production builds of other projects until the handoff records acceptance on real devices.
 - Keep personal infrastructure out of the repository: no host names, public addresses, ports, or machine names of real deployments. Use placeholders.
-- Develop in `Zichao-xu/AXIS`. Treat `Zichao-xu/AXIS-core` as a separately reviewed public source snapshot. Write public-facing text in concise English.
+- Develop in `Zichao-xu/AXIS`; the repository is public. Write public-facing text in concise English.

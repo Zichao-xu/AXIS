@@ -27,3 +27,7 @@ AXIS v1 is experimental. It is being developed as the transport core for Xtrim a
 | `custhub-punch/` | CustHub | `d1e8b90` (CustHub 38) | GPL-3.0 | TCP and UDP hole punching, NAT detection, and UPnP code from CustHub. The sources depend on the rest of CustHub. Bundled KCP is MIT-licensed. |
 
 The AXIS core is written in C. wolfGuard is included for reference. Record the upstream version in the commit message when updating a third-party copy.
+
+## License
+
+AXIS's own code is MIT-licensed ([LICENSE](LICENSE)). Third-party directories keep their own licenses, listed above.
