@@ -31,6 +31,10 @@ Open on this link: when the Mac returns home with the tunnel route to the home L
 
 Per link: a week of daily use with no manual restart; rekeying, sleep and wake, and network changes recover by themselves; throughput and latency within reach of the WireGuard link on the same path. Record interruptions and their causes here.
 
+## Platform backlog
+
+- **x86-64 AEAD by direct call.** On x86 the AEAD still goes through OpenSSL EVP. EVP fetches algorithms by name, so a static build links the whole default provider: the stripped Linux amd64 release is 4.3 MB, of which AXIS is about 76 KB. Call OpenSSL's AES-NI/VAES GCM assembly directly with per-key precomputation, as AArch64 does since E009. Expected: a few hundred KB, lower per-packet cost (E007), one AEAD structure on both architectures. Check the test vectors and re-measure on the 7945HX.
+
 ## Later
 
 Runtime peer changes (add, update, revoke without disturbing other sessions), then the path set in the core: a session holds several authenticated paths and moves traffic between them without a new handshake. Mesh providers then only supply candidate paths.
