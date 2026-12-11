@@ -132,6 +132,18 @@
 | S-R4-01 | Banana Pi 论坛：BPI-R4 crypto-eip inline 设置 IPsec 时内核崩溃（look-aside 模式被联发科禁用） | 社区 | 2026 | C | https://forum.banana-pi.org/t/solved-crypto-eip-driver-not-crypto-safexcel-crashed-the-kernel-on-mt7988a-bpi-r4/25998 |
 | S-R4-02 | libaegis（Frank Denis），9cbf48a | 源码 | 2026-12-01 | A | https://github.com/aegis-aead/libaegis |
 
+## 第五轮：短包 AES-GCM（SN07）
+
+| 编号 | 资料 | 类型 | 日期 | 可信度 | 链接 |
+|---|---|---|---|---|---|
+| S-R5-01 | Linux 提交 b06affb1cb58：x86/aes-gcm VAES+AVX512（Eric Biggers），含与 Intel/OpenSSL 逐长度对比 | 源码提交 | 2024 | A | https://github.com/torvalds/linux/commit/b06affb1cb58 |
+| S-R5-02 | Linux 提交 e6e758fa6443：重写 AES-NI GCM（Biggers） | 源码提交 | 2024 | A | https://github.com/torvalds/linux/commit/e6e758fa6443 |
+| S-R5-03 | Linux 提交 fae3b96ba601：VAES+AVX2 GCM（Biggers） | 源码提交 | 2025 | A | https://github.com/torvalds/linux/commit/fae3b96ba601 |
+| S-R5-04 | Gueron, Shemy：Two are better than one: Software optimizations for AES-GCM over short messages（仅摘要） | 论文 | — | B | https://cris.haifa.ac.il/en/publications/two-are-better-than-one-software-optimizations-for-aes-gcm-over-s/ |
+| S-R5-05 | Intel：Fast Multi-buffer IPsec Implementations on Intel Architecture；intel-ipsec-mb README | 白皮书 / 源码 | 2012 / 2026 | A | https://www.intel.com/content/dam/www/public/us/en/documents/white-papers/fast-multi-buffer-ipsec-implementations-ia-processors-paper.pdf |
+| S-R5-06 | Donenfeld：WireGuard Linux Kernel Integration Techniques（Netdev 2.2） | 论文 | 2017 | A | https://www.wireguard.com/papers/wireguard-netdev22.pdf |
+| S-R5-07 | Borkmann 等：WireGuard and GRO? Improving WireGuard performance（LPC 2024） | 报告 | 2024 | B | https://lpc.events/event/18/contributions/1968/ |
+
 ## 内部资料
 
 | 编号 | 资料 | 位置 |

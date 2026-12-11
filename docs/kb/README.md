@@ -24,7 +24,7 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 | [decisions/](decisions/) | adams 拍板的决定（D001：第一版用 AES-256-GCM；D002：核心不依赖 SoC 专用加密引擎） |
 | [core-model.md](core-model.md) | 从各系统提炼的核心模型候选（身份 / 会话 / 路径 / 通道），**候选不是结论** |
 | [key-design-questions.md](key-design-questions.md) | 收敛后的六个关键设计问题 K1–K6，每个写明证据与判定实验 |
-| [source-notes/](source-notes/) | 源码与论文精读笔记 SN01–SN06（WireGuard 数据路径、Tailscale、noq、CustHub、Nebula、混合 WireGuard 形式化分析） |
+| [source-notes/](source-notes/) | 源码与论文精读笔记 SN01–SN07（WireGuard 数据路径、Tailscale、noq、CustHub、Nebula、混合 WireGuard 形式化分析、短包 AES-GCM 的本质） |
 | [verification-log.md](verification-log.md) | 二手说法回到一手来源的核验记录 |
 | [hypotheses.md](hypotheses.md) | 待验证假设清单（每条有验证方法与状态；被推翻的留档） |
 | [open-questions.md](open-questions.md) | 尚未回答的问题与设计空间的维度（不含结论） |
