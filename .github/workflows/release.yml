@@ -44,14 +44,14 @@ jobs:
         with: { name: linux-arm64, path: "axis-tun-linux-arm64*" }
 
   linux-amd64:
-    # static build against Alpine's OpenSSL 3.5 (AES-NI and VAES GCM)
+    # static build; AEAD by direct call (arch/x86_64); OpenSSL only for the comparison test
     runs-on: ubuntu-24.04
     container: alpine:3.22
     steps:
       - run: apk add --no-cache build-base linux-headers openssl-dev openssl-libs-static git
       - uses: actions/checkout@v5
       - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static" CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
-      - run: core/build/x86/test_core
+      - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-v1-vectors.txt
       - name: split debug symbols
         run: |
           objcopy --only-keep-debug core/build/x86/axis-tun axis-tun-linux-amd64.debug

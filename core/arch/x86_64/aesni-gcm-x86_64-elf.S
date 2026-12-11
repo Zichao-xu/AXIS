@@ -810,3 +810,5 @@ axis_aesni_gcm_encrypt:
 3:
 	.p2align 3
 4:
+
+.section .note.GNU-stack,"",@progbits

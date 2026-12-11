@@ -9,6 +9,6 @@ Source: OpenSSL 3.5.10 perlasm (tag `openssl-3.5.10`, tarball SHA-256 `809c73022
 | `crypto/modes/asm/aesni-gcm-x86_64.pl` | `aesni-gcm-x86_64-*.S` | stitched AES-CTR + GHASH, AVX + MOVBE (tier 2) |
 | `crypto/modes/asm/aes-gcm-avx512.pl` | `aes-gcm-avx512-*.S` | VAES + VPCLMULQDQ on AVX-512 (tier 3) |
 
-Generate with `CC=clang perl -I crypto/perlasm <generator>.pl elf|macosx <out>.S`, then prefix every global symbol with `axis_` (one Perl substitution over the `.globl` names and `OPENSSL_ia32cap_P`), so a program can link AXIS and OpenSSL together. Windows (`mingw64` or `nasm`) output is added with the Windows platform. License: Apache-2.0.
+Generate with `CC=clang perl -I crypto/perlasm <generator>.pl elf|macosx <out>.S`, then prefix every global symbol with `axis_` (one Perl substitution over the `.globl` names and `OPENSSL_ia32cap_P`), so a program can link AXIS and OpenSSL together, and append `.section .note.GNU-stack,"",@progbits` to the ELF files (non-executable stack; OpenSSL passes this as an assembler flag instead). Windows (`mingw64` or `nasm`) output is added with the Windows platform. License: Apache-2.0.
 
 `src/aead_x86_64.c` picks the tier once from CPUID and the OS-enabled register state, fills `axis_OPENSSL_ia32cap_P` the way OpenSSL does for the words the assembly reads, and handles the nonce, AAD, partial blocks, length block, and tag itself. The calling conventions are OpenSSL-internal: after updating the source version, run `make linux-x86` and the x86 tier tests (`.github/workflows/x86-tiers.yml`).

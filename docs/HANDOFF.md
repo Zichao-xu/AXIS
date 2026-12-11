@@ -33,7 +33,7 @@ Per link: a week of daily use with no manual restart; rekeying, sleep and wake, 
 
 ## Platform backlog
 
-- **x86-64 AEAD by direct call.** On x86 the AEAD still goes through OpenSSL EVP. EVP fetches algorithms by name, so a static build links the whole default provider: the stripped Linux amd64 release is 4.3 MB, of which AXIS is about 76 KB. Call OpenSSL's AES-NI/VAES GCM assembly directly with per-key precomputation, as AArch64 does since E009. Expected: a few hundred KB, lower per-packet cost (E007), one AEAD structure on both architectures. Check the test vectors and re-measure on the 7945HX.
+- **x86-64 AEAD by direct call: done** (branch `x86-direct-aead`). Three tiers from OpenSSL 3.5.10 assembly, chosen from CPUID; x86 builds no longer link libcrypto. Stripped static Linux amd64 binary 4.3 MB -> about 0.9 MB (the AVX-512 GCM file holds code for all three key sizes; trimming it to 256-bit keys is the next size step). Every tier is faster than EVP at the same tier ([lab/x86aead](../lab/x86aead/README.md)). All ELF assembly now carries `.note.GNU-stack`: earlier Linux binaries, including the one on op, had an executable stack.
 
 ## Later
 

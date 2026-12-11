@@ -9,3 +9,5 @@
 生成：`perl <x>.pl linux64|ios64 <out>.S`。许可：Apache-2.0。
 
 AXIS 只用其中的整块内核；每包的随机数、AAD、尾块、长度块、标签与校验由 `src/aead_aarch64.c` 自己处理（E009：绕开 EVP 后 op 上小包 2.5 倍、大包 +23%）。内核的调用约定是 OpenSSL 内部约定（Xi 后接 H 与 H 幂表、长度以比特计、只处理整块），升级来源版本时必须重跑 `tests/` 的对照测试。
+
+生成后在 `*-linux64.S` 末尾追加 `.section .note.GNU-stack,"",%progbits`（栈不可执行；OpenSSL 用汇编器参数实现，这里直接写进文件）。
