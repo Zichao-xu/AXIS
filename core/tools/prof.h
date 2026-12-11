@@ -21,20 +21,23 @@ static inline void prof_lap(int s, uint64_t n) {
     uint64_t now = pipe_ns();
     t_prof.ns[s] += now - t_prof.t, t_prof.pk[s] += n, t_prof.t = now;
 }
-// main: the stage whose packet count is the denominator (seal or open)
+// main: the stage whose packet count is the denominator (seal or open). One write, so the
+// reports of the two threads do not interleave.
 static void prof_dump(const char *who, int main) {
     uint64_t cpu = prof_cpu() - t_prof.cpu0, P = t_prof.pk[main], busy = 0, t0 = pipe_ns();
     for (int i = 0; i < 1000; i++) (void)pipe_ns();
     double clk = (double)(pipe_ns() - t0) / 1000;
     for (int s = 1; s < PS_N; s++) busy += t_prof.ns[s];
     if (!P) return;
-    fprintf(stderr, "prof %s: %llu pkts, %.1f pkts/batch, busy %.1f ns/pkt, thread cpu %.1f ns/pkt, clock %.1f ns/read\n", who,
-            (unsigned long long)P, (double)P / (double)(t_prof.batches ? t_prof.batches : 1), (double)busy / (double)P,
-            (double)cpu / (double)P, clk);
+    char out[2048];
+    int n = snprintf(out, sizeof out, "prof %s: %llu pkts, %.1f pkts/batch, busy %.1f ns/pkt, thread cpu %.1f ns/pkt, clock %.1f ns/read\n",
+                     who, (unsigned long long)P, (double)P / (double)(t_prof.batches ? t_prof.batches : 1), (double)busy / (double)P,
+                     (double)cpu / (double)P, clk);
     for (int s = 1; s < PS_N; s++)
-        if (t_prof.ns[s])
-            fprintf(stderr, "prof %s:   %-8s %7.1f ns/pkt %5.1f %%\n", who, ps_name[s], (double)t_prof.ns[s] / (double)P,
-                    100.0 * (double)t_prof.ns[s] / (double)busy);
+        if (t_prof.ns[s] && n < (int)sizeof out)
+            n += snprintf(out + n, sizeof out - (size_t)n, "prof %s:   %-8s %7.1f ns/pkt %5.1f %%\n", who, ps_name[s],
+                          (double)t_prof.ns[s] / (double)P, 100.0 * (double)t_prof.ns[s] / (double)busy);
+    fputs(out, stderr);
 }
 #define PROF_START() (t_prof.t = pipe_ns(), t_prof.cpu0 = prof_cpu())
 #define PROF_LAP(s, n) prof_lap((s), (n))

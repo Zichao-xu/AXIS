@@ -44,7 +44,7 @@ $(OUT)/test_hs: $(NATIVE) tests/test_hs.c include/axis/handshake.h include/axis/
 $(OUT)/test_offload: src/offload.c tests/test_offload.c include/axis/offload.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Iinclude -o $@ src/offload.c tests/test_offload.c
-$(OUT)/axis-tun: $(NATIVE) tools/axis-tun.c tools/pipe.h
+$(OUT)/axis-tun: $(NATIVE) tools/axis-tun.c tools/pipe.h tools/prof.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(NATIVE) tools/axis-tun.c $(LIBS)
 $(OUT)/test_core: $(NATIVE) tests/test_core.c tests/kat.h
@@ -55,7 +55,7 @@ op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis-tun
 $(OUT)/op/test_hs: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
-$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h
+$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h tools/prof.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c
 $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
@@ -63,7 +63,7 @@ $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c
 
 linux-x86: $(OUT)/x86/test_core $(OUT)/x86/test_vectors $(OUT)/x86/axis-tun
-$(OUT)/x86/axis-tun: $(SRC) $(ASM_X86) tools/axis-tun.c tools/pipe.h
+$(OUT)/x86/axis-tun: $(SRC) $(ASM_X86) tools/axis-tun.c tools/pipe.h tools/prof.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tools/axis-tun.c
 $(OUT)/x86/test_core: $(SRC) $(ASM_X86) tests/test_core.c tests/kat.h

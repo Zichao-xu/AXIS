@@ -1,0 +1,740 @@
+# E015 LAN rounds, 2026-12-12: router (op) and Mac, each against a Linux x86 peer N (Intel N150, kernel 6.18), 1 lane, -c 0
+# Forward rows: iperf3 'delivered' is the sender's count (no receiver loss in the sender's summary); use the prof packet counts. Parsed table first, raw output after.
+== op fwd
+   64B @ 50k dlv plain 0.050 prof 0.050 lost  0.0% | op.tx 0.050Mpps b3 busy15954 cpu15413 aead 508(3.2%) top:send 10408(65%) | N.rx 0.050Mpps b3 busy7578 cpu8664 aead 166(2.2%) top:write 6251(82%) |
+   64B @100k dlv plain 0.095 prof 0.100 lost  0.0% | op.tx 0.093Mpps b9 busy9986 cpu8920 aead 405(4.1%) top:send 5588(56%) | N.rx 0.093Mpps b10 busy5552 cpu5811 aead 112(2.0%) top:write 4947(89%) |
+   64B @200k dlv plain 0.186 prof 0.190 lost  0.0% | op.tx 0.108Mpps b126 busy9149 cpu6579 aead 413(4.5%) top:send 4494(49%) | N.rx 0.108Mpps b62 busy5085 cpu5019 aead 93(1.8%) top:write 4707(93%) |
+   64B @ max dlv plain 0.196 prof 0.202 lost  0.0% | op.tx 0.074Mpps b123 busy13300 cpu6668 aead 608(4.6%) top:send 6941(52%) | N.rx 0.074Mpps b65 busy6314 cpu6253 aead 116(1.8%) top:write 5866(93%) |
+  256B @ 50k dlv plain 0.050 prof 0.050 lost  0.0% | op.tx 0.050Mpps b3 busy16172 cpu16075 aead 794(4.9%) top:send 10414(64%) | N.rx 0.050Mpps b3 busy7221 cpu8132 aead 248(3.4%) top:write 5981(83%) |
+  256B @100k dlv plain 0.100 prof 0.100 lost  0.0% | op.tx 0.096Mpps b11 busy9941 cpu9152 aead 659(6.6%) top:send 5137(52%) | N.rx 0.095Mpps b13 busy5541 cpu5760 aead 189(3.4%) top:write 4976(90%) |
+  256B @200k dlv plain 0.181 prof 0.182 lost  0.0% | op.tx 0.088Mpps b114 busy11027 cpu7803 aead 730(6.6%) top:tun read 5140(47%) | N.rx 0.088Mpps b76 busy5813 cpu5752 aead 195(3.4%) top:write 5366(92%) |
+  256B @ max dlv plain 0.191 prof 0.192 lost  0.0% | op.tx 0.092Mpps b121 busy10572 cpu7620 aead 797(7.5%) top:tun read 4958(47%) | N.rx 0.092Mpps b74 busy5905 cpu5813 aead 201(3.4%) top:write 5445(92%) |
+ 1420B @ 50k dlv plain 0.050 prof 0.050 lost  0.0% | op.tx 0.050Mpps b4 busy17602 cpu17363 aead 2258(12.8%) top:send 9893(56%) | N.rx 0.050Mpps b4 busy8137 cpu9091 aead 830(10.2%) top:write 6243(77%) |
+ 1420B @100k dlv plain 0.096 prof 0.095 lost  0.0% | op.tx 0.070Mpps b128 busy14318 cpu11423 aead 2241(15.7%) top:tun read 6086(42%) | N.rx 0.070Mpps b48 busy7288 cpu7250 aead 810(11.1%) top:write 6061(83%) |
+ 1420B @200k dlv plain 0.180 prof 0.183 lost  0.0% | op.tx 0.061Mpps b128 busy16064 cpu11476 aead 2792(17.4%) top:tun read 7131(44%) | N.rx 0.060Mpps b57 busy7757 cpu7789 aead 885(11.4%) top:write 6420(83%) |
+ 1420B @ max dlv plain 0.195 prof 0.201 lost  0.0% | op.tx 0.055Mpps b127 busy18230 cpu11429 aead 3062(16.8%) top:tun read 7614(42%) | N.rx 0.054Mpps b57 busy8381 cpu8362 aead 962(11.5%) top:write 6928(83%) |
+== op -R
+   64B @ 50k dlv plain 0.050 prof 0.050 lost  1.0% | op.rx 0.050Mpps b42 busy17092 cpu15130 aead 403(2.4%) top:write 15087(88%) | N.tx 0.050Mpps b2 busy4660 cpu5309 aead 117(2.5%) top:send 3124(67%) |
+   64B @100k dlv plain 0.068 prof 0.069 lost 31.3% | op.rx 0.067Mpps b239 busy15305 cpu14287 aead 381(2.5%) top:write 14044(92%) | N.tx 0.100Mpps b2 busy4748 cpu5466 aead 110(2.3%) top:send 3268(69%) |
+   64B @200k dlv plain 0.077 prof 0.067 lost 66.3% | op.rx 0.064Mpps b219 busy16154 cpu14340 aead 398(2.5%) top:write 14883(92%) | N.tx 0.198Mpps b3 busy3549 cpu3906 aead 113(3.2%) top:send 2046(58%) |
+   64B @ max dlv plain 0.078 prof 0.072 lost 80.1% | op.rx 0.061Mpps b181 busy16705 cpu14475 aead 419(2.5%) top:write 15033(90%) | N.tx 0.359Mpps b5 busy2606 cpu2716 aead 128(4.9%) top:tun read 1390(53%) |
+  256B @ 50k dlv plain 0.048 prof 0.048 lost  4.8% | op.rx 0.048Mpps b36 busy17383 cpu15449 aead 666(3.8%) top:write 15019(86%) | N.tx 0.050Mpps b3 busy4024 cpu4479 aead ?(interleaved) top:tun read 1193(30%) |
+  256B @100k dlv plain 0.065 prof 0.069 lost 30.8% | op.rx 0.068Mpps b94 busy14974 cpu14734 aead 635(4.2%) top:write 13176(88%) | N.tx 0.100Mpps b2 busy4004 cpu4456 aead 194(4.9%) top:send 2516(63%) |
+  256B @200k dlv plain 0.065 prof 0.069 lost 61.8% | op.rx 0.065Mpps b88 busy15818 cpu14782 aead 644(4.1%) top:write 14042(89%) | N.tx 0.180Mpps b2 busy4378 cpu4924 aead 201(4.6%) top:send 2824(64%) |
+  256B @ max dlv plain 0.072 prof 0.067 lost 82.1% | op.rx 0.062Mpps b174 busy16238 cpu14953 aead 661(4.1%) top:write 14259(88%) | N.tx 0.373Mpps b10 busy2608 cpu2666 aead 282(10.8%) top:tun read 1530(59%) |
+ 1420B @ 50k dlv plain 0.048 prof 0.050 lost  0.1% | op.rx 0.050Mpps b35 busy18888 cpu18171 aead 2112(11.2%) top:write 14420(76%) | N.tx 0.050Mpps b4 busy4182 cpu4506 aead 674(16.1%) top:send 2162(52%) |
+ 1420B @100k dlv plain 0.050 prof 0.054 lost 46.4% | op.rx 0.053Mpps b31 busy18909 cpu18527 aead 2089(11.0%) top:write 14305(76%) | N.tx 0.100Mpps b3 busy4022 cpu4337 aead ?(interleaved) top:tun read 1209(30%) |
+ 1420B @200k dlv plain 0.050 prof 0.049 lost 73.9% | op.rx 0.046Mpps b25 busy21532 cpu19066 aead 2214(10.3%) top:write 16536(77%) | N.tx 0.177Mpps b2 busy4598 cpu4967 aead ?(interleaved) top:tun read 1439(31%) |
+ 1420B @ max dlv plain 0.054 prof 0.052 lost 85.1% | op.rx 0.048Mpps b58 busy21018 cpu18635 aead 2433(11.6%) top:open 2433(12%) | N.tx 0.280Mpps b7 busy3468 cpu3543 aead 850(24.5%) top:tun read 1467(42%) |
+== mac fwd
+   64B @ 50k dlv plain 0.050 prof 0.048 lost  0.0% | mac.tx 0.045Mpps b1 busy16201 cpu17001 aead 110(0.7%) top:send 13830(85%) | N.rx 0.045Mpps b1 busy7583 cpu10044 aead 194(2.6%) top:write 5376(71%) |
+   64B @100k dlv plain 0.040 prof 0.043 lost  0.0% | mac.tx 0.030Mpps b1 busy32751 cpu30349 aead 133(0.4%) top:send 28834(88%) | N.rx 0.030Mpps b1 busy9141 cpu12110 aead 245(2.7%) top:write 6437(70%) |
+   64B @200k dlv plain 0.030 prof 0.041 lost  0.0% | mac.tx 0.029Mpps b1 busy33502 cpu32466 aead 135(0.4%) top:send 29535(88%) | N.rx 0.029Mpps b1 busy9594 cpu12551 aead 252(2.6%) top:write 6791(71%) |
+   64B @ max dlv plain 0.039 prof 0.034 lost  0.0% | mac.tx 0.025Mpps b1 busy39147 cpu33242 aead 138(0.4%) top:send 35281(90%) | N.rx 0.025Mpps b1 busy9299 cpu12523 aead 249(2.7%) top:write 6508(70%) |
+  256B @ 50k dlv plain 0.044 prof 0.050 lost  0.0% | mac.tx 0.050Mpps b1 busy12654 cpu14084 aead 117(0.9%) top:send 10848(86%) | N.rx 0.050Mpps b1 busy7744 cpu10026 aead 278(3.6%) top:write 5516(71%) |
+  256B @100k dlv plain 0.042 prof 0.041 lost  0.0% | mac.tx 0.028Mpps b1 busy34282 cpu32249 aead 258(0.8%) top:send 29852(87%) | N.rx 0.028Mpps b1 busy9400 cpu12569 aead 352(3.7%) top:write 6516(69%) |
+  256B @200k dlv plain 0.043 prof 0.016 lost  0.0% | mac.tx 0.013Mpps b1 busy77861 cpu29717 aead 220(0.3%) top:send 73937(95%) | N.rx 0.013Mpps b1 busy10312 cpu13124 aead 396(3.8%) top:write 7320(71%) |
+  256B @ max dlv plain 0.041 prof 0.041 lost  0.0% | mac.tx 0.028Mpps b1 busy33979 cpu32840 aead 237(0.7%) top:send 29840(88%) | N.rx 0.028Mpps b1 busy9790 cpu12786 aead 358(3.7%) top:write 6849(70%) |
+ 1420B @ 50k dlv plain 0.026 prof 0.050 lost  0.0% | mac.tx 0.050Mpps b1 busy13310 cpu14571 aead 319(2.4%) top:send 11000(83%) | N.rx 0.050Mpps b1 busy8086 cpu10330 aead 669(8.3%) top:write 5563(69%) |
+ 1420B @100k dlv plain 0.080 prof 0.079 lost  0.0% | mac.tx 0.031Mpps b1 busy30877 cpu30410 aead 558(1.8%) top:send 26332(85%) | N.rx 0.031Mpps b1 busy10484 cpu13209 aead 884(8.4%) top:write 7058(67%) |
+ 1420B @200k dlv plain 0.082 prof 0.078 lost  0.0% | mac.tx 0.027Mpps b1 busy35118 cpu34305 aead 610(1.7%) top:send 30052(86%) | N.rx 0.027Mpps b1 busy10340 cpu13333 aead 872(8.4%) top:write 6879(66%) |
+ 1420B @ max dlv plain 0.079 prof 0.080 lost  0.0% | mac.tx 0.028Mpps b1 busy34771 cpu34459 aead 596(1.7%) top:send 29816(86%) | N.rx 0.028Mpps b1 busy10728 cpu13624 aead 900(8.4%) top:write 7179(67%) |
+== mac -R
+   64B @ 50k dlv plain 0.050 prof 0.051 lost  0.0% | mac.rx 0.051Mpps b37 busy9569 cpu5661 aead 60(0.6%) top:recv 8673(91%) | N.tx 0.051Mpps b2 busy4543 cpu5158 aead 120(2.6%) top:send 2975(66%) |
+   64B @100k dlv plain 0.100 prof 0.100 lost  0.0% | mac.rx 0.100Mpps b27 busy6143 cpu6166 aead 43(0.7%) top:recv 5353(87%) | N.tx 0.100Mpps b2 busy4391 cpu4959 aead 112(2.5%) top:send 2905(66%) |
+   64B @200k dlv plain 0.139 prof 0.156 lost 18.3% | mac.rx 0.138Mpps b64 busy7343 cpu7119 aead 43(0.6%) top:recv 6546(89%) | N.tx 0.190Mpps b2 busy3986 cpu4556 aead ?(interleaved) top:tun read 1106(28%) |
+   64B @ max dlv plain 0.132 prof 0.251 lost 25.8% | mac.rx 0.056Mpps b64 busy20067 cpu7222 aead 46(0.2%) top:recv 19400(97%) | N.tx 0.337Mpps b4 busy2736 cpu2882 aead 131(4.8%) top:tun read 1340(49%) |
+  256B @ 50k dlv plain 0.050 prof 0.050 lost  0.0% | mac.rx 0.050Mpps b20 busy9801 cpu10133 aead 149(1.5%) top:recv 8628(88%) | N.tx 0.050Mpps b3 busy3685 cpu4153 aead 191(5.2%) top:send 2253(61%) |
+  256B @100k dlv plain 0.100 prof 0.100 lost  0.2% | mac.rx 0.100Mpps b31 busy6548 cpu5739 aead 97(1.5%) top:recv 5576(85%) | N.tx 0.100Mpps b2 busy4505 cpu5068 aead 192(4.3%) top:send 2990(66%) |
+  256B @200k dlv plain 0.128 prof 0.139 lost 26.4% | mac.rx 0.048Mpps b58 busy22318 cpu6936 aead 93(0.4%) top:recv 20130(90%) | N.tx 0.187Mpps b2 busy4161 cpu4664 aead 229(5.5%) top:send 2437(59%) |
+  256B @ max dlv plain 0.120 prof 0.112 lost 65.2% | mac.rx 0.110Mpps b64 busy9086 cpu8998 aead 71(0.8%) top:recv 8443(93%) | N.tx 0.318Mpps b4 busy2868 cpu3014 aead ?(interleaved) top:tun read 1341(47%) |
+ 1420B @ 50k dlv plain 0.050 prof 0.050 lost  0.0% | mac.rx 0.050Mpps b16 busy6925 cpu7213 aead 236(3.4%) top:recv 5997(87%) | N.tx 0.050Mpps b3 busy4585 cpu4978 aead ?(interleaved) top:tun read 1316(29%) |
+ 1420B @100k dlv plain 0.100 prof 0.100 lost  0.0% | mac.rx 0.100Mpps b26 busy6449 cpu6048 aead 281(4.4%) top:recv 5166(80%) | N.tx 0.100Mpps b2 busy4705 cpu5162 aead 603(12.8%) top:send 2734(58%) |
+ 1420B @200k dlv plain 0.123 prof 0.108 lost 46.0% | mac.rx 0.107Mpps b53 busy9444 cpu7556 aead 292(3.1%) top:recv 7943(84%) | N.tx 0.179Mpps b3 busy4813 cpu5116 aead 874(18.2%) top:send 2217(46%) |
+ 1420B @ max dlv plain 0.135 prof 0.128 lost 45.9% | mac.rx 0.123Mpps b64 busy8131 cpu7802 aead 265(3.3%) top:recv 6988(86%) | N.tx 0.187Mpps b3 busy4887 cpu5199 aead 889(18.2%) top:send 2288(47%) |
+
+# raw
+== env
+6.18.18.c1032-trim
+model name	: Intel(R) N150
+7.3.1
+2.60 2.61 2.29 1/358 4024
+27.2.1
+Apple M3 Pro
+== op 64 B fwd
+  op plain 64 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  op prof 64 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    op prof tx0: 249454 pkts, 3.1 pkts/batch, busy 15953.9 ns/pkt, thread cpu 15412.6 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  4613.2 ns/pkt  28.9 %
+    op prof tx0:   route      217.0 ns/pkt   1.4 %
+    op prof tx0:   key        207.7 ns/pkt   1.3 %
+    op prof tx0:   seal       507.8 ns/pkt   3.2 %
+    op prof tx0:   send     10408.1 ns/pkt  65.2 %
+    N prof rx0: 249276 pkts, 3.4 pkts/batch, busy 7577.5 ns/pkt, thread cpu 8664.5 ns/pkt, clock 93.2 ns/read
+    N prof rx0:   recv       971.3 ns/pkt  12.8 %
+    N prof rx0:   demux       92.6 ns/pkt   1.2 %
+    N prof rx0:   open       166.1 ns/pkt   2.2 %
+    N prof rx0:   check       96.5 ns/pkt   1.3 %
+    N prof rx0:   write     6250.9 ns/pkt  82.5 %
+    N prof tx0:   route      622.4 ns/pkt   1.1 %
+    N prof tx0:   key       2027.9 ns/pkt   3.6 %
+    N prof tx0:   seal      2027.8 ns/pkt   3.6 %
+    N prof tx0:   send     37584.9 ns/pkt  67.2 %
+  op plain 64 100000 fwd: sent 0.095 Mpps, delivered 0.095 Mpps (lost 0.0 %)
+  op prof 64 100000 fwd: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+    op prof tx0: 466927 pkts, 9.1 pkts/batch, busy 9985.5 ns/pkt, thread cpu 8920.5 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  3758.7 ns/pkt  37.6 %
+    op prof tx0:   route      153.8 ns/pkt   1.5 %
+    op prof tx0:   key         79.7 ns/pkt   0.8 %
+    op prof tx0:   seal       404.9 ns/pkt   4.1 %
+    op prof tx0:   send      5588.4 ns/pkt  56.0 %
+    N prof rx0: 464585 pkts, 10.4 pkts/batch, busy 5552.2 ns/pkt, thread cpu 5810.7 ns/pkt, clock 40.8 ns/read
+    N prof rx0:   recv       413.3 ns/pkt   7.4 %
+    N prof rx0:   demux       36.0 ns/pkt   0.6 %
+    N prof rx0:   open       111.8 ns/pkt   2.0 %
+    N prof rx0:   check       43.8 ns/pkt   0.8 %
+    N prof rx0:   write     4947.3 ns/pkt  89.1 %
+  op plain 64 200000 fwd: sent 0.186 Mpps, delivered 0.186 Mpps (lost 0.0 %)
+  op prof 64 200000 fwd: sent 0.190 Mpps, delivered 0.190 Mpps (lost 0.0 %)
+    op prof tx0: 540953 pkts, 126.0 pkts/batch, busy 9148.8 ns/pkt, thread cpu 6578.6 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  4047.5 ns/pkt  44.2 %
+    op prof tx0:   route      152.9 ns/pkt   1.7 %
+    op prof tx0:   key         41.4 ns/pkt   0.5 %
+    op prof tx0:   seal       412.9 ns/pkt   4.5 %
+    op prof tx0:   send      4494.1 ns/pkt  49.1 %
+    N prof rx0: 540934 pkts, 62.4 pkts/batch, busy 5085.4 ns/pkt, thread cpu 5019.2 ns/pkt, clock 93.2 ns/read
+    N prof rx0:   recv       241.1 ns/pkt   4.7 %
+    N prof rx0:   demux       15.7 ns/pkt   0.3 %
+    N prof rx0:   open        93.4 ns/pkt   1.8 %
+    N prof rx0:   check       28.6 ns/pkt   0.6 %
+    N prof rx0:   write     4706.6 ns/pkt  92.6 %
+  op plain 64 0 fwd: sent 0.196 Mpps, delivered 0.196 Mpps (lost 0.0 %)
+  op prof 64 0 fwd: sent 0.202 Mpps, delivered 0.202 Mpps (lost 0.0 %)
+    op prof tx0: 369904 pkts, 123.3 pkts/batch, busy 13300.3 ns/pkt, thread cpu 6667.5 ns/pkt, clock 52.3 ns/read
+    op prof tx0:   tun read  5461.7 ns/pkt  41.1 %
+    op prof tx0:   route      215.5 ns/pkt   1.6 %
+    op prof tx0:   key         74.1 ns/pkt   0.6 %
+    op prof tx0:   seal       607.8 ns/pkt   4.6 %
+    op prof tx0:   send      6941.2 ns/pkt  52.2 %
+    N prof rx0: 369861 pkts, 65.3 pkts/batch, busy 6314.2 ns/pkt, thread cpu 6253.3 ns/pkt, clock 93.4 ns/read
+    N prof rx0:   recv       275.6 ns/pkt   4.4 %
+    N prof rx0:   demux       22.6 ns/pkt   0.4 %
+    N prof rx0:   open       115.8 ns/pkt   1.8 %
+    N prof rx0:   check       34.5 ns/pkt   0.5 %
+    N prof rx0:   write     5865.7 ns/pkt  92.9 %
+== op 64 B -R
+  op plain 64 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.6 %)
+  op prof 64 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 1.0 %)
+    op prof rx0: 247665 pkts, 42.1 pkts/batch, busy 17092.0 ns/pkt, thread cpu 15130.5 ns/pkt, clock 52.8 ns/read
+    op prof rx0:   recv      1407.8 ns/pkt   8.2 %
+    op prof rx0:   demux       84.0 ns/pkt   0.5 %
+    op prof rx0:   open       403.0 ns/pkt   2.4 %
+    op prof rx0:   check      110.2 ns/pkt   0.6 %
+    op prof rx0:   write    15087.1 ns/pkt  88.3 %
+    N prof tx0: 250094 pkts, 2.1 pkts/batch, busy 4660.3 ns/pkt, thread cpu 5308.7 ns/pkt, clock 93.2 ns/read
+    N prof tx0:   tun read  1289.7 ns/pkt  27.7 %
+    N prof tx0:   route       51.4 ns/pkt   1.1 %
+    N prof tx0:   key         78.2 ns/pkt   1.7 %
+    N prof tx0:   seal       117.0 ns/pkt   2.5 %
+    N prof tx0:   send      3123.9 ns/pkt  67.0 %
+  op plain 64 100000 -R: sent 0.100 Mpps, delivered 0.068 Mpps (lost 31.7 %)
+  op prof 64 100000 -R: sent 0.100 Mpps, delivered 0.069 Mpps (lost 31.3 %)
+    op prof rx0: 335765 pkts, 239.1 pkts/batch, busy 15304.8 ns/pkt, thread cpu 14287.0 ns/pkt, clock 52.8 ns/read
+    op prof rx0:   recv       715.0 ns/pkt   4.7 %
+    op prof rx0:   demux       75.7 ns/pkt   0.5 %
+    op prof rx0:   open       380.8 ns/pkt   2.5 %
+    op prof rx0:   check       89.2 ns/pkt   0.6 %
+    op prof rx0:   write    14044.1 ns/pkt  91.8 %
+    N prof tx0: 498763 pkts, 1.6 pkts/batch, busy 4748.2 ns/pkt, thread cpu 5465.9 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1232.9 ns/pkt  26.0 %
+    N prof tx0:   route       51.1 ns/pkt   1.1 %
+    N prof tx0:   key         86.1 ns/pkt   1.8 %
+    N prof tx0:   seal       109.9 ns/pkt   2.3 %
+    N prof tx0:   send      3268.2 ns/pkt  68.8 %
+  op plain 64 200000 -R: sent 0.199 Mpps, delivered 0.077 Mpps (lost 61.5 %)
+  op prof 64 200000 -R: sent 0.198 Mpps, delivered 0.067 Mpps (lost 66.3 %)
+    op prof rx0: 319003 pkts, 218.9 pkts/batch, busy 16153.9 ns/pkt, thread cpu 14340.1 ns/pkt, clock 52.4 ns/read
+    op prof rx0:   recv       694.7 ns/pkt   4.3 %
+    op prof rx0:   demux       84.5 ns/pkt   0.5 %
+    op prof rx0:   open       397.6 ns/pkt   2.5 %
+    op prof rx0:   check       94.2 ns/pkt   0.6 %
+    op prof rx0:   write    14883.0 ns/pkt  92.1 %
+    N prof tx0: 990077 pkts, 2.7 pkts/batch, busy 3549.3 ns/pkt, thread cpu 3906.3 ns/pkt, clock 21.0 ns/read
+    N prof tx0:   tun read  1285.1 ns/pkt  36.2 %
+    N prof tx0:   route       51.4 ns/pkt   1.4 %
+    N prof tx0:   key         53.5 ns/pkt   1.5 %
+    N prof tx0:   seal       113.2 ns/pkt   3.2 %
+    N prof tx0:   send      2046.1 ns/pkt  57.6 %
+  op plain 64 0 -R: sent 0.357 Mpps, delivered 0.078 Mpps (lost 78.1 %)
+  op prof 64 0 -R: sent 0.360 Mpps, delivered 0.072 Mpps (lost 80.1 %)
+    op prof rx0: 307322 pkts, 180.7 pkts/batch, busy 16705.4 ns/pkt, thread cpu 14474.9 ns/pkt, clock 52.8 ns/read
+    op prof rx0:   recv       972.1 ns/pkt   5.8 %
+    op prof rx0:   demux       77.6 ns/pkt   0.5 %
+    op prof rx0:   open       419.2 ns/pkt   2.5 %
+    op prof rx0:   check      203.2 ns/pkt   1.2 %
+    op prof rx0:   write    15033.3 ns/pkt  90.0 %
+    N prof tx0: 1793391 pkts, 5.4 pkts/batch, busy 2606.4 ns/pkt, thread cpu 2715.9 ns/pkt, clock 27.2 ns/read
+    N prof tx0:   tun read  1390.0 ns/pkt  53.3 %
+    N prof tx0:   route       47.9 ns/pkt   1.8 %
+    N prof tx0:   key         28.4 ns/pkt   1.1 %
+    N prof tx0:   seal       127.6 ns/pkt   4.9 %
+    N prof tx0:   send      1012.5 ns/pkt  38.8 %
+== op 256 B fwd
+  op plain 256 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  op prof 256 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    op prof tx0: 249306 pkts, 3.0 pkts/batch, busy 16172.4 ns/pkt, thread cpu 16074.8 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  4513.0 ns/pkt  27.9 %
+    op prof tx0:   route      242.5 ns/pkt   1.5 %
+    op prof tx0:   key        207.9 ns/pkt   1.3 %
+    op prof tx0:   seal       794.5 ns/pkt   4.9 %
+    op prof tx0:   send     10414.4 ns/pkt  64.4 %
+    N prof rx0: 248446 pkts, 3.4 pkts/batch, busy 7221.2 ns/pkt, thread cpu 8131.9 ns/pkt, clock 93.2 ns/read
+    N prof rx0:   recv       818.0 ns/pkt  11.3 %
+    N prof rx0:   demux       83.5 ns/pkt   1.2 %
+    N prof rx0:   open       248.4 ns/pkt   3.4 %
+    N prof rx0:   check       90.2 ns/pkt   1.2 %
+    N prof rx0:   write     5981.3 ns/pkt  82.8 %
+  op plain 256 100000 fwd: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+  op prof 256 100000 fwd: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+    op prof tx0: 478602 pkts, 11.3 pkts/batch, busy 9941.3 ns/pkt, thread cpu 9152.2 ns/pkt, clock 52.5 ns/read
+    op prof tx0:   tun read  3926.2 ns/pkt  39.5 %
+    op prof tx0:   route      149.8 ns/pkt   1.5 %
+    op prof tx0:   key         70.1 ns/pkt   0.7 %
+    op prof tx0:   seal       658.6 ns/pkt   6.6 %
+    op prof tx0:   send      5136.6 ns/pkt  51.7 %
+    N prof rx0: 475267 pkts, 13.4 pkts/batch, busy 5540.7 ns/pkt, thread cpu 5760.2 ns/pkt, clock 93.4 ns/read
+    N prof rx0:   recv       304.3 ns/pkt   5.5 %
+    N prof rx0:   demux       31.0 ns/pkt   0.6 %
+    N prof rx0:   open       189.2 ns/pkt   3.4 %
+    N prof rx0:   check       40.4 ns/pkt   0.7 %
+    N prof rx0:   write     4975.7 ns/pkt  89.8 %
+  op plain 256 200000 fwd: sent 0.181 Mpps, delivered 0.181 Mpps (lost 0.0 %)
+  op prof 256 200000 fwd: sent 0.182 Mpps, delivered 0.182 Mpps (lost 0.0 %)
+    op prof tx0: 440213 pkts, 113.6 pkts/batch, busy 11026.8 ns/pkt, thread cpu 7802.7 ns/pkt, clock 52.3 ns/read
+    op prof tx0:   tun read  5140.5 ns/pkt  46.6 %
+    op prof tx0:   route      129.4 ns/pkt   1.2 %
+    op prof tx0:   key         27.6 ns/pkt   0.3 %
+    op prof tx0:   seal       729.7 ns/pkt   6.6 %
+    op prof tx0:   send      4999.6 ns/pkt  45.3 %
+    N prof rx0: 439341 pkts, 75.6 pkts/batch, busy 5813.3 ns/pkt, thread cpu 5751.7 ns/pkt, clock 22.5 ns/read
+    N prof rx0:   recv       199.8 ns/pkt   3.4 %
+    N prof rx0:   demux       21.4 ns/pkt   0.4 %
+    N prof rx0:   open       195.3 ns/pkt   3.4 %
+    N prof rx0:   check       31.1 ns/pkt   0.5 %
+    N prof rx0:   write     5365.7 ns/pkt  92.3 %
+  op plain 256 0 fwd: sent 0.191 Mpps, delivered 0.191 Mpps (lost 0.0 %)
+  op prof 256 0 fwd: sent 0.192 Mpps, delivered 0.192 Mpps (lost 0.0 %)
+    op prof tx0: 461987 pkts, 121.1 pkts/batch, busy 10571.8 ns/pkt, thread cpu 7619.7 ns/pkt, clock 52.3 ns/read
+    op prof tx0:   tun read  4957.7 ns/pkt  46.9 %
+    op prof tx0:   route      186.5 ns/pkt   1.8 %
+    op prof tx0:   key         29.9 ns/pkt   0.3 %
+    op prof tx0:   seal       797.3 ns/pkt   7.5 %
+    op prof tx0:   send      4600.4 ns/pkt  43.5 %
+    N prof rx0: 461812 pkts, 73.8 pkts/batch, busy 5905.1 ns/pkt, thread cpu 5813.2 ns/pkt, clock 21.0 ns/read
+    N prof rx0:   recv       204.7 ns/pkt   3.5 %
+    N prof rx0:   demux       22.4 ns/pkt   0.4 %
+    N prof rx0:   open       201.0 ns/pkt   3.4 %
+    N prof rx0:   check       31.9 ns/pkt   0.5 %
+    N prof rx0:   write     5445.2 ns/pkt  92.2 %
+    N prof tx0:   tun read 11376.0 ns/pkt  22.8 %
+    N prof tx0:   route      605.5 ns/pkt   1.2 %
+    N prof tx0:   key       1454.9 ns/pkt   2.9 %
+    N prof tx0:   seal      1874.3 ns/pkt   3.8 %
+    N prof tx0:   send     34593.2 ns/pkt  69.3 %
+== op 256 B -R
+  op plain 256 50000 -R: sent 0.050 Mpps, delivered 0.048 Mpps (lost 4.4 %)
+  op prof 256 50000 -R: sent 0.050 Mpps, delivered 0.048 Mpps (lost 4.8 %)
+    op prof rx0: 238118 pkts, 36.0 pkts/batch, busy 17382.6 ns/pkt, thread cpu 15449.1 ns/pkt, clock 52.3 ns/read
+    op prof rx0:   recv      1493.1 ns/pkt   8.6 %
+    op prof rx0:   demux       89.1 ns/pkt   0.5 %
+    op prof rx0:   open       666.4 ns/pkt   3.8 %
+    op prof rx0:   check      114.8 ns/pkt   0.7 %
+    op prof rx0:   write    15019.2 ns/pkt  86.4 %
+    N prof tx0: 250086 pkts, 2.6 pkts/batch, busy 4023.6 ns/pkt, thread cpu 4478.6 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1192.8 ns/pkt  29.6 %
+  op plain 256 100000 -R: sent 0.100 Mpps, delivered 0.065 Mpps (lost 34.9 %)
+  op prof 256 100000 -R: sent 0.100 Mpps, delivered 0.069 Mpps (lost 30.8 %)
+    op prof rx0: 340563 pkts, 94.0 pkts/batch, busy 14974.0 ns/pkt, thread cpu 14733.8 ns/pkt, clock 52.3 ns/read
+    op prof rx0:   recv       980.9 ns/pkt   6.6 %
+    op prof rx0:   demux       83.4 ns/pkt   0.6 %
+    op prof rx0:   open       634.6 ns/pkt   4.2 %
+    op prof rx0:   check       98.7 ns/pkt   0.7 %
+    op prof rx0:   write    13176.3 ns/pkt  88.0 %
+    N prof tx0: 500094 pkts, 2.2 pkts/batch, busy 4004.5 ns/pkt, thread cpu 4456.5 ns/pkt, clock 51.1 ns/read
+    N prof tx0:   tun read  1184.6 ns/pkt  29.6 %
+    N prof tx0:   route       46.0 ns/pkt   1.1 %
+    N prof tx0:   key         63.5 ns/pkt   1.6 %
+    N prof tx0:   seal       194.3 ns/pkt   4.9 %
+    N prof tx0:   send      2516.1 ns/pkt  62.8 %
+  op plain 256 200000 -R: sent 0.173 Mpps, delivered 0.065 Mpps (lost 62.6 %)
+  op prof 256 200000 -R: sent 0.181 Mpps, delivered 0.069 Mpps (lost 61.8 %)
+    op prof rx0: 325354 pkts, 88.3 pkts/batch, busy 15818.1 ns/pkt, thread cpu 14782.0 ns/pkt, clock 52.3 ns/read
+    op prof rx0:   recv       944.4 ns/pkt   6.0 %
+    op prof rx0:   demux       88.3 ns/pkt   0.6 %
+    op prof rx0:   open       643.9 ns/pkt   4.1 %
+    op prof rx0:   check       99.5 ns/pkt   0.6 %
+    op prof rx0:   write    14041.9 ns/pkt  88.8 %
+    N prof tx0: 902444 pkts, 1.7 pkts/batch, busy 4377.6 ns/pkt, thread cpu 4923.9 ns/pkt, clock 22.5 ns/read
+    N prof tx0:   tun read  1229.6 ns/pkt  28.1 %
+    N prof tx0:   route       50.7 ns/pkt   1.2 %
+    N prof tx0:   key         72.7 ns/pkt   1.7 %
+    N prof tx0:   seal       200.9 ns/pkt   4.6 %
+    N prof tx0:   send      2823.8 ns/pkt  64.5 %
+  op plain 256 0 -R: sent 0.356 Mpps, delivered 0.072 Mpps (lost 79.8 %)
+  op prof 256 0 -R: sent 0.375 Mpps, delivered 0.067 Mpps (lost 82.1 %)
+    op prof rx0: 310966 pkts, 173.7 pkts/batch, busy 16238.0 ns/pkt, thread cpu 14953.1 ns/pkt, clock 52.3 ns/read
+    op prof rx0:   recv      1144.6 ns/pkt   7.0 %
+    op prof rx0:   demux       79.1 ns/pkt   0.5 %
+    op prof rx0:   open       661.0 ns/pkt   4.1 %
+    op prof rx0:   check       94.7 ns/pkt   0.6 %
+    op prof rx0:   write    14258.6 ns/pkt  87.8 %
+    N prof tx0: 1865659 pkts, 10.3 pkts/batch, busy 2607.9 ns/pkt, thread cpu 2666.3 ns/pkt, clock 43.6 ns/read
+    N prof tx0:   tun read  1530.3 ns/pkt  58.7 %
+    N prof tx0:   route       49.0 ns/pkt   1.9 %
+    N prof tx0:   key         18.1 ns/pkt   0.7 %
+    N prof tx0:   seal       281.5 ns/pkt  10.8 %
+    N prof tx0:   send       729.1 ns/pkt  28.0 %
+== op 1420 B fwd
+  op plain 1420 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  op prof 1420 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    op prof tx0: 250055 pkts, 3.5 pkts/batch, busy 17601.8 ns/pkt, thread cpu 17363.3 ns/pkt, clock 52.3 ns/read
+    op prof tx0:   tun read  5052.5 ns/pkt  28.7 %
+    op prof tx0:   route      204.6 ns/pkt   1.2 %
+    op prof tx0:   key        193.8 ns/pkt   1.1 %
+    op prof tx0:   seal      2257.6 ns/pkt  12.8 %
+    op prof tx0:   send      9893.3 ns/pkt  56.2 %
+    N prof rx0: 250055 pkts, 3.8 pkts/batch, busy 8137.4 ns/pkt, thread cpu 9090.9 ns/pkt, clock 81.6 ns/read
+    N prof rx0:   recv       898.3 ns/pkt  11.0 %
+    N prof rx0:   demux       80.6 ns/pkt   1.0 %
+    N prof rx0:   open       830.5 ns/pkt  10.2 %
+    N prof rx0:   check       84.9 ns/pkt   1.0 %
+    N prof rx0:   write     6243.1 ns/pkt  76.7 %
+  op plain 1420 100000 fwd: sent 0.096 Mpps, delivered 0.096 Mpps (lost 0.0 %)
+  op prof 1420 100000 fwd: sent 0.095 Mpps, delivered 0.095 Mpps (lost 0.0 %)
+    op prof tx0: 347663 pkts, 127.7 pkts/batch, busy 14318.3 ns/pkt, thread cpu 11423.1 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  6085.5 ns/pkt  42.5 %
+    op prof tx0:   route      133.5 ns/pkt   0.9 %
+    op prof tx0:   key         41.1 ns/pkt   0.3 %
+    op prof tx0:   seal      2241.1 ns/pkt  15.7 %
+    op prof tx0:   send      5817.1 ns/pkt  40.6 %
+    N prof rx0: 347660 pkts, 48.1 pkts/batch, busy 7288.4 ns/pkt, thread cpu 7249.7 ns/pkt, clock 22.5 ns/read
+    N prof rx0:   recv       353.2 ns/pkt   4.8 %
+    N prof rx0:   demux       28.0 ns/pkt   0.4 %
+    N prof rx0:   open       810.3 ns/pkt  11.1 %
+    N prof rx0:   check       36.1 ns/pkt   0.5 %
+    N prof rx0:   write     6060.8 ns/pkt  83.2 %
+  op plain 1420 200000 fwd: sent 0.180 Mpps, delivered 0.180 Mpps (lost 0.0 %)
+  op prof 1420 200000 fwd: sent 0.183 Mpps, delivered 0.183 Mpps (lost 0.0 %)
+    op prof tx0: 306514 pkts, 127.5 pkts/batch, busy 16063.9 ns/pkt, thread cpu 11476.2 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  7130.6 ns/pkt  44.4 %
+    op prof tx0:   route      124.3 ns/pkt   0.8 %
+    op prof tx0:   key         43.6 ns/pkt   0.3 %
+    op prof tx0:   seal      2792.2 ns/pkt  17.4 %
+    op prof tx0:   send      5973.1 ns/pkt  37.2 %
+    N prof rx0: 300549 pkts, 56.7 pkts/batch, busy 7756.6 ns/pkt, thread cpu 7789.1 ns/pkt, clock 54.4 ns/read
+    N prof rx0:   recv       388.8 ns/pkt   5.0 %
+    N prof rx0:   demux       24.7 ns/pkt   0.3 %
+    N prof rx0:   open       885.2 ns/pkt  11.4 %
+    N prof rx0:   check       37.6 ns/pkt   0.5 %
+    N prof rx0:   write     6420.4 ns/pkt  82.8 %
+  op plain 1420 0 fwd: sent 0.195 Mpps, delivered 0.195 Mpps (lost 0.0 %)
+  op prof 1420 0 fwd: sent 0.201 Mpps, delivered 0.201 Mpps (lost 0.0 %)
+    op prof tx0: 272713 pkts, 127.3 pkts/batch, busy 18230.5 ns/pkt, thread cpu 11428.8 ns/pkt, clock 52.8 ns/read
+    op prof tx0:   tun read  7613.6 ns/pkt  41.8 %
+    op prof tx0:   route      140.1 ns/pkt   0.8 %
+    op prof tx0:   key         42.7 ns/pkt   0.2 %
+    op prof tx0:   seal      3061.8 ns/pkt  16.8 %
+    op prof tx0:   send      7372.3 ns/pkt  40.4 %
+    N prof rx0: 272391 pkts, 56.8 pkts/batch, busy 8381.0 ns/pkt, thread cpu 8362.1 ns/pkt, clock 65.4 ns/read
+    N prof rx0:   recv       418.4 ns/pkt   5.0 %
+    N prof rx0:   demux       29.1 ns/pkt   0.3 %
+    N prof rx0:   open       962.4 ns/pkt  11.5 %
+    N prof rx0:   check       42.9 ns/pkt   0.5 %
+    N prof rx0:   write     6928.1 ns/pkt  82.7 %
+    N prof tx0:   route      717.9 ns/pkt   1.2 %
+    N prof tx0:   key       1945.6 ns/pkt   3.2 %
+    N prof tx0:   seal      1899.4 ns/pkt   3.1 %
+    N prof tx0:   send     42967.9 ns/pkt  70.4 %
+== op 1420 B -R
+  op plain 1420 50000 -R: sent 0.050 Mpps, delivered 0.048 Mpps (lost 3.6 %)
+  op prof 1420 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.1 %)
+    op prof rx0: 250083 pkts, 34.9 pkts/batch, busy 18887.8 ns/pkt, thread cpu 18171.1 ns/pkt, clock 52.3 ns/read
+    op prof rx0:   recv      2117.3 ns/pkt  11.2 %
+    op prof rx0:   demux      108.9 ns/pkt   0.6 %
+    op prof rx0:   open      2111.6 ns/pkt  11.2 %
+    op prof rx0:   check      129.8 ns/pkt   0.7 %
+    op prof rx0:   write    14420.1 ns/pkt  76.3 %
+    N prof tx0: 250086 pkts, 4.0 pkts/batch, busy 4182.0 ns/pkt, thread cpu 4505.6 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1259.9 ns/pkt  30.1 %
+    N prof tx0:   route       39.7 ns/pkt   0.9 %
+    N prof tx0:   key         45.9 ns/pkt   1.1 %
+    N prof tx0:   seal       674.4 ns/pkt  16.1 %
+    N prof tx0:   send      2162.2 ns/pkt  51.7 %
+  op plain 1420 100000 -R: sent 0.100 Mpps, delivered 0.050 Mpps (lost 50.1 %)
+  op prof 1420 100000 -R: sent 0.100 Mpps, delivered 0.054 Mpps (lost 46.4 %)
+    op prof rx0: 265334 pkts, 30.7 pkts/batch, busy 18909.4 ns/pkt, thread cpu 18527.0 ns/pkt, clock 52.8 ns/read
+    op prof rx0:   recv      2247.7 ns/pkt  11.9 %
+    op prof rx0:   demux      139.0 ns/pkt   0.7 %
+    op prof rx0:   open      2089.2 ns/pkt  11.0 %
+    op prof rx0:   check      128.4 ns/pkt   0.7 %
+    op prof rx0:   write    14305.0 ns/pkt  75.7 %
+    N prof tx0: 500134 pkts, 3.0 pkts/batch, busy 4021.6 ns/pkt, thread cpu 4336.9 ns/pkt, clock 22.5 ns/read
+    N prof tx0:   tun read  1209.0 ns/pkt  30.1 %
+    N prof tx0:   route       37.7 ns/pkt   0.9 %
+  op plain 1420 200000 -R: sent 0.187 Mpps, delivered 0.050 Mpps (lost 73.5 %)
+  op prof 1420 200000 -R: sent 0.188 Mpps, delivered 0.049 Mpps (lost 73.9 %)
+    op prof rx0: 230535 pkts, 25.4 pkts/batch, busy 21532.1 ns/pkt, thread cpu 19065.5 ns/pkt, clock 52.8 ns/read
+    op prof rx0:   recv      2503.0 ns/pkt  11.6 %
+    op prof rx0:   demux      133.9 ns/pkt   0.6 %
+    op prof rx0:   open      2213.7 ns/pkt  10.3 %
+    op prof rx0:   check      145.0 ns/pkt   0.7 %
+    op prof rx0:   write    16536.5 ns/pkt  76.8 %
+    N prof tx0: 887104 pkts, 2.3 pkts/batch, busy 4597.7 ns/pkt, thread cpu 4967.2 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1438.8 ns/pkt  31.3 %
+    N prof tx0:   route       41.6 ns/pkt   0.9 %
+    N prof tx0:   key         52.8 ns/pkt   1.1 %
+  op plain 1420 0 -R: sent 0.334 Mpps, delivered 0.054 Mpps (lost 84.0 %)
+  op prof 1420 0 -R: sent 0.352 Mpps, delivered 0.052 Mpps (lost 85.1 %)
+    op prof rx0: 239637 pkts, 57.7 pkts/batch, busy 21018.5 ns/pkt, thread cpu 18634.8 ns/pkt, clock 52.4 ns/read
+    op prof rx0:   recv      2410.9 ns/pkt  11.5 %
+    op prof rx0:   demux      130.7 ns/pkt   0.6 %
+    op prof rx0:   open      2433.3 ns/pkt  11.6 %
+    N prof tx0: 1401873 pkts, 7.0 pkts/batch, busy 3468.3 ns/pkt, thread cpu 3542.9 ns/pkt, clock 22.6 ns/read
+    N prof tx0:   tun read  1467.3 ns/pkt  42.3 %
+    N prof tx0:   route       33.4 ns/pkt   1.0 %
+    N prof tx0:   key         22.2 ns/pkt   0.6 %
+    N prof tx0:   seal       850.0 ns/pkt  24.5 %
+    N prof tx0:   send      1095.4 ns/pkt  31.6 %
+== mac 64 B fwd
+  mac plain 64 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  mac prof 64 50000 fwd: sent 0.048 Mpps, delivered 0.048 Mpps (lost 0.0 %)
+    mac prof tx0: 227430 pkts, 1.1 pkts/batch, busy 16200.7 ns/pkt, thread cpu 17000.9 ns/pkt, clock 16.0 ns/read
+    mac prof tx0:   tun read  2132.5 ns/pkt  13.2 %
+    mac prof tx0:   route       51.5 ns/pkt   0.3 %
+    mac prof tx0:   key         77.4 ns/pkt   0.5 %
+    mac prof tx0:   seal       109.8 ns/pkt   0.7 %
+    mac prof tx0:   send     13829.5 ns/pkt  85.4 %
+    N prof rx0: 227430 pkts, 1.2 pkts/batch, busy 7583.2 ns/pkt, thread cpu 10043.6 ns/pkt, clock 54.4 ns/read
+    N prof rx0:   recv      1735.6 ns/pkt  22.9 %
+    N prof rx0:   demux      134.2 ns/pkt   1.8 %
+    N prof rx0:   open       193.5 ns/pkt   2.6 %
+    N prof rx0:   check      143.3 ns/pkt   1.9 %
+    N prof rx0:   write     5376.5 ns/pkt  70.9 %
+  mac plain 64 100000 fwd: sent 0.040 Mpps, delivered 0.040 Mpps (lost 0.0 %)
+  mac prof 64 100000 fwd: sent 0.043 Mpps, delivered 0.043 Mpps (lost 0.0 %)
+    mac prof tx0: 147958 pkts, 1.4 pkts/batch, busy 32751.3 ns/pkt, thread cpu 30348.8 ns/pkt, clock 84.0 ns/read
+    mac prof tx0:   tun read  3636.1 ns/pkt  11.1 %
+    mac prof tx0:   route       64.7 ns/pkt   0.2 %
+    mac prof tx0:   key         84.2 ns/pkt   0.3 %
+    mac prof tx0:   seal       132.6 ns/pkt   0.4 %
+    mac prof tx0:   send     28833.8 ns/pkt  88.0 %
+    N prof rx0: 147958 pkts, 1.2 pkts/batch, busy 9141.2 ns/pkt, thread cpu 12109.9 ns/pkt, clock 54.4 ns/read
+    N prof rx0:   recv      2114.1 ns/pkt  23.1 %
+    N prof rx0:   demux      164.6 ns/pkt   1.8 %
+    N prof rx0:   open       244.6 ns/pkt   2.7 %
+    N prof rx0:   check      181.4 ns/pkt   2.0 %
+    N prof rx0:   write     6436.6 ns/pkt  70.4 %
+  mac plain 64 200000 fwd: sent 0.030 Mpps, delivered 0.030 Mpps (lost 0.0 %)
+  mac prof 64 200000 fwd: sent 0.041 Mpps, delivered 0.041 Mpps (lost 0.0 %)
+    mac prof tx0: 144724 pkts, 1.3 pkts/batch, busy 33501.7 ns/pkt, thread cpu 32465.8 ns/pkt, clock 83.0 ns/read
+    mac prof tx0:   tun read  3677.1 ns/pkt  11.0 %
+    mac prof tx0:   route       66.3 ns/pkt   0.2 %
+    mac prof tx0:   key         88.3 ns/pkt   0.3 %
+    mac prof tx0:   seal       134.6 ns/pkt   0.4 %
+    mac prof tx0:   send     29535.4 ns/pkt  88.2 %
+    N prof rx0: 144724 pkts, 1.1 pkts/batch, busy 9594.1 ns/pkt, thread cpu 12551.2 ns/pkt, clock 22.6 ns/read
+    N prof rx0:   recv      2184.8 ns/pkt  22.8 %
+    N prof rx0:   demux      180.5 ns/pkt   1.9 %
+    N prof rx0:   open       251.7 ns/pkt   2.6 %
+    N prof rx0:   check      186.3 ns/pkt   1.9 %
+    N prof rx0:   write     6790.8 ns/pkt  70.8 %
+  mac plain 64 0 fwd: sent 0.039 Mpps, delivered 0.039 Mpps (lost 0.0 %)
+  mac prof 64 0 fwd: sent 0.034 Mpps, delivered 0.034 Mpps (lost 0.0 %)
+    mac prof tx0: 126247 pkts, 1.3 pkts/batch, busy 39147.1 ns/pkt, thread cpu 33241.9 ns/pkt, clock 31.0 ns/read
+    mac prof tx0:   tun read  3570.5 ns/pkt   9.1 %
+    mac prof tx0:   route       64.3 ns/pkt   0.2 %
+    mac prof tx0:   key         92.4 ns/pkt   0.2 %
+    mac prof tx0:   seal       138.5 ns/pkt   0.4 %
+    mac prof tx0:   send     35281.4 ns/pkt  90.1 %
+    N prof rx0: 126247 pkts, 1.1 pkts/batch, busy 9298.8 ns/pkt, thread cpu 12523.4 ns/pkt, clock 46.6 ns/read
+    N prof rx0:   recv      2166.3 ns/pkt  23.3 %
+    N prof rx0:   demux      184.6 ns/pkt   2.0 %
+    N prof rx0:   open       249.3 ns/pkt   2.7 %
+    N prof rx0:   check      190.1 ns/pkt   2.0 %
+    N prof rx0:   write     6508.5 ns/pkt  70.0 %
+== mac 64 B -R
+  mac plain 64 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  mac prof 64 50000 -R: sent 0.051 Mpps, delivered 0.051 Mpps (lost 0.0 %)
+    mac prof rx0: 256040 pkts, 37.2 pkts/batch, busy 9569.2 ns/pkt, thread cpu 5660.9 ns/pkt, clock 85.0 ns/read
+    mac prof rx0:   recv      8673.3 ns/pkt  90.6 %
+    mac prof rx0:   demux       12.4 ns/pkt   0.1 %
+    mac prof rx0:   open        60.5 ns/pkt   0.6 %
+    mac prof rx0:   check       13.5 ns/pkt   0.1 %
+    mac prof rx0:   write      809.4 ns/pkt   8.5 %
+    N prof tx0: 256039 pkts, 2.3 pkts/batch, busy 4542.7 ns/pkt, thread cpu 5157.7 ns/pkt, clock 43.5 ns/read
+    N prof tx0:   tun read  1319.7 ns/pkt  29.1 %
+    N prof tx0:   route       50.9 ns/pkt   1.1 %
+    N prof tx0:   key         76.3 ns/pkt   1.7 %
+    N prof tx0:   seal       120.4 ns/pkt   2.6 %
+    N prof tx0:   send      2975.4 ns/pkt  65.5 %
+  mac plain 64 100000 -R: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+  mac prof 64 100000 -R: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+    mac prof rx0: 499035 pkts, 27.4 pkts/batch, busy 6143.4 ns/pkt, thread cpu 6165.7 ns/pkt, clock 83.0 ns/read
+    mac prof rx0:   recv      5353.4 ns/pkt  87.1 %
+    mac prof rx0:   demux       10.6 ns/pkt   0.2 %
+    mac prof rx0:   open        43.3 ns/pkt   0.7 %
+    mac prof rx0:   check       11.2 ns/pkt   0.2 %
+    mac prof rx0:   write      724.9 ns/pkt  11.8 %
+    N prof tx0: 499212 pkts, 2.0 pkts/batch, busy 4391.3 ns/pkt, thread cpu 4959.1 ns/pkt, clock 65.4 ns/read
+    N prof tx0:   tun read  1255.6 ns/pkt  28.6 %
+    N prof tx0:   route       47.2 ns/pkt   1.1 %
+    N prof tx0:   key         72.1 ns/pkt   1.6 %
+    N prof tx0:   seal       111.9 ns/pkt   2.5 %
+    N prof tx0:   send      2904.6 ns/pkt  66.1 %
+  mac plain 64 200000 -R: sent 0.168 Mpps, delivered 0.139 Mpps (lost 17.1 %)
+  mac prof 64 200000 -R: sent 0.190 Mpps, delivered 0.156 Mpps (lost 18.3 %)
+    mac prof rx0: 691794 pkts, 63.9 pkts/batch, busy 7343.4 ns/pkt, thread cpu 7119.4 ns/pkt, clock 89.0 ns/read
+    mac prof rx0:   recv      6546.4 ns/pkt  89.1 %
+    mac prof rx0:   demux        9.1 ns/pkt   0.1 %
+    mac prof rx0:   open        43.1 ns/pkt   0.6 %
+    mac prof rx0:   check        9.7 ns/pkt   0.1 %
+    mac prof rx0:   write      735.1 ns/pkt  10.0 %
+    N prof tx0: 950559 pkts, 1.7 pkts/batch, busy 3986.3 ns/pkt, thread cpu 4556.5 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1105.5 ns/pkt  27.7 %
+    N prof tx0:   route       44.2 ns/pkt   1.1 %
+  mac plain 64 0 -R: sent 0.263 Mpps, delivered 0.132 Mpps (lost 49.8 %)
+  mac prof 64 0 -R: sent 0.339 Mpps, delivered 0.251 Mpps (lost 25.8 %)
+    mac prof rx0: 277923 pkts, 63.8 pkts/batch, busy 20067.3 ns/pkt, thread cpu 7221.6 ns/pkt, clock 59.0 ns/read
+    mac prof rx0:   recv     19400.1 ns/pkt  96.7 %
+    mac prof rx0:   demux        7.5 ns/pkt   0.0 %
+    mac prof rx0:   open        45.6 ns/pkt   0.2 %
+    mac prof rx0:   check        9.4 ns/pkt   0.0 %
+    mac prof rx0:   write      604.6 ns/pkt   3.0 %
+    N prof tx0: 1686633 pkts, 4.3 pkts/batch, busy 2735.7 ns/pkt, thread cpu 2882.5 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1339.8 ns/pkt  49.0 %
+    N prof tx0:   route       44.3 ns/pkt   1.6 %
+    N prof tx0:   key         31.0 ns/pkt   1.1 %
+    N prof tx0:   seal       131.3 ns/pkt   4.8 %
+    N prof tx0:   send      1189.2 ns/pkt  43.5 %
+== mac 256 B fwd
+  mac plain 256 50000 fwd: sent 0.044 Mpps, delivered 0.044 Mpps (lost 0.0 %)
+  mac prof 256 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    mac prof tx0: 250135 pkts, 1.0 pkts/batch, busy 12654.2 ns/pkt, thread cpu 14083.8 ns/pkt, clock 96.0 ns/read
+    mac prof tx0:   tun read  1580.3 ns/pkt  12.5 %
+    mac prof tx0:   route       43.2 ns/pkt   0.3 %
+    mac prof tx0:   key         65.8 ns/pkt   0.5 %
+    mac prof tx0:   seal       116.6 ns/pkt   0.9 %
+    mac prof tx0:   send     10848.3 ns/pkt  85.7 %
+    N prof rx0: 250135 pkts, 1.3 pkts/batch, busy 7743.6 ns/pkt, thread cpu 10026.5 ns/pkt, clock 36.3 ns/read
+    N prof rx0:   recv      1679.2 ns/pkt  21.7 %
+    N prof rx0:   demux      134.4 ns/pkt   1.7 %
+    N prof rx0:   open       278.5 ns/pkt   3.6 %
+    N prof rx0:   check      135.6 ns/pkt   1.8 %
+    N prof rx0:   write     5516.0 ns/pkt  71.2 %
+  mac plain 256 100000 fwd: sent 0.042 Mpps, delivered 0.042 Mpps (lost 0.0 %)
+  mac prof 256 100000 fwd: sent 0.041 Mpps, delivered 0.041 Mpps (lost 0.0 %)
+    mac prof tx0: 140911 pkts, 1.2 pkts/batch, busy 34281.8 ns/pkt, thread cpu 32248.9 ns/pkt, clock 85.0 ns/read
+    mac prof tx0:   tun read  3989.2 ns/pkt  11.6 %
+    mac prof tx0:   route       79.1 ns/pkt   0.2 %
+    mac prof tx0:   key        102.9 ns/pkt   0.3 %
+    mac prof tx0:   seal       258.5 ns/pkt   0.8 %
+    mac prof tx0:   send     29852.0 ns/pkt  87.1 %
+    N prof rx0: 140911 pkts, 1.1 pkts/batch, busy 9400.5 ns/pkt, thread cpu 12568.6 ns/pkt, clock 93.4 ns/read
+    N prof rx0:   recv      2162.5 ns/pkt  23.0 %
+    N prof rx0:   demux      184.8 ns/pkt   2.0 %
+    N prof rx0:   open       351.9 ns/pkt   3.7 %
+    N prof rx0:   check      185.6 ns/pkt   2.0 %
+    N prof rx0:   write     6515.6 ns/pkt  69.3 %
+  mac plain 256 200000 fwd: sent 0.043 Mpps, delivered 0.043 Mpps (lost 0.0 %)
+  mac prof 256 200000 fwd: sent 0.016 Mpps, delivered 0.016 Mpps (lost 0.0 %)
+    mac prof tx0: 65081 pkts, 1.2 pkts/batch, busy 77861.4 ns/pkt, thread cpu 29716.6 ns/pkt, clock 22.0 ns/read
+    mac prof tx0:   tun read  3542.3 ns/pkt   4.5 %
+    mac prof tx0:   route       69.3 ns/pkt   0.1 %
+    mac prof tx0:   key         92.5 ns/pkt   0.1 %
+    mac prof tx0:   seal       220.2 ns/pkt   0.3 %
+    mac prof tx0:   send     73937.2 ns/pkt  95.0 %
+    N prof rx0: 65081 pkts, 1.2 pkts/batch, busy 10312.4 ns/pkt, thread cpu 13124.3 ns/pkt, clock 93.2 ns/read
+    N prof rx0:   recv      2213.0 ns/pkt  21.5 %
+    N prof rx0:   demux      202.7 ns/pkt   2.0 %
+    N prof rx0:   open       395.6 ns/pkt   3.8 %
+    N prof rx0:   check      180.9 ns/pkt   1.8 %
+    N prof rx0:   write     7320.2 ns/pkt  71.0 %
+  mac plain 256 0 fwd: sent 0.041 Mpps, delivered 0.041 Mpps (lost 0.0 %)
+  mac prof 256 0 fwd: sent 0.041 Mpps, delivered 0.041 Mpps (lost 0.0 %)
+    mac prof tx0: 142049 pkts, 1.2 pkts/batch, busy 33979.2 ns/pkt, thread cpu 32840.5 ns/pkt, clock 84.0 ns/read
+    mac prof tx0:   tun read  3728.4 ns/pkt  11.0 %
+    mac prof tx0:   route       71.7 ns/pkt   0.2 %
+    mac prof tx0:   key        102.2 ns/pkt   0.3 %
+    mac prof tx0:   seal       237.3 ns/pkt   0.7 %
+    mac prof tx0:   send     29839.5 ns/pkt  87.8 %
+    N prof rx0: 142049 pkts, 1.1 pkts/batch, busy 9790.3 ns/pkt, thread cpu 12786.0 ns/pkt, clock 93.2 ns/read
+    N prof rx0:   recv      2203.5 ns/pkt  22.5 %
+    N prof rx0:   demux      189.2 ns/pkt   1.9 %
+    N prof rx0:   open       358.5 ns/pkt   3.7 %
+    N prof rx0:   check      190.5 ns/pkt   1.9 %
+    N prof rx0:   write     6848.8 ns/pkt  70.0 %
+== mac 256 B -R
+  mac plain 256 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  mac prof 256 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    mac prof rx0: 250288 pkts, 19.7 pkts/batch, busy 9801.0 ns/pkt, thread cpu 10132.8 ns/pkt, clock 37.0 ns/read
+    mac prof rx0:   recv      8627.9 ns/pkt  88.0 %
+    mac prof rx0:   demux       20.6 ns/pkt   0.2 %
+    mac prof rx0:   open       149.1 ns/pkt   1.5 %
+    mac prof rx0:   check       21.2 ns/pkt   0.2 %
+    mac prof rx0:   write      982.2 ns/pkt  10.0 %
+    N prof tx0: 250287 pkts, 3.0 pkts/batch, busy 3685.2 ns/pkt, thread cpu 4152.9 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1138.2 ns/pkt  30.9 %
+    N prof tx0:   route       43.3 ns/pkt   1.2 %
+    N prof tx0:   key         59.3 ns/pkt   1.6 %
+    N prof tx0:   seal       191.3 ns/pkt   5.2 %
+    N prof tx0:   send      2253.2 ns/pkt  61.1 %
+  mac plain 256 100000 -R: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+  mac prof 256 100000 -R: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.2 %)
+    mac prof rx0: 499412 pkts, 30.9 pkts/batch, busy 6547.8 ns/pkt, thread cpu 5739.0 ns/pkt, clock 32.0 ns/read
+    mac prof rx0:   recv      5576.0 ns/pkt  85.2 %
+    mac prof rx0:   demux       15.0 ns/pkt   0.2 %
+    mac prof rx0:   open        97.4 ns/pkt   1.5 %
+    mac prof rx0:   check       13.5 ns/pkt   0.2 %
+    mac prof rx0:   write      845.9 ns/pkt  12.9 %
+    N prof tx0: 499656 pkts, 1.8 pkts/batch, busy 4505.3 ns/pkt, thread cpu 5067.9 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1198.2 ns/pkt  26.6 %
+    N prof tx0:   route       46.6 ns/pkt   1.0 %
+    N prof tx0:   key         78.1 ns/pkt   1.7 %
+    N prof tx0:   seal       192.4 ns/pkt   4.3 %
+    N prof tx0:   send      2990.0 ns/pkt  66.4 %
+  mac plain 256 200000 -R: sent 0.193 Mpps, delivered 0.128 Mpps (lost 33.4 %)
+  mac prof 256 200000 -R: sent 0.188 Mpps, delivered 0.139 Mpps (lost 26.4 %)
+    mac prof rx0: 240243 pkts, 58.3 pkts/batch, busy 22317.5 ns/pkt, thread cpu 6936.0 ns/pkt, clock 85.0 ns/read
+    mac prof rx0:   recv     20129.6 ns/pkt  90.2 %
+    mac prof rx0:   demux        9.1 ns/pkt   0.0 %
+    mac prof rx0:   open        92.6 ns/pkt   0.4 %
+    mac prof rx0:   check       11.1 ns/pkt   0.0 %
+    mac prof rx0:   write     2075.1 ns/pkt   9.3 %
+    N prof tx0: 933004 pkts, 2.0 pkts/batch, busy 4160.7 ns/pkt, thread cpu 4664.0 ns/pkt, clock 93.2 ns/read
+    N prof tx0:   tun read  1374.7 ns/pkt  33.0 %
+    N prof tx0:   route       53.7 ns/pkt   1.3 %
+    N prof tx0:   key         66.4 ns/pkt   1.6 %
+    N prof tx0:   seal       228.9 ns/pkt   5.5 %
+    N prof tx0:   send      2437.0 ns/pkt  58.6 %
+  mac plain 256 0 -R: sent 0.300 Mpps, delivered 0.120 Mpps (lost 59.9 %)
+  mac prof 256 0 -R: sent 0.321 Mpps, delivered 0.112 Mpps (lost 65.2 %)
+    mac prof rx0: 551568 pkts, 63.9 pkts/batch, busy 9085.6 ns/pkt, thread cpu 8997.6 ns/pkt, clock 86.0 ns/read
+    mac prof rx0:   recv      8443.3 ns/pkt  92.9 %
+    mac prof rx0:   demux        7.0 ns/pkt   0.1 %
+    mac prof rx0:   open        71.3 ns/pkt   0.8 %
+    mac prof rx0:   check        8.2 ns/pkt   0.1 %
+    mac prof rx0:   write      555.9 ns/pkt   6.1 %
+    N prof tx0: 1590488 pkts, 4.3 pkts/batch, busy 2868.0 ns/pkt, thread cpu 3014.2 ns/pkt, clock 93.2 ns/read
+    N prof tx0:   tun read  1340.6 ns/pkt  46.7 %
+== mac 1420 B fwd
+  mac plain 1420 50000 fwd: sent 0.026 Mpps, delivered 0.026 Mpps (lost 0.0 %)
+  mac prof 1420 50000 fwd: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    mac prof tx0: 250250 pkts, 1.0 pkts/batch, busy 13309.6 ns/pkt, thread cpu 14571.0 ns/pkt, clock 84.0 ns/read
+    mac prof tx0:   tun read  1875.4 ns/pkt  14.1 %
+    mac prof tx0:   route       44.9 ns/pkt   0.3 %
+    mac prof tx0:   key         69.9 ns/pkt   0.5 %
+    mac prof tx0:   seal       319.3 ns/pkt   2.4 %
+    mac prof tx0:   send     11000.1 ns/pkt  82.6 %
+    N prof rx0: 250247 pkts, 1.4 pkts/batch, busy 8085.7 ns/pkt, thread cpu 10330.4 ns/pkt, clock 93.4 ns/read
+    N prof rx0:   recv      1609.0 ns/pkt  19.9 %
+    N prof rx0:   demux      122.2 ns/pkt   1.5 %
+    N prof rx0:   open       668.8 ns/pkt   8.3 %
+    N prof rx0:   check      122.9 ns/pkt   1.5 %
+    N prof rx0:   write     5562.8 ns/pkt  68.8 %
+  mac plain 1420 100000 fwd: sent 0.080 Mpps, delivered 0.080 Mpps (lost 0.0 %)
+  mac prof 1420 100000 fwd: sent 0.079 Mpps, delivered 0.079 Mpps (lost 0.0 %)
+    mac prof tx0: 156005 pkts, 1.1 pkts/batch, busy 30877.3 ns/pkt, thread cpu 30409.9 ns/pkt, clock 86.0 ns/read
+    mac prof tx0:   tun read  3828.0 ns/pkt  12.4 %
+    mac prof tx0:   route       65.9 ns/pkt   0.2 %
+    mac prof tx0:   key         93.6 ns/pkt   0.3 %
+    mac prof tx0:   seal       558.2 ns/pkt   1.8 %
+    mac prof tx0:   send     26331.7 ns/pkt  85.3 %
+    N prof rx0: 156002 pkts, 1.2 pkts/batch, busy 10484.1 ns/pkt, thread cpu 13209.3 ns/pkt, clock 40.8 ns/read
+    N prof rx0:   recv      2201.9 ns/pkt  21.0 %
+    N prof rx0:   demux      163.5 ns/pkt   1.6 %
+    N prof rx0:   open       884.2 ns/pkt   8.4 %
+    N prof rx0:   check      176.1 ns/pkt   1.7 %
+    N prof rx0:   write     7058.5 ns/pkt  67.3 %
+  mac plain 1420 200000 fwd: sent 0.082 Mpps, delivered 0.082 Mpps (lost 0.0 %)
+  mac prof 1420 200000 fwd: sent 0.078 Mpps, delivered 0.078 Mpps (lost 0.0 %)
+    mac prof tx0: 136839 pkts, 1.2 pkts/batch, busy 35117.5 ns/pkt, thread cpu 34305.2 ns/pkt, clock 26.0 ns/read
+    mac prof tx0:   tun read  4272.7 ns/pkt  12.2 %
+    mac prof tx0:   route       78.7 ns/pkt   0.2 %
+    mac prof tx0:   key        104.3 ns/pkt   0.3 %
+    mac prof tx0:   seal       610.1 ns/pkt   1.7 %
+    mac prof tx0:   send     30051.8 ns/pkt  85.6 %
+    N prof rx0: 136839 pkts, 1.1 pkts/batch, busy 10339.9 ns/pkt, thread cpu 13333.1 ns/pkt, clock 36.3 ns/read
+    N prof rx0:   recv      2218.2 ns/pkt  21.5 %
+    N prof rx0:   demux      186.3 ns/pkt   1.8 %
+    N prof rx0:   open       871.5 ns/pkt   8.4 %
+    N prof rx0:   check      184.8 ns/pkt   1.8 %
+    N prof rx0:   write     6879.1 ns/pkt  66.5 %
+  mac plain 1420 0 fwd: sent 0.079 Mpps, delivered 0.079 Mpps (lost 0.0 %)
+  mac prof 1420 0 fwd: sent 0.080 Mpps, delivered 0.080 Mpps (lost 0.0 %)
+    mac prof tx0: 138743 pkts, 1.2 pkts/batch, busy 34770.9 ns/pkt, thread cpu 34459.3 ns/pkt, clock 26.0 ns/read
+    mac prof tx0:   tun read  4184.1 ns/pkt  12.0 %
+    mac prof tx0:   route       73.1 ns/pkt   0.2 %
+    mac prof tx0:   key        101.7 ns/pkt   0.3 %
+    mac prof tx0:   seal       596.5 ns/pkt   1.7 %
+    mac prof tx0:   send     29815.5 ns/pkt  85.7 %
+    N prof rx0: 138743 pkts, 1.1 pkts/batch, busy 10728.0 ns/pkt, thread cpu 13624.0 ns/pkt, clock 35.0 ns/read
+    N prof rx0:   recv      2273.5 ns/pkt  21.2 %
+    N prof rx0:   demux      186.3 ns/pkt   1.7 %
+    N prof rx0:   open       899.6 ns/pkt   8.4 %
+    N prof rx0:   check      189.6 ns/pkt   1.8 %
+    N prof rx0:   write     7179.0 ns/pkt  66.9 %
+== mac 1420 B -R
+  mac plain 1420 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+  mac prof 1420 50000 -R: sent 0.050 Mpps, delivered 0.050 Mpps (lost 0.0 %)
+    mac prof rx0: 250279 pkts, 16.2 pkts/batch, busy 6924.6 ns/pkt, thread cpu 7213.4 ns/pkt, clock 53.0 ns/read
+    mac prof rx0:   recv      5997.0 ns/pkt  86.6 %
+    mac prof rx0:   demux       12.8 ns/pkt   0.2 %
+    mac prof rx0:   open       235.8 ns/pkt   3.4 %
+    mac prof rx0:   check       12.8 ns/pkt   0.2 %
+    mac prof rx0:   write      666.1 ns/pkt   9.6 %
+    N prof tx0: 250286 pkts, 3.2 pkts/batch, busy 4584.9 ns/pkt, thread cpu 4978.0 ns/pkt, clock 93.4 ns/read
+    N prof tx0:   tun read  1315.9 ns/pkt  28.7 %
+    N prof tx0:   route       41.7 ns/pkt   0.9 %
+    N prof tx0:   key         53.1 ns/pkt   1.2 %
+  mac plain 1420 100000 -R: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+  mac prof 1420 100000 -R: sent 0.100 Mpps, delivered 0.100 Mpps (lost 0.0 %)
+    mac prof rx0: 499936 pkts, 25.6 pkts/batch, busy 6448.7 ns/pkt, thread cpu 6047.5 ns/pkt, clock 45.0 ns/read
+    mac prof rx0:   recv      5165.9 ns/pkt  80.1 %
+    mac prof rx0:   demux       14.2 ns/pkt   0.2 %
+    mac prof rx0:   open       280.7 ns/pkt   4.4 %
+    mac prof rx0:   check       13.4 ns/pkt   0.2 %
+    mac prof rx0:   write      974.5 ns/pkt  15.1 %
+    N prof tx0: 500014 pkts, 2.1 pkts/batch, busy 4704.8 ns/pkt, thread cpu 5162.1 ns/pkt, clock 32.6 ns/read
+    N prof tx0:   tun read  1262.4 ns/pkt  26.8 %
+    N prof tx0:   route       42.0 ns/pkt   0.9 %
+    N prof tx0:   key         63.6 ns/pkt   1.4 %
+    N prof tx0:   seal       603.1 ns/pkt  12.8 %
+    N prof tx0:   send      2733.8 ns/pkt  58.1 %
+  mac plain 1420 200000 -R: sent 0.195 Mpps, delivered 0.123 Mpps (lost 36.8 %)
+  mac prof 1420 200000 -R: sent 0.200 Mpps, delivered 0.108 Mpps (lost 46.0 %)
+    mac prof rx0: 532702 pkts, 52.9 pkts/batch, busy 9444.5 ns/pkt, thread cpu 7556.3 ns/pkt, clock 25.0 ns/read
+    mac prof rx0:   recv      7943.2 ns/pkt  84.1 %
+    mac prof rx0:   demux       11.1 ns/pkt   0.1 %
+    mac prof rx0:   open       291.6 ns/pkt   3.1 %
+    mac prof rx0:   check       11.3 ns/pkt   0.1 %
+    mac prof rx0:   write     1187.2 ns/pkt  12.6 %
+    N prof tx0: 893849 pkts, 2.8 pkts/batch, busy 4812.8 ns/pkt, thread cpu 5116.2 ns/pkt, clock 61.1 ns/read
+    N prof tx0:   tun read  1629.4 ns/pkt  33.9 %
+    N prof tx0:   route       45.1 ns/pkt   0.9 %
+    N prof tx0:   key         47.5 ns/pkt   1.0 %
+    N prof tx0:   seal       873.6 ns/pkt  18.2 %
+    N prof tx0:   send      2217.3 ns/pkt  46.1 %
+  mac plain 1420 0 -R: sent 0.255 Mpps, delivered 0.135 Mpps (lost 46.8 %)
+  mac prof 1420 0 -R: sent 0.237 Mpps, delivered 0.128 Mpps (lost 45.9 %)
+    mac prof rx0: 615248 pkts, 63.9 pkts/batch, busy 8130.7 ns/pkt, thread cpu 7802.0 ns/pkt, clock 44.0 ns/read
+    mac prof rx0:   recv      6988.4 ns/pkt  86.0 %
+    mac prof rx0:   demux       10.1 ns/pkt   0.1 %
+    mac prof rx0:   open       265.2 ns/pkt   3.3 %
+    mac prof rx0:   check       10.5 ns/pkt   0.1 %
+    mac prof rx0:   write      856.5 ns/pkt  10.5 %
+    N prof tx0: 935826 pkts, 2.6 pkts/batch, busy 4886.6 ns/pkt, thread cpu 5199.1 ns/pkt, clock 22.5 ns/read
+    N prof tx0:   tun read  1617.7 ns/pkt  33.1 %
+    N prof tx0:   route       44.8 ns/pkt   0.9 %
+    N prof tx0:   key         47.3 ns/pkt   1.0 %
+    N prof tx0:   seal       889.3 ns/pkt  18.2 %
+    N prof tx0:   send      2287.5 ns/pkt  46.8 %
