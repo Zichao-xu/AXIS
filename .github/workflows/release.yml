@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: brew list openssl@3 >/dev/null || brew install openssl@3
-      - run: make -C core -j"$(sysctl -n hw.ncpu)" test
+      - run: make -C core -j"$(sysctl -n hw.ncpu)" all test
       - run: cp core/build/axis-tun axis-tun-macos-arm64
       - uses: actions/upload-artifact@v5
         with: { name: macos-arm64, path: axis-tun-macos-arm64 }
