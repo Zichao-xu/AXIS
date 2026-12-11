@@ -14,7 +14,7 @@
 #define AXIS_TAG_LEN 16
 
 typedef struct axis_aead {
-    _Alignas(16) uint8_t opaque[640];
+    _Alignas(16) uint8_t opaque[1024];
 } axis_aead;
 
 int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]); // 0 on success

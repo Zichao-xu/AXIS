@@ -105,8 +105,28 @@ static void test_aead(void) {
         axis_aead_seal(&a, ctr, ad, 16, ct, pt, n, tag);
         CHECK(memcmp(ct, eref, n) == 0 && memcmp(tag, et, 16) == 0);
     }
+    // short packets with every AAD shape the whole-packet path takes (0..16 bytes)
+    static const size_t als[] = {0, 1, 13, 15, 16};
+    for (size_t n = 0; n <= 300; n++)
+        for (size_t ai = 0; ai < sizeof als / sizeof *als; ai++) {
+            size_t al = als[ai];
+            uint64_t ctr = 0x0102030405060708ULL ^ (n << 8) ^ al;
+            uint8_t nonce[12] = {0}, et[16], eref[300], adv[16];
+            for (int i = 0; i < 8; i++) nonce[4 + i] = (uint8_t)(ctr >> (8 * i));
+            fill(pt, n, (uint32_t)(n * 3 + al));
+            fill(adv, al, (uint32_t)(n + 5));
+            int l;
+            EVP_EncryptInit_ex(e, NULL, NULL, NULL, nonce);
+            if (al) EVP_EncryptUpdate(e, NULL, &l, adv, (int)al);
+            EVP_EncryptUpdate(e, eref, &l, pt, (int)n);
+            EVP_EncryptFinal_ex(e, eref + l, &l);
+            EVP_CIPHER_CTX_ctrl(e, EVP_CTRL_AEAD_GET_TAG, 16, et);
+            axis_aead_seal(&a, ctr, adv, al, ct, pt, n, tag);
+            CHECK(memcmp(ct, eref, n) == 0 && memcmp(tag, et, 16) == 0);
+            CHECK(axis_aead_open(&a, ctr, adv, al, back, ct, n, tag) == 0 && memcmp(back, pt, n) == 0);
+        }
     EVP_CIPHER_CTX_free(e);
-    printf("  aead: matches OpenSSL EVP for 0..9000 bytes\n");
+    printf("  aead: matches OpenSSL EVP for 0..9000 bytes, and 0..300 bytes with AAD of 0, 1, 13, 15, 16 bytes\n");
 #endif
     axis_aead_wipe(&a);
 }
