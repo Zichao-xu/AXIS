@@ -1,0 +1,44 @@
+--- a/crypto/modes/asm/aes-gcm-avx512.pl
++++ b/crypto/modes/asm/aes-gcm-avx512.pl
+@@ -105,8 +105,6 @@
+ 
+ # ; Mapping key length -> AES rounds count
+ my %aes_rounds = (
+-  128 => 9,
+-  192 => 11,
+   256 => 13);
+ 
+ # ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+@@ -3345,10 +3343,6 @@
+         # ; load number of rounds from AES_KEY structure (offset in bytes is
+         # ; size of the |rd_key| buffer)
+         mov             `4*15*4`($AES_KEY),@{[DWORD($GPR1)]}
+-        cmp             \$9,@{[DWORD($GPR1)]}
+-        je              .Laes_128_${label_suffix}
+-        cmp             \$11,@{[DWORD($GPR1)]}
+-        je              .Laes_192_${label_suffix}
+         cmp             \$13,@{[DWORD($GPR1)]}
+         je              .Laes_256_${label_suffix}
+         jmp             .Lexit_aes_${label_suffix}
+@@ -4540,10 +4534,6 @@
+         # ; load number of rounds from AES_KEY structure (offset in bytes is
+         # ; size of the |rd_key| buffer)
+         mov             `4*15*4`($arg1),%eax
+-        cmp             \$9,%eax
+-        je              .Laes_gcm_encrypt_128_avx512
+-        cmp             \$11,%eax
+-        je              .Laes_gcm_encrypt_192_avx512
+         cmp             \$13,%eax
+         je              .Laes_gcm_encrypt_256_avx512
+         xor             %eax,%eax
+@@ -4625,10 +4615,6 @@
+         # ; load number of rounds from AES_KEY structure (offset in bytes is
+         # ; size of the |rd_key| buffer)
+         mov             `4*15*4`($arg1),%eax
+-        cmp             \$9,%eax
+-        je              .Laes_gcm_decrypt_128_avx512
+-        cmp             \$11,%eax
+-        je              .Laes_gcm_decrypt_192_avx512
+         cmp             \$13,%eax
+         je              .Laes_gcm_decrypt_256_avx512
+         xor             %eax,%eax

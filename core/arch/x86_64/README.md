@@ -7,7 +7,9 @@ Source: OpenSSL 3.5.10 perlasm (tag `openssl-3.5.10`, tarball SHA-256 `809c73022
 | `crypto/aes/asm/aesni-x86_64.pl` | `aesni-x86_64-{elf,macosx}.S` | key schedule, single blocks, CTR (all tiers) |
 | `crypto/modes/asm/ghash-x86_64.pl` | `ghash-x86_64-*.S` | GHASH with PCLMULQDQ (tier 1) and AVX (tier 2) |
 | `crypto/modes/asm/aesni-gcm-x86_64.pl` | `aesni-gcm-x86_64-*.S` | stitched AES-CTR + GHASH, AVX + MOVBE (tier 2) |
-| `crypto/modes/asm/aes-gcm-avx512.pl` | `aes-gcm-avx512-*.S` | VAES + VPCLMULQDQ on AVX-512 (tier 3) |
+| `crypto/modes/asm/aes-gcm-avx512.pl` with [`aes-gcm-avx512-256only.patch`](aes-gcm-avx512-256only.patch) | `aes-gcm-avx512-*.S` | VAES + VPCLMULQDQ on AVX-512 (tier 3), 256-bit keys only |
+
+The patch keeps only the 256-bit key code (AXIS uses no other key size): the upstream generator unrolls every path for 128-, 192- and 256-bit keys, which tripled the file (136k lines, 750 KB of code) for nothing. With another key size the functions return without output.
 
 Generate with `CC=clang perl -I crypto/perlasm <generator>.pl elf|macosx <out>.S`, then prefix every global symbol with `axis_` (one Perl substitution over the `.globl` names and `OPENSSL_ia32cap_P`), so a program can link AXIS and OpenSSL together, and append `.section .note.GNU-stack,"",@progbits` to the ELF files (non-executable stack; OpenSSL passes this as an assembler flag instead). Windows (`mingw64` or `nasm`) output is added with the Windows platform. License: Apache-2.0.
 
