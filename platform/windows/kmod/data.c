@@ -159,6 +159,10 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
         L->MiniportReserved[0] = W;
         NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
         NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
+        NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
+            (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
+        Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
+        Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
         *Tail = L, Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
         Up++;
         InterlockedAdd64(&A->RxBytes, It[i].Len);

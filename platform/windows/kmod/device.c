@@ -8,6 +8,7 @@
 #define AXIS_NDIS_MAX ((NDIS_MINIPORT_MAJOR_VERSION << 16) | NDIS_MINIPORT_MINOR_VERSION)
 
 static NDIS_HANDLE MiniportDriverHandle;
+static ULONG NdisVersion;
 AXIS_ADAPTER *volatile AxisAdapter;
 
 static NDIS_OID SupportedOids[] = {
@@ -34,6 +35,48 @@ static VOID IndicateLink(AXIS_ADAPTER *A, NDIS_MEDIA_CONNECT_STATE State)
                                    .StatusBuffer = &Link,
                                    .StatusBufferSize = sizeof(Link) };
     NdisMIndicateStatusEx(A->MiniportAdapterHandle, &Ind);
+}
+
+// Receive checksum offload: packets that opened are authenticated end to end, so the stack need
+// not verify their checksums again (as wireguard-nt). Revision ladder as wireguard-nt's.
+static NDIS_STATUS SetOffload(NDIS_HANDLE H)
+{
+    ULONG V = NdisVersion;
+    NDIS_OFFLOAD O = {
+        .Header = { .Type = NDIS_OBJECT_TYPE_OFFLOAD,
+                    .Revision = V < NDIS_RUNTIME_VERSION_670   ? NDIS_OFFLOAD_REVISION_4
+                                : V < NDIS_RUNTIME_VERSION_683 ? NDIS_OFFLOAD_REVISION_5
+                                : V < NDIS_RUNTIME_VERSION_685 ? NDIS_OFFLOAD_REVISION_6
+                                : V < NDIS_RUNTIME_VERSION_689 ? NDIS_OFFLOAD_REVISION_7
+                                                               : NDIS_OFFLOAD_REVISION_8,
+                    .Size = V < NDIS_RUNTIME_VERSION_670   ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_4
+                            : V < NDIS_RUNTIME_VERSION_683 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_5
+                            : V < NDIS_RUNTIME_VERSION_685 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_6
+                            : V < NDIS_RUNTIME_VERSION_689 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_7
+                                                           : NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_8 },
+        .Checksum = { .IPv4Receive = { .IpOptionsSupported = NDIS_OFFLOAD_SUPPORTED,
+                                       .TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED,
+                                       .TcpChecksum = NDIS_OFFLOAD_SUPPORTED,
+                                       .UdpChecksum = NDIS_OFFLOAD_SUPPORTED,
+                                       .IpChecksum = NDIS_OFFLOAD_SUPPORTED },
+                      .IPv6Receive = { .IpExtensionHeadersSupported = NDIS_OFFLOAD_SUPPORTED,
+                                       .TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED,
+                                       .TcpChecksum = NDIS_OFFLOAD_SUPPORTED,
+                                       .UdpChecksum = NDIS_OFFLOAD_SUPPORTED } },
+    };
+    NDIS_TCP_CONNECTION_OFFLOAD C = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
+                                                  .Revision = NDIS_TCP_CONNECTION_OFFLOAD_REVISION_1,
+                                                  .Size = NDIS_SIZEOF_TCP_CONNECTION_OFFLOAD_REVISION_1 } };
+    NDIS_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES A = {
+        .Header = { .Type = NDIS_OBJECT_TYPE_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES,
+                    .Revision = NDIS_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES_REVISION_1,
+                    .Size = NDIS_SIZEOF_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES_REVISION_1 },
+        .DefaultOffloadConfiguration = &O,
+        .HardwareOffloadCapabilities = &O,
+        .DefaultTcpConnectionOffloadConfiguration = &C,
+        .TcpConnectionOffloadHardwareCapabilities = &C,
+    };
+    return NdisMSetMiniportAttributes(H, (PNDIS_MINIPORT_ADAPTER_ATTRIBUTES)&A);
 }
 
 static MINIPORT_INITIALIZE InitializeEx;
@@ -104,6 +147,9 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
         .PowerManagementCapabilitiesEx = &Pm,
     };
     Status = NdisMSetMiniportAttributes(MiniportAdapterHandle, (PNDIS_MINIPORT_ADAPTER_ATTRIBUTES)&Gen);
+    if (Status != NDIS_STATUS_SUCCESS)
+        goto fail;
+    Status = SetOffload(MiniportAdapterHandle);
     if (Status != NDIS_STATUS_SUCCESS)
         goto fail;
     InterlockedCompareExchangePointer((PVOID *)&AxisAdapter, A, NULL);
@@ -332,6 +378,7 @@ NTSTATUS AxisDeviceDriverEntry(DRIVER_OBJECT *DriverObject, UNICODE_STRING *Regi
         return NDIS_STATUS_UNSUPPORTED_REVISION;
     if (V > AXIS_NDIS_MAX)
         V = AXIS_NDIS_MAX;
+    NdisVersion = V;
     NDIS_MINIPORT_DRIVER_CHARACTERISTICS M = {
         .Header = { .Type = NDIS_OBJECT_TYPE_MINIPORT_DRIVER_CHARACTERISTICS,
                     .Revision = NDIS_MINIPORT_DRIVER_CHARACTERISTICS_REVISION_2,
