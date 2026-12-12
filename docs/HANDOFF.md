@@ -51,7 +51,7 @@ Per link: a week of daily use with no manual restart; rekeying, sleep and wake, 
 
 ## Windows kernel data path (D010, branch `winkm`)
 
-Step 1 done: NDIS 6 miniport skeleton after wireguard-nt (`platform/windows/kmod`: virtual IP adapter, attributes, OIDs; drops packets), built and test-signed in CI (`windows-driver` workflow; artifact axis.sys + INF + catalog; INF checked with the x64 infverif because the WDK's MSBuild step cannot load its x86 DLL on the runner). Not loaded on a machine yet: the owner's Windows test machine was offline on 2026-12-12; test signing there is approved. Next: load and bring the adapter up on the test machine (`bcdedit /set testsigning on`, Secure Boot off), then step 2 (WSK UDP, seal / open, IOCTL keys from a test tool).
+Step 1 done: NDIS 6 miniport skeleton after wireguard-nt (`platform/windows/kmod`: virtual IP adapter, attributes, OIDs; drops packets), built and test-signed in CI (`windows-driver` workflow; artifact axis.sys + INF + catalog; INF checked with the x64 infverif because the WDK's MSBuild step cannot load its x86 DLL on the runner). Loaded on the owner's Windows test machine (Windows 11 IoT Enterprise LTSC 24H2, x64, Ryzen 9 7945HX; Secure Boot and HVCI already off, BitLocker off) on 2026-12-12: test signing on, CI test certificate trusted, package imported, one root-enumerated `Axis` device created (SetupAPI, as devcon install). Adapter "AXIS Tunnel" up (100 Gbps, MTU 1420, medium IP), service running, disable / enable cycles cleanly, no bugcheck. Packet counters read 0 because OID_GEN_STATISTICS is not answered yet. Next: OID_GEN_STATISTICS, then step 2 (WSK UDP, seal / open, IOCTL keys from a test tool).
 
 ## Later
 
