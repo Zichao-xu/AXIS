@@ -1,0 +1,181 @@
+// axis-static: a Linux AXIS peer with static session keys, for measuring the kernel data paths
+// (D009, D010) without the handshake. Core dataplane.c and AEAD; TUN on one side, UDP on the
+// other; one thread each way, batched with recvmmsg / sendmmsg, TUN TSO / GRO through the core's
+// offload.c as axis-tun does (E011). Test tool, not for deployment.
+//   axis-static -l PORT -t TXKEY -r RXKEY -i LOCAL_INDEX -j REMOTE_INDEX -e PEER_IP:PORT -a LOCAL_IP -p PEER_IP
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <linux/if.h>
+#include <linux/if_tun.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "axis/dataplane.h"
+#include "axis/offload.h"
+
+#define BATCH 64
+#define SEGS 96 // segments per send batch: a 64 KB TSO read is 47 at MTU 1420
+#include <sys/uio.h>
+#define MTU 1420
+
+static axis_keypair kp;
+static int tun, sock;
+static struct sockaddr_in peer;
+static volatile unsigned long long txp, rxp, rxbad;
+
+static int hex(const char *s, uint8_t *o) {
+    if (strlen(s) != 64) return -1;
+    for (int i = 0; i < 32; i++) if (sscanf(s + 2 * i, "%2hhx", &o[i]) != 1) return -1;
+    return 0;
+}
+
+static void *tx_loop(void *arg) {
+    (void)arg;
+    static uint8_t big[65536 + AXIS_VNET_HDR_LEN], seg[SEGS][MTU + AXIS_OVERHEAD + 64];
+    uint8_t *outs[SEGS];
+    uint32_t lens[SEGS];
+    axis_buf b[SEGS];
+    struct mmsghdr m[SEGS];
+    struct iovec iov[SEGS];
+    axis_aead aead;
+    axis_aead_copy(&aead, &kp.tx);
+    for (int i = 0; i < SEGS; i++) outs[i] = seg[i] + AXIS_HDR_LEN;
+    for (;;) {
+        size_t n = 0;
+        int first = 1;
+        while (SEGS - n >= 48) { // room for one more 64 KB read
+            if (!first) {
+                struct pollfd pf = { .fd = tun, .events = POLLIN };
+                if (poll(&pf, 1, 0) <= 0) break;
+            }
+            first = 0;
+            ssize_t r = read(tun, big, sizeof big);
+            if (r <= AXIS_VNET_HDR_LEN) break;
+            axis_vnet_hdr vh;
+            memcpy(&vh, big, sizeof vh);
+            int k = axis_gso_split(&vh, big + AXIS_VNET_HDR_LEN, (size_t)r - AXIS_VNET_HDR_LEN, outs + n, lens + n, SEGS - n, MTU + 64);
+            if (k > 0) n += (size_t)k;
+        }
+        for (size_t i = 0; i < n; i++) b[i].data = seg[i], b[i].len = lens[i], b[i].cap = lens[i] + AXIS_OVERHEAD;
+        size_t s = axis_seal_batch_on(&kp, &aead, 1, b, n);
+        for (size_t i = 0; i < s; i++) {
+            iov[i].iov_base = b[i].data, iov[i].iov_len = b[i].len;
+            memset(&m[i], 0, sizeof m[i]);
+            m[i].msg_hdr.msg_iov = &iov[i], m[i].msg_hdr.msg_iovlen = 1;
+            m[i].msg_hdr.msg_name = &peer, m[i].msg_hdr.msg_namelen = sizeof peer;
+        }
+        for (size_t done = 0; done < s;) {
+            int k = sendmmsg(sock, m + done, (unsigned)(s - done), 0);
+            if (k <= 0) break;
+            done += (size_t)k;
+        }
+        txp += s;
+    }
+    return NULL;
+}
+
+static void *rx_loop(void *arg) {
+    (void)arg;
+    static uint8_t buf[BATCH][65536];
+    struct mmsghdr m[BATCH];
+    struct iovec iov[BATCH];
+    struct sockaddr_in from[BATCH];
+    axis_aead aead;
+    axis_aead_copy(&aead, &kp.rx);
+    for (int i = 0; i < BATCH; i++) {
+        iov[i].iov_base = buf[i], iov[i].iov_len = sizeof buf[i];
+        memset(&m[i], 0, sizeof m[i]);
+        m[i].msg_hdr.msg_iov = &iov[i], m[i].msg_hdr.msg_iovlen = 1;
+        m[i].msg_hdr.msg_name = &from[i];
+    }
+    for (;;) {
+        for (int i = 0; i < BATCH; i++) m[i].msg_hdr.msg_namelen = sizeof from[i];
+        int n = recvmmsg(sock, m, BATCH, MSG_WAITFORONE, NULL);
+        if (n <= 0) continue;
+        axis_buf b[BATCH];
+        uint8_t st[BATCH];
+        int k = 0;
+        for (int i = 0; i < n; i++)
+            if (m[i].msg_len >= AXIS_OVERHEAD && buf[i][0] == AXIS_MSG_DATA)
+                b[k].data = buf[i], b[k].len = m[i].msg_len, b[k].cap = m[i].msg_len, k++;
+        axis_open_batch_on(&kp, &aead, b, (size_t)k, st);
+        uint8_t *pk[BATCH];
+        uint32_t pl[BATCH];
+        int np = 0;
+        for (int i = 0; i < k; i++) {
+            if (st[i] != AXIS_OK || b[i].len == 0) { rxbad += st[i] != AXIS_OK; continue; }
+            if (b[i].data[15] == 0) peer.sin_addr = from[i].sin_addr, peer.sin_port = from[i].sin_port; // lane 0
+            pk[np] = b[i].data + AXIS_HDR_LEN, pl[np++] = b[i].len;
+        }
+        axis_gro_group grp[BATCH];
+        uint16_t next[BATCH];
+        size_t ng = axis_gro(pk, pl, (size_t)np, 0, grp, next); // coalesced TCP: one TUN write per run
+        for (size_t g = 0; g < ng; g++) {
+            struct iovec wv[BATCH + 2];
+            int w = 0;
+            wv[w++] = (struct iovec){ &grp[g].vh, AXIS_VNET_HDR_LEN };
+            wv[w++] = (struct iovec){ pk[grp[g].head], pl[grp[g].head] };
+            for (uint16_t x = next[grp[g].head]; x != AXIS_GRO_END; x = next[x])
+                wv[w++] = (struct iovec){ pk[x] + grp[g].hdrlen, pl[x] - grp[g].hdrlen };
+            if (writev(tun, wv, w) > 0) rxp += grp[g].count;
+        }
+    }
+    return NULL;
+}
+
+int main(int argc, char **argv) {
+    uint8_t tk[32], rk[32];
+    int port = 0, opt;
+    unsigned li = 0, ri = 0;
+    const char *ep = NULL, *la = NULL, *pa = NULL;
+    while ((opt = getopt(argc, argv, "l:t:r:i:j:e:a:p:")) != -1) {
+        if (opt == 'l') port = atoi(optarg);
+        else if (opt == 't' && hex(optarg, tk)) return fprintf(stderr, "bad -t\n"), 2;
+        else if (opt == 'r' && hex(optarg, rk)) return fprintf(stderr, "bad -r\n"), 2;
+        else if (opt == 'i') li = (unsigned)strtoul(optarg, NULL, 0);
+        else if (opt == 'j') ri = (unsigned)strtoul(optarg, NULL, 0);
+        else if (opt == 'e') ep = optarg;
+        else if (opt == 'a') la = optarg;
+        else if (opt == 'p') pa = optarg;
+    }
+    if (!port || !ep || !la || !pa) return fprintf(stderr, "usage: -l PORT -t TX -r RX -i LIDX -j RIDX -e IP:PORT -a LOCAL -p PEER\n"), 2;
+    if (axis_keypair_init(&kp, tk, rk, li, ri, 0)) return fprintf(stderr, "no AEAD on this CPU\n"), 1;
+    memset(tk, 0, sizeof tk), memset(rk, 0, sizeof rk);
+    char h[64];
+    snprintf(h, sizeof h, "%s", ep);
+    char *c = strrchr(h, ':');
+    if (!c) return 2;
+    *c = 0;
+    peer.sin_family = AF_INET, peer.sin_port = htons((uint16_t)atoi(c + 1));
+    inet_pton(AF_INET, h, &peer.sin_addr);
+    struct ifreq ifr = { 0 };
+    tun = open("/dev/net/tun", O_RDWR);
+    ifr.ifr_flags = IFF_TUN | IFF_NO_PI | IFF_VNET_HDR;
+    snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "axs0");
+    if (tun < 0 || ioctl(tun, TUNSETIFF, &ifr) < 0) return perror("tun"), 1;
+    if (ioctl(tun, TUNSETOFFLOAD, TUN_F_CSUM | TUN_F_TSO4 | TUN_F_TSO6) < 0) return perror("TUNSETOFFLOAD"), 1;
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "ip addr add %s peer %s dev axs0 && ip link set axs0 mtu %d up", la, pa, MTU);
+    if (system(cmd)) return 1;
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    int big = 8 << 20;
+    setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
+    setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port) };
+    if (bind(sock, (struct sockaddr *)&a, sizeof a)) return perror("bind"), 1;
+    fprintf(stderr, "axis-static: aead %s, udp :%d, peer %s, tun axs0 %s -> %s\n", axis_aead_impl(), port, ep, la, pa);
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, tx_loop, NULL);
+    pthread_create(&t2, NULL, rx_loop, NULL);
+    for (;;) {
+        sleep(10);
+        fprintf(stderr, "axis-static: tx %llu rx %llu rx_bad %llu\n", txp, rxp, rxbad);
+    }
+}
