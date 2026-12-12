@@ -11,10 +11,12 @@ all: axis-kctl
 	mkdir -p $(B)/x86 && cp -r $(CORE)/arch/x86_64/openssl $(B)/x86/
 	# objtool (mandatory for modules) wants calls into another function's body annotated;
 	# the generated files stay as they are in core/, the copies get the kernel's own macro
-	# (its encoding changed in 6.15)
+	# (its encoding changed in 6.15), and returns go through RET (return thunks under
+	# Retbleed / SRSO mitigations; 'repz ret' is emitted as .byte 0xf3,0xc3)
 	for f in $(CORE)/arch/x86_64/*-elf.S; do \
-		{ echo '#include <linux/objtool.h>'; \
-		  sed 's/^\(\t*\)call\t\(\.L[A-Za-z0-9_]*\)$$/\1ANNOTATE_INTRA_FUNCTION_CALL\n\1call\t\2/' $$f; } > $(B)/$$(basename $$f); \
+		{ echo '#include <linux/objtool.h>'; echo '#include <linux/linkage.h>'; \
+		  sed -e 's/^\(\t*\)call\t\(\.L[A-Za-z0-9_]*\)$$/\1ANNOTATE_INTRA_FUNCTION_CALL\n\1call\t\2/' \
+		      -e 's/^\t\.byte\t0xf3,0xc3$$/\tRET/' -e 's/^\tret$$/\tRET/' $$f; } > $(B)/$$(basename $$f); \
 	done
 	$(MAKE) -C $(KDIR) M=$(B) modules
 
