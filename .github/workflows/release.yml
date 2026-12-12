@@ -72,4 +72,4 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" axis-tun-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "$GITHUB_REF_NAME" --prerelease
-          --notes "Experimental. Protocol: AXIS v2 (docs/spec/axis-v2.md). Not interoperable with WireGuard. Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
+          --notes "Experimental. Wire protocol version 2 (docs/spec/axis-v2.md; not compatible with v0.1.x). Not interoperable with WireGuard. Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
