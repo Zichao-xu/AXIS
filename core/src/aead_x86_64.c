@@ -7,7 +7,7 @@
 //   1  AES-NI + PCLMULQDQ                                           OpenSSL AES-NI CTR + CLMUL GHASH
 // Without AES-NI and PCLMULQDQ there is no AEAD: axis_aead_init fails (D001: no software path).
 // AXIS_X86_TIER=1|2|3 lowers the tier, for tests; it never raises it.
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #include <string.h>
 #if defined(_MSC_VER) // D010: the Windows driver (MSVC, kernel mode)
