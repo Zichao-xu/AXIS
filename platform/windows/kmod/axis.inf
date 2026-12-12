@@ -24,7 +24,7 @@ DefaultDestDir = 13
 Axis.CopyFiles.Sys = 13
 
 [Axis.CopyFiles.Sys]
-axis.sys, , , 0x00004002 ; COPYFLG_IN_USE_RENAME | COPYFLG_NOSKIP
+axis.sys ; DIRID 13: run from the driver store (no rename flags there)
 
 [Axis.NT$ARCH$.10.0...16299]
 %Axis.DeviceDesc% = Axis.Install, Axis
