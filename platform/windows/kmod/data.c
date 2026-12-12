@@ -392,7 +392,9 @@ VOID AxisRxQueuesInit(AXIS_ADAPTER *A)
         Q->Adapter = A;
         KeInitializeDpc(&Q->Dpc, LaneDpc, Q);
         PROCESSOR_NUMBER Pn;
-        if (Cpus > 1 && NT_SUCCESS(KeGetProcessorNumberFromIndex((1 + l) % Cpus, &Pn))) // spare CPU 0
+        // upper half of the processors: the low ones carry the NIC / virtual switch interrupts and
+        // DPCs (measured: lane DPCs on CPUs 1-2 shared them and saturated)
+        if (Cpus > 1 && NT_SUCCESS(KeGetProcessorNumberFromIndex(Cpus / 2 + l % (Cpus - Cpus / 2), &Pn)))
             KeSetTargetProcessorDpcEx(&Q->Dpc, &Pn);
         Q->Timer = ExAllocateTimer(GapTimer, Q, EX_TIMER_HIGH_RESOLUTION); // NULL: gaps end with the next arrival
     }
