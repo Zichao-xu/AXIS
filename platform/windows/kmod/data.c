@@ -91,10 +91,10 @@ static AXIS_TXR *TxRing(AXIS_ADAPTER *A, UCHAR Lane) // allocated on first use
 }
 
 // Senders: each packet into its lane's ring (copied under the ring lock, so slots fill in order).
-// A call with many packets, or one already at DISPATCH_LEVEL (TCP/IP answering from a receive),
-// drains its lanes on this CPU at once: the batch is already formed and no other CPU is woken.
-// A call with a packet or two from an application thread hands its lanes to their DPCs and
-// returns: one WskSendMessages per packet would hold it ~10 us (E020). The lists complete at once.
+// A call bringing a batch for a lane drains it on this CPU at once (formed already, no other CPU
+// woken); a packet or two go to the lane's DPC and the call returns: one WskSendMessages per
+// packet would hold the sender ~10 us (E020). TCP/IP calls at DISPATCH_LEVEL for application
+// sends too, so the IRQL tells nothing. The lists complete at once.
 #define AXIS_TX_INLINE 8
 
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
@@ -131,11 +131,10 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
         }
         NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_SUCCESS;
     }
-    BOOLEAN AtDpc = KeGetCurrentIrql() == DISPATCH_LEVEL;
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         if (!Count[l])
             continue;
-        if (AtDpc || Count[l] >= AXIS_TX_INLINE) {
+        if (Count[l] >= AXIS_TX_INLINE) {
             KIRQL Old;
             KeRaiseIrql(DISPATCH_LEVEL, &Old); // per-processor AEAD copy: stay on this CPU
             TxDrain(A->TxR[l]);
