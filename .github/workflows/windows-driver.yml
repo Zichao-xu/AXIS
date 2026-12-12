@@ -16,7 +16,9 @@ jobs:
         run: Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object -ExpandProperty Name; Test-Path "C:\Program Files (x86)\Windows Kits\10\build"
       - name: InfVerif switch in the WDK targets
         shell: pwsh
-        run: Select-String -Path "C:\Program Files (x86)\Windows Kits\10\build\10.0.26100.0\WindowsDriver.common.targets" -Pattern "InfVerif" | Select-Object -First 25 | ForEach-Object { $_.LineNumber.ToString() + ': ' + $_.Line.Trim() }
+        run: |
+          $t = "C:\Program Files (x86)\Windows Kits\10\build\10.0.26100.0\WindowsDriver.common.targets"
+          Select-String -Path $t -Pattern "InfVerif" | Select-Object -First 25 | ForEach-Object { "$($_.LineNumber) $($_.Line.Trim())" }
       - name: Build
         run: msbuild platform\windows\kmod\axis.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal
       - uses: actions/upload-artifact@v4
