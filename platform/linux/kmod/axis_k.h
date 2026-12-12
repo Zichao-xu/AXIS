@@ -34,7 +34,19 @@ struct axis_txq {              // one lane's send queue, drained in order by one
     unsigned lane;
 };
 
+// One lane's resequencer on receive (core axis_reseq): packets of one flow can arrive reordered
+// (measured: thousands of out-of-order TCP segments per 6 s from a Windows sender), and TCP takes
+// reordering for loss. A gap waits at most AXIS_GAP_NS (hrtimer), as in the Windows driver.
+struct axis_rxl {
+    spinlock_t lock;
+    struct hrtimer timer;
+    struct axis_kdev *ad;
+    axis_reseq r;
+    void *out[AXIS_RESEQ_WINDOW + 1];
+};
+
 struct axis_kdev {
+    struct axis_rxl *rxl; // AXIS_LANES
     struct net_device *dev;
     struct socket *sock;
     u16 port;

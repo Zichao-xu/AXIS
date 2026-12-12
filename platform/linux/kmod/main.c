@@ -335,9 +335,39 @@ static struct axis_kp *kp_by_index(struct axis_kdev *ad, u32 idx, struct axis_pe
     return NULL;
 }
 
+#define AXIS_GAP_NS 1000000 // a gap in a lane's sequence waits at most 1 ms (as the Windows driver)
+
+static void rx_up(struct axis_kdev *ad, void **out, size_t n) {
+    for (size_t i = 0; i < n; i++) gro_cells_receive(&ad->gro, out[i]);
+}
+
+static void rx_deliver(struct axis_kdev *ad, unsigned lane, struct sk_buff *skb, u64 seq) {
+    struct axis_rxl *l = &ad->rxl[lane];
+    void *in = skb;
+    size_t n;
+    spin_lock(&l->lock);
+    n = axis_reseq_push(&l->r, &in, &seq, 1, ktime_get_ns(), AXIS_GAP_NS, l->out);
+    rx_up(ad, l->out, n);
+    if (l->r.held && !hrtimer_active(&l->timer))
+        hrtimer_start(&l->timer, ns_to_ktime(AXIS_GAP_NS), HRTIMER_MODE_REL_SOFT);
+    spin_unlock(&l->lock);
+}
+
+static enum hrtimer_restart rx_gap(struct hrtimer *t) { // a gap waited long enough: skip it
+    struct axis_rxl *l = container_of(t, struct axis_rxl, timer);
+    enum hrtimer_restart r = HRTIMER_NORESTART;
+    spin_lock(&l->lock);
+    rx_up(l->ad, l->out, axis_reseq_flush(&l->r, ktime_get_ns(), AXIS_GAP_NS, 0, l->out));
+    if (l->r.held) hrtimer_forward_now(t, ns_to_ktime(AXIS_GAP_NS)), r = HRTIMER_RESTART;
+    spin_unlock(&l->lock);
+    return r;
+}
+
 // UDP encap hook: skb->data is the UDP header. 0 = consumed.
 static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     struct axis_kdev *ad = rcu_dereference_sk_user_data(sk);
+    unsigned lane;
+    u64 seq;
     struct net_device *dev;
     struct axis_peer *p;
     struct axis_kp *k;
@@ -359,6 +389,8 @@ static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     if (!k) { DEV_STATS_INC(dev, rx_frame_errors); goto drop; }
     src = ip_hdr(skb)->saddr;
     sport = udp_hdr(skb)->source;
+    lane = h[15] % AXIS_LANES;
+    seq = get_unaligned_le64(h + 8) & AXIS_SEQ_MASK; // in the clear; trusted only once the packet opens
     __skb_pull(skb, sizeof(struct udphdr));
     b.data = skb->data, b.len = skb->len, b.cap = skb->len;
     ok = open_simd(k, &b, &st);
@@ -390,7 +422,7 @@ static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     skb_reset_network_header(skb);
     skb_probe_transport_header(skb);
     dev_sw_netstats_rx_add(dev, skb->len);
-    gro_cells_receive(&ad->gro, skb);
+    rx_deliver(ad, lane, skb, seq);
     return 0;
 drop:
     kfree_skb(skb);
@@ -420,6 +452,15 @@ int axis_kdev_bind(struct axis_kdev *ad, u16 port) {
 }
 
 static void axis_free_res(struct axis_kdev *ad) {
+    if (ad->rxl) { // no receive any more: drop what the resequencers hold
+        for (int l = 0; l < AXIS_LANES; l++) {
+            hrtimer_cancel(&ad->rxl[l].timer);
+            for (int k = 0; k < AXIS_RESEQ_WINDOW; k++)
+                if (ad->rxl[l].r.hold[k]) kfree_skb(ad->rxl[l].r.hold[k]);
+        }
+        kvfree(ad->rxl);
+        ad->rxl = NULL;
+    }
     for (int i = 0; i < AXIS_KPEERS; i++) {
         axis_kp_put(rcu_dereference_protected(ad->peer[i].cur, 1));
         axis_kp_put(rcu_dereference_protected(ad->peer[i].prev, 1));
@@ -433,6 +474,13 @@ static void axis_free_res(struct axis_kdev *ad) {
 static int axis_dev_init(struct net_device *dev) {
     struct axis_kdev *ad = netdev_priv(dev);
     ad->dev = dev;
+    ad->rxl = kvzalloc(AXIS_LANES * sizeof(*ad->rxl), GFP_KERNEL);
+    if (!ad->rxl) return -ENOMEM;
+    for (int l = 0; l < AXIS_LANES; l++) {
+        spin_lock_init(&ad->rxl[l].lock);
+        ad->rxl[l].ad = ad;
+        hrtimer_setup(&ad->rxl[l].timer, rx_gap, CLOCK_MONOTONIC, HRTIMER_MODE_REL_SOFT);
+    }
     for (int i = 0; i < AXIS_KPEERS; i++)
         if (dst_cache_init(&ad->peer[i].dst, GFP_KERNEL)) goto fail;
     if (gro_cells_init(&ad->gro, dev)) goto fail;
