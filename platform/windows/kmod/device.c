@@ -16,7 +16,7 @@ static NDIS_OID SupportedOids[] = {
     OID_GEN_MAXIMUM_TOTAL_SIZE, OID_GEN_CURRENT_LOOKAHEAD, OID_GEN_TRANSMIT_BUFFER_SPACE, OID_GEN_RECEIVE_BUFFER_SPACE,
     OID_GEN_TRANSMIT_BLOCK_SIZE, OID_GEN_RECEIVE_BLOCK_SIZE, OID_GEN_VENDOR_DESCRIPTION, OID_GEN_VENDOR_ID,
     OID_GEN_VENDOR_DRIVER_VERSION, OID_GEN_XMIT_OK, OID_GEN_RCV_OK, OID_GEN_CURRENT_PACKET_FILTER,
-    OID_GEN_INTERRUPT_MODERATION, OID_GEN_LINK_PARAMETERS, OID_PNP_SET_POWER, OID_PNP_QUERY_POWER, OID_GEN_STATISTICS, OID_TCP_OFFLOAD_PARAMETERS,
+    OID_GEN_INTERRUPT_MODERATION, OID_GEN_LINK_PARAMETERS, OID_PNP_SET_POWER, OID_PNP_QUERY_POWER, OID_GEN_STATISTICS, OID_TCP_OFFLOAD_PARAMETERS, OID_TCP_RSC_STATISTICS,
 };
 
 static VOID IndicateLink(AXIS_ADAPTER *A, NDIS_MEDIA_CONNECT_STATE State)
@@ -38,34 +38,36 @@ static VOID IndicateLink(AXIS_ADAPTER *A, NDIS_MEDIA_CONNECT_STATE State)
     NdisMIndicateStatusEx(A->MiniportAdapterHandle, &Ind);
 }
 
-// Receive checksum offload: packets that opened are authenticated end to end, so the stack need
-// not verify their checksums again (as wireguard-nt). Revision ladder as wireguard-nt's.
-static NDIS_STATUS SetOffload(NDIS_HANDLE H)
+// Offload configuration: receive checksum (opened packets are authenticated end to end, so the
+// stack need not verify their checksums again, as wireguard-nt) and RSC for IPv4 while TCP/IP
+// keeps it enabled. Revision ladder as wireguard-nt's.
+static VOID BuildOffload(NDIS_OFFLOAD *O, BOOLEAN Rsc)
 {
     ULONG V = NdisVersion;
-    NDIS_OFFLOAD O = {
-        .Header = { .Type = NDIS_OBJECT_TYPE_OFFLOAD,
-                    .Revision = V < NDIS_RUNTIME_VERSION_670   ? NDIS_OFFLOAD_REVISION_4
-                                : V < NDIS_RUNTIME_VERSION_683 ? NDIS_OFFLOAD_REVISION_5
-                                : V < NDIS_RUNTIME_VERSION_685 ? NDIS_OFFLOAD_REVISION_6
-                                : V < NDIS_RUNTIME_VERSION_689 ? NDIS_OFFLOAD_REVISION_7
-                                                               : NDIS_OFFLOAD_REVISION_8,
-                    .Size = V < NDIS_RUNTIME_VERSION_670   ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_4
-                            : V < NDIS_RUNTIME_VERSION_683 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_5
-                            : V < NDIS_RUNTIME_VERSION_685 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_6
-                            : V < NDIS_RUNTIME_VERSION_689 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_7
-                                                           : NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_8 },
-        .Checksum = { .IPv4Receive = { .IpOptionsSupported = NDIS_OFFLOAD_SUPPORTED,
-                                       .TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED,
-                                       .TcpChecksum = NDIS_OFFLOAD_SUPPORTED,
-                                       .UdpChecksum = NDIS_OFFLOAD_SUPPORTED,
-                                       .IpChecksum = NDIS_OFFLOAD_SUPPORTED },
-                      .IPv6Receive = { .IpExtensionHeadersSupported = NDIS_OFFLOAD_SUPPORTED,
-                                       .TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED,
-                                       .TcpChecksum = NDIS_OFFLOAD_SUPPORTED,
-                                       .UdpChecksum = NDIS_OFFLOAD_SUPPORTED } },
-        .Rsc = { .IPv4 = { .Enabled = TRUE } }, // coalesced TCP indications (data.c)
-    };
+    RtlZeroMemory(O, sizeof(*O));
+    O->Header.Type = NDIS_OBJECT_TYPE_OFFLOAD;
+    O->Header.Revision = V < NDIS_RUNTIME_VERSION_670   ? NDIS_OFFLOAD_REVISION_4
+                         : V < NDIS_RUNTIME_VERSION_683 ? NDIS_OFFLOAD_REVISION_5
+                         : V < NDIS_RUNTIME_VERSION_685 ? NDIS_OFFLOAD_REVISION_6
+                         : V < NDIS_RUNTIME_VERSION_689 ? NDIS_OFFLOAD_REVISION_7
+                                                        : NDIS_OFFLOAD_REVISION_8;
+    O->Header.Size = V < NDIS_RUNTIME_VERSION_670   ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_4
+                     : V < NDIS_RUNTIME_VERSION_683 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_5
+                     : V < NDIS_RUNTIME_VERSION_685 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_6
+                     : V < NDIS_RUNTIME_VERSION_689 ? NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_7
+                                                    : NDIS_SIZEOF_NDIS_OFFLOAD_REVISION_8;
+    O->Checksum.IPv4Receive.IpOptionsSupported = O->Checksum.IPv4Receive.TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED;
+    O->Checksum.IPv4Receive.TcpChecksum = O->Checksum.IPv4Receive.UdpChecksum = O->Checksum.IPv4Receive.IpChecksum = NDIS_OFFLOAD_SUPPORTED;
+    O->Checksum.IPv6Receive.IpExtensionHeadersSupported = O->Checksum.IPv6Receive.TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED;
+    O->Checksum.IPv6Receive.TcpChecksum = O->Checksum.IPv6Receive.UdpChecksum = NDIS_OFFLOAD_SUPPORTED;
+    O->Rsc.IPv4.Enabled = Rsc; // coalesced TCP indications (data.c)
+}
+
+static NDIS_STATUS SetOffload(NDIS_HANDLE H)
+{
+    NDIS_OFFLOAD O, Hw;
+    BuildOffload(&O, TRUE);
+    BuildOffload(&Hw, TRUE);
     NDIS_TCP_CONNECTION_OFFLOAD C = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                   .Revision = NDIS_TCP_CONNECTION_OFFLOAD_REVISION_1,
                                                   .Size = NDIS_SIZEOF_TCP_CONNECTION_OFFLOAD_REVISION_1 } };
@@ -74,11 +76,37 @@ static NDIS_STATUS SetOffload(NDIS_HANDLE H)
                     .Revision = NDIS_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES_REVISION_1,
                     .Size = NDIS_SIZEOF_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES_REVISION_1 },
         .DefaultOffloadConfiguration = &O,
-        .HardwareOffloadCapabilities = &O,
+        .HardwareOffloadCapabilities = &Hw,
         .DefaultTcpConnectionOffloadConfiguration = &C,
         .TcpConnectionOffloadHardwareCapabilities = &C,
     };
     return NdisMSetMiniportAttributes(H, (PNDIS_MINIPORT_ADAPTER_ATTRIBUTES)&A);
+}
+
+// TCP/IP turns RSC on and off (OID_TCP_OFFLOAD_PARAMETERS); the new configuration is reported back
+// with NDIS_STATUS_TASK_OFFLOAD_CURRENT_CONFIG, as the offload rules require.
+static NDIS_STATUS SetOffloadParameters(AXIS_ADAPTER *A, NDIS_OID_REQUEST *R)
+{
+    NDIS_OFFLOAD_PARAMETERS *P = R->DATA.SET_INFORMATION.InformationBuffer;
+    if (R->DATA.SET_INFORMATION.InformationBufferLength < NDIS_SIZEOF_OFFLOAD_PARAMETERS_REVISION_1)
+        return NDIS_STATUS_INVALID_LENGTH;
+    R->DATA.SET_INFORMATION.BytesRead = R->DATA.SET_INFORMATION.InformationBufferLength;
+    if (P->Header.Revision < NDIS_OFFLOAD_PARAMETERS_REVISION_3 ||
+        R->DATA.SET_INFORMATION.InformationBufferLength < NDIS_SIZEOF_OFFLOAD_PARAMETERS_REVISION_3 ||
+        P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_NO_CHANGE)
+        return NDIS_STATUS_SUCCESS;
+    WriteNoFence(&A->RscOn, P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_RSC_ENABLED);
+    NDIS_OFFLOAD O;
+    BuildOffload(&O, (BOOLEAN)A->RscOn);
+    NDIS_STATUS_INDICATION Ind = { .Header = { .Type = NDIS_OBJECT_TYPE_STATUS_INDICATION,
+                                               .Revision = NDIS_STATUS_INDICATION_REVISION_1,
+                                               .Size = NDIS_SIZEOF_STATUS_INDICATION_REVISION_1 },
+                                   .SourceHandle = A->MiniportAdapterHandle,
+                                   .StatusCode = NDIS_STATUS_TASK_OFFLOAD_CURRENT_CONFIG,
+                                   .StatusBuffer = &O,
+                                   .StatusBufferSize = sizeof(O) };
+    NdisMIndicateStatusEx(A->MiniportAdapterHandle, &Ind);
+    return NDIS_STATUS_SUCCESS;
 }
 
 static MINIPORT_INITIALIZE InitializeEx;
@@ -92,6 +120,7 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
     if (!A)
         return NDIS_STATUS_RESOURCES;
     A->MiniportAdapterHandle = MiniportAdapterHandle;
+    A->RscOn = TRUE; // the default offload configuration enables it
     for (int l = 0; l < AXIS_LANES; l++)
         KeInitializeSpinLock(&A->LaneLock[l]);
     AxisRxQueuesInit(A);
@@ -291,6 +320,21 @@ static NDIS_STATUS OidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_REQU
         case OID_PNP_QUERY_POWER:
             R->DATA.QUERY_INFORMATION.BytesWritten = 0;
             return NDIS_STATUS_SUCCESS;
+        case OID_TCP_RSC_STATISTICS: { // required of RSC miniports
+            NDIS_RSC_STATISTICS_INFO *Rs = R->DATA.QUERY_INFORMATION.InformationBuffer;
+            if (R->DATA.QUERY_INFORMATION.InformationBufferLength < NDIS_SIZEOF_RSC_STATISTICS_REVISION_1) {
+                R->DATA.QUERY_INFORMATION.BytesNeeded = NDIS_SIZEOF_RSC_STATISTICS_REVISION_1;
+                return NDIS_STATUS_BUFFER_TOO_SHORT;
+            }
+            RtlZeroMemory(Rs, NDIS_SIZEOF_RSC_STATISTICS_REVISION_1);
+            Rs->Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+            Rs->Header.Revision = NDIS_RSC_STATISTICS_REVISION_1;
+            Rs->Header.Size = NDIS_SIZEOF_RSC_STATISTICS_REVISION_1;
+            Rs->CoalescedPkts = (ULONG64)A->RscPkts, Rs->CoalescedOctets = (ULONG64)A->RscOctets;
+            Rs->CoalesceEvents = (ULONG64)A->RxCoalesced, Rs->Aborts = 0;
+            R->DATA.QUERY_INFORMATION.BytesWritten = NDIS_SIZEOF_RSC_STATISTICS_REVISION_1;
+            return NDIS_STATUS_SUCCESS;
+        }
         case OID_GEN_STATISTICS: {
             NDIS_STATISTICS_INFO *S = R->DATA.QUERY_INFORMATION.InformationBuffer;
             if (R->DATA.QUERY_INFORMATION.InformationBufferLength < NDIS_SIZEOF_STATISTICS_INFO_REVISION_1) {
@@ -318,8 +362,9 @@ static NDIS_STATUS OidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_REQU
         case OID_GEN_CURRENT_LOOKAHEAD:
         case OID_GEN_INTERRUPT_MODERATION:
         case OID_GEN_LINK_PARAMETERS:
-        case OID_PNP_SET_POWER:
         case OID_TCP_OFFLOAD_PARAMETERS:
+            return SetOffloadParameters(A, R);
+        case OID_PNP_SET_POWER:
             R->DATA.SET_INFORMATION.BytesRead = R->DATA.SET_INFORMATION.InformationBufferLength;
             return NDIS_STATUS_SUCCESS;
         }

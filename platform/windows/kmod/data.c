@@ -210,6 +210,13 @@ static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
     return Ok;
 }
 
+static size_t Singles(axis_gro_group *G, uint16_t *Next, ULONG N) // no coalescing: one group per packet
+{
+    for (ULONG i = 0; i < N; i++)
+        G[i] = (axis_gro_group){ .head = (uint16_t)i, .count = 1 }, Next[i] = AXIS_GRO_END;
+    return N;
+}
+
 // Indicates opened packets in the given order: consecutive TCP segments of a flow coalesced with
 // the core's axis_gro (GRO rules, E011) into RSC indications without copying (an MDL chain over
 // the segments' payloads); one indication call per chunk.
@@ -225,7 +232,8 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
         InterlockedAdd64(&A->RxPackets, Ok);
         axis_gro_group G[AXIS_RX_BATCH];
         uint16_t Next[AXIS_RX_BATCH];
-        size_t Ng = axis_gro(Pk, Pl, Ok, 0, G, Next); // TCP runs; headers of each run rewritten in its first packet
+        size_t Ng = ReadNoFence(&A->RscOn) ? axis_gro(Pk, Pl, Ok, 0, G, Next) // TCP runs; headers rewritten in the first packet
+                                           : Singles(G, Next, Ok);
         NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
         ULONG Up = 0;
         for (size_t g = 0; g < Ng; g++) {
@@ -267,10 +275,16 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
             Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
             Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
             if (G[g].count > 1) {
+                // axis_gro leaves the TCP checksum field holding the pseudo-header sum (Linux GSO), so
+                // say it is not a valid value; the IPv4 checksum is recomputed. Segments join only with
+                // identical options, so the timestamp is the latest one and RscTcpTimestampDelta is 0.
+                Ck->Receive.TcpChecksumValueInvalid = 1;
                 NDIS_RSC_NBL_INFO *R = (NDIS_RSC_NBL_INFO *)&NET_BUFFER_LIST_INFO(L, TcpRecvSegCoalesceInfo);
                 R->Value = 0;
                 R->Info.CoalescedSegCount = G[g].count;
                 InterlockedIncrement64(&A->RxCoalesced);
+                InterlockedAdd64(&A->RscPkts, G[g].count);
+                InterlockedAdd64(&A->RscOctets, Total);
             }
             *Tail = L, Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
             Up++;
