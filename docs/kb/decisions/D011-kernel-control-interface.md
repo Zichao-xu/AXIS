@@ -40,7 +40,7 @@ Linux: generic netlink (commands as requests, events unicast to the registered s
 
 1. Interface header shared by both drivers and the service (`platform/kernel/axis_kif.h`).
 2. Linux module: lanes 1-15, several keypairs per peer, events, SEND.
-3. `axis-tun` kernel mode on Linux (`DataPath = kernel` in the configuration, or `-D kernel`); acceptance: handshake, rekey across 180 s and a peer restart (RESET) against userspace `axis-tun`, in network namespaces, then on hardware.
+3. `axis-tun` kernel mode on Linux (`DataPath = kernel` in the configuration, or `-M kernel`); acceptance: handshake, rekey across 180 s and a peer restart (RESET) against userspace `axis-tun`, in network namespaces, then on hardware.
 4. Windows driver and service, same interface.
 
 ## Cost and limits
