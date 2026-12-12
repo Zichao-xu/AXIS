@@ -2,6 +2,7 @@
 //   axis-ntctl port PORT
 //   axis-ntctl peer TXKEY RXKEY LOCAL_INDEX REMOTE_INDEX ENDPOINT_IP:PORT ALLOWED_IP/CIDR[,...]
 //   axis-ntctl show
+//   axis-ntctl prof   # ns per packet by stage since the last prof
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -59,6 +60,16 @@ int main(int argc, char **argv) {
                    o.Port, a, ntohs(o.EpPort), o.TxPackets, o.TxBytes, o.TxDrops, o.RxPackets, o.RxBytes, o.RxDrops,
                    o.RxAuthFail, o.RxOther, o.RxCoalesced);
         }
+    } else if (!strcmp(argv[1], "prof")) { // per-stage cost since the last "prof"
+        static const char *name[AXIS_P_N] = { "rx copy", "rx open", "rx queue", "rx reseq", "rx build", "rx indicate",
+                                              "tx copy", "tx seal", "tx submit" };
+        AXIS_IOC_PROF_OUT o = { 0 };
+        ok = DeviceIoControl(h, AXIS_IOC_GET_PROF, NULL, 0, &o, sizeof o, &got, NULL);
+        for (int i = 0; ok && i < AXIS_P_N; i++)
+            if (o.Packets[i])
+                printf("%-12s %8.0f ns/packet  %6.1f packets/call  %12llu packets\n", name[i],
+                       (double)o.Ticks[i] * 1e9 / (double)o.Freq / (double)o.Packets[i], (double)o.Packets[i] / (double)o.Calls[i],
+                       o.Packets[i]);
     } else return die("unknown command");
     if (!ok) { fprintf(stderr, "axis-ntctl: error %lu\n", GetLastError()); return 1; }
     return 0;

@@ -59,10 +59,16 @@ typedef struct _AXIS_ADAPTER {
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
     AXIS_RXQ RxQ[AXIS_LANES];
+    LONG64 ProfTicks[AXIS_P_N], ProfPackets[AXIS_P_N], ProfCalls[AXIS_P_N];
     LONG64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
 } AXIS_ADAPTER;
 
-extern AXIS_ADAPTER *volatile AxisAdapter; // step 2: the adapter IOCTLs address
+extern AXIS_ADAPTER *volatile AxisAdapter;
+
+// stage timing (data.c): T0 = AxisNow(); ...; AxisProf(A, stage, T0, packets)
+static __forceinline LONG64 AxisNow(VOID) { return KeQueryPerformanceCounter(NULL).QuadPart; }
+#define AxisProf(A, St, T0, N) (InterlockedAdd64(&(A)->ProfTicks[St], AxisNow() - (T0)), \
+                                 InterlockedAdd64(&(A)->ProfPackets[St], (LONG64)(N)), InterlockedIncrement64(&(A)->ProfCalls[St])) // step 2: the adapter IOCTLs address
 
 NTSTATUS AxisDeviceDriverEntry(DRIVER_OBJECT *DriverObject, UNICODE_STRING *RegistryPath, MINIPORT_UNLOAD *Unload);
 VOID AxisDeviceUnload(VOID);

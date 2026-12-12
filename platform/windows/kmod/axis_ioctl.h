@@ -7,6 +7,7 @@
 #define AXIS_IOC_SET_PORT AXIS_IOC(1)
 #define AXIS_IOC_SET_PEER AXIS_IOC(2)
 #define AXIS_IOC_GET_STATS AXIS_IOC(3)
+#define AXIS_IOC_GET_PROF AXIS_IOC(4)
 #define AXIS_IOC_AIPS 8
 
 typedef struct { unsigned short Port; } AXIS_IOC_PORT_IN;
@@ -25,3 +26,12 @@ typedef struct {
     unsigned long EpAddr;
     unsigned short EpPort, Port;
 } AXIS_IOC_STATS_OUT;
+
+/* Per-stage cost of the data path (D010): ticks of KeQueryPerformanceCounter spent in each stage
+ * and the packets that went through it, so ns per packet = Ticks * 1e9 / Freq / Packets. */
+enum { AXIS_P_RX_COPY, AXIS_P_RX_OPEN, AXIS_P_RX_QUEUE, AXIS_P_RX_RESEQ, AXIS_P_RX_BUILD, AXIS_P_RX_INDICATE,
+       AXIS_P_TX_COPY, AXIS_P_TX_SEAL, AXIS_P_TX_SUBMIT, AXIS_P_N };
+typedef struct {
+    unsigned __int64 Freq;
+    unsigned __int64 Ticks[AXIS_P_N], Packets[AXIS_P_N], Calls[AXIS_P_N];
+} AXIS_IOC_PROF_OUT;

@@ -81,6 +81,21 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
                 O->EpAddr = A->Peer.Ep.sin_addr.s_addr, O->EpPort = A->Peer.Ep.sin_port, O->Port = A->Port;
                 Info = sizeof(*O);
                 break;
+            case AXIS_IOC_GET_PROF:
+                if (OutLen < sizeof(AXIS_IOC_PROF_OUT)) {
+                    St = STATUS_BUFFER_TOO_SMALL;
+                    break;
+                }
+                AXIS_IOC_PROF_OUT *Pr = B;
+                LARGE_INTEGER F;
+                KeQueryPerformanceCounter(&F);
+                Pr->Freq = (unsigned __int64)F.QuadPart;
+                for (int i = 0; i < AXIS_P_N; i++) // read and reset: each read covers the time since the last
+                    Pr->Ticks[i] = (unsigned __int64)InterlockedExchange64(&A->ProfTicks[i], 0),
+                    Pr->Packets[i] = (unsigned __int64)InterlockedExchange64(&A->ProfPackets[i], 0),
+                    Pr->Calls[i] = (unsigned __int64)InterlockedExchange64(&A->ProfCalls[i], 0);
+                Info = sizeof(*Pr);
+                break;
             default:
                 St = STATUS_INVALID_DEVICE_REQUEST;
             }

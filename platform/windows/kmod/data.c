@@ -64,6 +64,7 @@ static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
         return;
     }
     ULONG Off = 0, M = 0, Count[AXIS_LANES] = { 0 };
+    LONG64 T0 = AxisNow();
     for (ULONG i = 0; i < N; i++) {
         ULONG Len = NET_BUFFER_DATA_LENGTH(Nb[i]);
         UCHAR *W = T->Data + Off;
@@ -78,6 +79,7 @@ static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
         T->Off[M++] = Off;
         Off += ALIGN_UP_BY(Len + AXIS_OVERHEAD, 16);
     }
+    AxisProf(A, AXIS_P_TX_COPY, T0, M);
     // group by lane, keeping each lane's packets in their original order (List is scratch here)
     ULONG Start[AXIS_LANES], Pos[AXIS_LANES];
     for (ULONG l = 0, s = 0; l < AXIS_LANES; l++)
@@ -109,8 +111,13 @@ static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
             if (!Ok)
                 continue;
             KeAcquireSpinLockAtDpcLevel(&A->LaneLock[l]);
+            LONG64 Ts = AxisNow();
             size_t Sealed = axis_seal_batch_on(&K->Kp, Tx, l, T->Buf + F, Ok);
-            if (Sealed && AxisSockSendRange(A, T, F, (ULONG)Sealed, l)) {
+            AxisProf(A, AXIS_P_TX_SEAL, Ts, Sealed);
+            Ts = AxisNow();
+            BOOLEAN Sent = Sealed && AxisSockSendRange(A, T, F, (ULONG)Sealed, l);
+            AxisProf(A, AXIS_P_TX_SUBMIT, Ts, Sealed);
+            if (Sent) {
                 Packets += Sealed;
                 for (ULONG i = F; i < F + Sealed; i++)
                     Bytes += T->Buf[i].len;
@@ -210,6 +217,7 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
 {
     for (ULONG Base = 0; Base < N; Base += AXIS_RX_BATCH) {
         ULONG Ok = min(N - Base, AXIS_RX_BATCH);
+        LONG64 Tb = AxisNow();
         uint8_t *Pk[AXIS_RX_BATCH];
         uint32_t Pl[AXIS_RX_BATCH];
         for (ULONG i = 0; i < Ok; i++)
@@ -270,8 +278,11 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
         if (!Up)
             continue;
         InterlockedAdd(&A->RxOutstanding, (LONG)Up);
+        AxisProf(A, AXIS_P_RX_BUILD, Tb, Ok);
+        LONG64 Ti = AxisNow();
         NdisMIndicateReceiveNetBufferLists(A->MiniportAdapterHandle, Head, NDIS_DEFAULT_PORT_NUMBER, Up,
                                            KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+        AxisProf(A, AXIS_P_RX_INDICATE, Ti, Ok); // TCP/IP runs inside the indication
     }
 }
 
@@ -346,7 +357,9 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
         while (N < AXIS_RX_BATCH && Q->Tail != Q->Head)
             Op[N++] = Q->Ring[Q->Tail++ % AXIS_RXQ_LEN];
         KeReleaseSpinLock(&Q->Lock, Irql);
+        LONG64 Tr = AxisNow();
         Reseq(Q, Op, N, Q->Out, &No);
+        AxisProf(A, AXIS_P_RX_RESEQ, Tr, N);
         if (Q->Held && Now() - Q->GapSince >= AXIS_GAP_WAIT)
             HoldFlush(Q, Q->Out, &No);
         if (No)
@@ -423,7 +436,10 @@ static USHORT RxQueue(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
 {
     RX_OPEN Op[AXIS_RX_BATCH];
     USHORT Touched = 0;
+    LONG64 T0 = AxisNow();
     ULONG Ok = RxOpen(A, It, N, Op);
+    AxisProf(A, AXIS_P_RX_OPEN, T0, N);
+    T0 = AxisNow();
     for (ULONG i = 0; i < Ok; i++) {
         AXIS_RXQ *Q = &A->RxQ[Op[i].W[15]];
         KIRQL Irql;
@@ -439,6 +455,7 @@ static USHORT RxQueue(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
         }
         Touched |= (USHORT)(1u << (Q - A->RxQ));
     }
+    AxisProf(A, AXIS_P_RX_QUEUE, T0, Ok);
     return Touched;
 }
 
@@ -457,8 +474,11 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
             InterlockedIncrement64(&A->RxDrops);
             continue;
         }
+        LONG64 Tc = AxisNow();
         UCHAR *W = ExAllocatePool2(POOL_FLAG_NON_PAGED, Len, AXIS_TAG);
-        if (!W || CopyFromMdl(Ind->Buffer.Mdl, (ULONG)Ind->Buffer.Offset, W, Len) != Len) {
+        BOOLEAN Copied = W && CopyFromMdl(Ind->Buffer.Mdl, (ULONG)Ind->Buffer.Offset, W, Len) == Len;
+        AxisProf(A, AXIS_P_RX_COPY, Tc, 1);
+        if (!Copied) {
             InterlockedIncrement64(&A->RxDrops);
             if (W) ExFreePoolWithTag(W, AXIS_TAG);
             continue;
