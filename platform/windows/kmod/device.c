@@ -110,8 +110,6 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
         return NDIS_STATUS_RESOURCES;
     A->MiniportAdapterHandle = MiniportAdapterHandle;
     A->RscOn = TRUE; // the default offload configuration enables it
-    for (int l = 0; l < AXIS_LANES; l++)
-        KeInitializeSpinLock(&A->LaneLock[l]);
     AxisRxQueuesInit(A);
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                          .Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1,
@@ -196,6 +194,7 @@ static VOID HaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION HaltActi
     AXIS_ADAPTER *A = MiniportAdapterContext;
     InterlockedCompareExchangePointer((PVOID *)&AxisAdapter, NULL, A);
     AxisSockClose(A);
+    AxisTxRingsFree(A);
     AxisRxQueuesFree(A);
     AxisPeerReset(A);
     if (InterlockedDecrement(&Adapters) == 0)

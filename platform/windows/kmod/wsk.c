@@ -121,73 +121,15 @@ VOID AxisSockClose(AXIS_ADAPTER *A) // PASSIVE_LEVEL
     IoFreeIrp(Irp);
 }
 
-AXIS_TX *AxisTxAlloc(ULONG N, ULONG DataBytes)
-{
-    // List doubles as scratch for N axis_bufs while the batch is sorted by lane
-    SIZE_T ListBytes = max(N * sizeof(WSK_BUF_LIST), N * sizeof(axis_buf));
-    SIZE_T Head = ALIGN_UP_BY(sizeof(AXIS_TX) + N * (sizeof(axis_buf) + sizeof(ULONG) + 1) + 16 + ListBytes, 64);
-    AXIS_TX *T = ExAllocatePool2(POOL_FLAG_NON_PAGED, Head + DataBytes, AXIS_TAG); // zeroed
-    if (!T)
-        return NULL;
-    T->Refs = 1, T->N = N, T->Size = DataBytes;
-    T->Buf = (axis_buf *)(T + 1);
-    T->Off = (ULONG *)(T->Buf + N);
-    T->Lane = (UCHAR *)(T->Off + N);
-    T->List = (WSK_BUF_LIST *)ALIGN_UP_POINTER_BY(T->Lane + N, 16);
-    T->Data = (UCHAR *)T + Head;
-    return T;
-}
-
-static VOID TxFree(AXIS_TX *T)
-{
-    if (T->Mdl)
-        IoFreeMdl(T->Mdl);
-    for (ULONG l = 0; l < AXIS_LANES; l++)
-        if (T->Irp[l])
-            IoFreeIrp(T->Irp[l]);
-    ExFreePoolWithTag(T, AXIS_TAG);
-}
-
-VOID AxisTxPut(AXIS_TX *T)
-{
-    if (InterlockedDecrement(&T->Refs) == 0)
-        TxFree(T);
-}
-
-static IO_COMPLETION_ROUTINE SendDone;
-_Use_decl_annotations_
-static NTSTATUS SendDone(PDEVICE_OBJECT Dev, PIRP Irp, PVOID Ctx)
-{
-    UNREFERENCED_PARAMETER(Dev);
-    UNREFERENCED_PARAMETER(Irp);
-    AxisTxPut(Ctx);
-    return STATUS_MORE_PROCESSING_REQUIRED;
-}
-
-// Submits packets First .. First+Count-1 of T (one lane) in one WskSendMessages. DISPATCH_LEVEL.
-BOOLEAN AxisSockSendRange(AXIS_ADAPTER *A, AXIS_TX *T, ULONG First, ULONG Count, ULONG Slot)
+// One WskSendMessages of a prepared list on a caller-owned IRP (reused). DISPATCH_LEVEL.
+BOOLEAN AxisSockSendList(AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR_IN *To, PIO_COMPLETION_ROUTINE Done, PVOID Ctx)
 {
     PWSK_SOCKET S = A->Sock;
     const WSK_PROVIDER_DATAGRAM_DISPATCH *D = S ? S->Dispatch : NULL;
     if (!D || !D->WskSendMessages)
         return FALSE;
-    if (!T->Mdl) {
-        T->Mdl = IoAllocateMdl(T->Data, T->Size, FALSE, FALSE, NULL);
-        if (!T->Mdl)
-            return FALSE;
-        MmBuildMdlForNonPagedPool(T->Mdl);
-    }
-    PIRP Irp = T->Irp[Slot] = IoAllocateIrp(1, FALSE);
-    if (!Irp)
-        return FALSE;
-    for (ULONG i = First; i < First + Count; i++) {
-        T->List[i].Next = i + 1 < First + Count ? &T->List[i + 1] : NULL;
-        T->List[i].Buffer.Mdl = T->Mdl;
-        T->List[i].Buffer.Offset = T->Off[i];
-        T->List[i].Buffer.Length = T->Buf[i].len;
-    }
-    InterlockedIncrement(&T->Refs);
-    IoSetCompletionRoutine(Irp, SendDone, T, TRUE, TRUE, TRUE);
-    D->WskSendMessages(S, &T->List[First], 0, (PSOCKADDR)&T->To, 0, NULL, Irp);
+    IoReuseIrp(Irp, STATUS_UNSUCCESSFUL);
+    IoSetCompletionRoutine(Irp, Done, Ctx, TRUE, TRUE, TRUE);
+    D->WskSendMessages(S, List, 0, (PSOCKADDR)To, 0, NULL, Irp);
     return TRUE;
 }

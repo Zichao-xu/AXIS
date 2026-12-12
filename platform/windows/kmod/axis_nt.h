@@ -50,12 +50,12 @@ typedef struct _AXIS_ADAPTER {
     NDIS_HANDLE MiniportAdapterHandle;
     NDIS_HANDLE NblPool;
     EX_SPIN_LOCK Lock;
-    KSPIN_LOCK LaneLock[AXIS_LANES]; // a lane seals and submits in order: one flow's packets leave in order
     AXIS_PEER Peer; // step 2: one peer
     PWSK_SOCKET Sock;
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
     AXIS_RXQ RxQ[AXIS_LANES];
+    AXIS_TXR *volatile TxR[AXIS_LANES]; // allocated on first use
     volatile LONG RscOn;           // TCP/IP keeps RSC enabled on this interface
     LONG64 RscPkts, RscOctets;     // OID_TCP_RSC_STATISTICS
     LONG64 ProfTicks[AXIS_P_N], ProfPackets[AXIS_P_N], ProfCalls[AXIS_P_N];
@@ -84,23 +84,33 @@ VOID AxisAeadExit(VOID);
 VOID AxisWskExit(VOID);
 NTSTATUS AxisSockOpen(AXIS_ADAPTER *A, USHORT Port);
 VOID AxisSockClose(AXIS_ADAPTER *A);
-// One send batch: packets sealed in Data, sent by one WskSendMessages per lane; freed when the
-// last of those completes.
-typedef struct _AXIS_TX {
-    volatile LONG Refs;
+// One lane's send ring (data.c): senders copy packets into slots and return at once; the lane's
+// DPC, bound to one processor, seals what has accumulated and sends it with one WskSendMessages.
+// A WskSendMessages costs 5.5-10 us whatever it carries (E020), so one per packet capped small
+// packets at ~100 kpps per sending thread, which waited for it. Same shape as the Linux module's
+// lane workers.
+#define AXIS_TXR_SLOTS 256
+#define AXIS_TXR_SLOT 2048 // header + packet (MTU 1420; no LSO) + tag
+#define AXIS_TXR_IRPS 8    // sends in flight per lane
+struct _AXIS_TXR;
+typedef struct { struct _AXIS_TXR *R; PIRP Irp; ULONG End; volatile LONG Done; } AXIS_TXR_SEND;
+typedef struct _AXIS_TXR {
+    KSPIN_LOCK Lock;
+    ULONG Head, Sealed, Tail; // free-running: filled up to Head, claimed for sending up to Sealed, free from Tail
+    ULONG SendHead, SendTail; // sends in flight, oldest first
+    AXIS_TXR_SEND Send[AXIS_TXR_IRPS];
+    USHORT Len[AXIS_TXR_SLOTS];
+    WSK_BUF_LIST List[AXIS_TXR_SLOTS]; // by slot: valid while that slot's send is in flight
+    axis_buf Buf[AXIS_TXR_SLOTS];      // the drainer's scratch
+    ULONG Slot[AXIS_TXR_SLOTS];        // slot of each Buf entry
+    UCHAR *Mem;
     PMDL Mdl;
-    PIRP Irp[AXIS_LANES];
-    SOCKADDR_IN To;
-    ULONG N, Size;
-    axis_buf *Buf;      // N entries
-    ULONG *Off;         // offset of each packet in Data
-    UCHAR *Lane;        // lane of each packet
-    WSK_BUF_LIST *List; // N entries
-    UCHAR *Data;
-} AXIS_TX;
-AXIS_TX *AxisTxAlloc(ULONG N, ULONG DataBytes);
-VOID AxisTxPut(AXIS_TX *T); // drops a reference; the last frees
-BOOLEAN AxisSockSendRange(AXIS_ADAPTER *A, AXIS_TX *T, ULONG First, ULONG Count, ULONG Slot); // takes a reference on success
+    KDPC Dpc;
+    struct _AXIS_ADAPTER *Adapter;
+    UCHAR Lane;
+} AXIS_TXR;
+BOOLEAN AxisSockSendList(AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR_IN *To, PIO_COMPLETION_ROUTINE Done, PVOID Ctx);
+VOID AxisTxRingsFree(AXIS_ADAPTER *A);
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind);
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);

@@ -36,8 +36,6 @@ static BOOLEAN AipMatch(const AXIS_PEER *P, ULONG AddrNet)
     return FALSE;
 }
 
-#define AXIS_TX_BATCH 128 // packets per WskSendMessages call
-
 // Lane of an IPv4 packet: a hash of its flow (addresses, protocol, ports), so one flow keeps one
 // lane (D006 / D007, as the Linux module).
 static UCHAR FlowLane(const UCHAR *Ip, ULONG Len)
@@ -50,111 +48,189 @@ static UCHAR FlowLane(const UCHAR *Ip, ULONG Len)
     return (UCHAR)(H % AXIS_LANES);
 }
 
-// Seals the packets of one NDIS send call in one buffer and sends them with one WskSendMessages
-// per lane, each lane sealing and submitting under its lock so a flow's packets leave in order;
-// one extended-state section for the batch (as wireguard-nt batches its sends).
-static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
-{
-    ULONG Total = 0;
-    for (ULONG i = 0; i < N; i++)
-        Total += ALIGN_UP_BY(NET_BUFFER_DATA_LENGTH(Nb[i]) + AXIS_OVERHEAD, 16);
-    AXIS_TX *T = AxisTxAlloc(N, Total);
-    if (!T) {
-        InterlockedAdd64(&A->TxDrops, N);
-        return;
-    }
-    ULONG Off = 0, M = 0, Count[AXIS_LANES] = { 0 };
-    LONG64 T0 = AxisNow();
-    for (ULONG i = 0; i < N; i++) {
-        ULONG Len = NET_BUFFER_DATA_LENGTH(Nb[i]);
-        UCHAR *W = T->Data + Off;
-        if (CopyFromMdl(NET_BUFFER_CURRENT_MDL(Nb[i]), NET_BUFFER_CURRENT_MDL_OFFSET(Nb[i]), W + AXIS_HDR_LEN, Len) != Len ||
-            (W[AXIS_HDR_LEN] >> 4) != 4) { // IPv4 only in this step
-            InterlockedIncrement64(&A->TxDrops);
-            continue;
-        }
-        T->Lane[M] = FlowLane(W + AXIS_HDR_LEN, Len);
-        Count[T->Lane[M]]++;
-        T->Buf[M].data = W, T->Buf[M].len = Len, T->Buf[M].cap = Len + AXIS_OVERHEAD;
-        T->Off[M++] = Off;
-        Off += ALIGN_UP_BY(Len + AXIS_OVERHEAD, 16);
-    }
-    AxisProf(A, AXIS_P_TX_COPY, T0, M);
-    // group by lane, keeping each lane's packets in their original order (List is scratch here)
-    ULONG Start[AXIS_LANES], Pos[AXIS_LANES];
-    for (ULONG l = 0, s = 0; l < AXIS_LANES; l++)
-        Start[l] = Pos[l] = s, s += Count[l];
-    axis_buf *B2 = (axis_buf *)T->List; // List is at least as large as N axis_bufs (AxisTxAlloc)
-    ULONG Off2[AXIS_TX_BATCH];
-    for (ULONG i = 0; i < M; i++) {
-        ULONG d = Pos[T->Lane[i]]++;
-        B2[d] = T->Buf[i], Off2[d] = T->Off[i];
-    }
-    RtlCopyMemory(T->Buf, B2, M * sizeof(axis_buf));
-    RtlCopyMemory(T->Off, Off2, M * sizeof(ULONG));
+static KDEFERRED_ROUTINE TxDpc;
+static IO_COMPLETION_ROUTINE TxSent;
 
-    LONG64 Packets = 0, Bytes = 0;
-    KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
-    AXIS_PEER *P = &A->Peer;
-    AXIS_KP *K = P->Cur;
-    T->To = P->Ep;
-    AXIS_SIMD S;
-    if (K && T->To.sin_addr.s_addr && M && AxisSimdBegin(&S)) {
-        axis_aead *Tx = &K->Tx[AXIS_KP_CPU()];
-        for (ULONG l = 0; l < AXIS_LANES; l++) {
-            if (!Count[l])
-                continue;
-            ULONG F = Start[l], Ok = 0;
-            for (ULONG i = F; i < F + Count[l]; i++) // the peer's allowed IPs (one peer in this step)
-                if (AipMatch(P, *(ULONG UNALIGNED *)(T->Buf[i].data + AXIS_HDR_LEN + 16)))
-                    T->Buf[F + Ok] = T->Buf[i], T->Off[F + Ok++] = T->Off[i];
-            if (!Ok)
-                continue;
-            KeAcquireSpinLockAtDpcLevel(&A->LaneLock[l]);
-            LONG64 Ts = AxisNow();
-            size_t Sealed = axis_seal_batch_on(&K->Kp, Tx, l, T->Buf + F, Ok);
-            AxisProf(A, AXIS_P_TX_SEAL, Ts, Sealed);
-            Ts = AxisNow();
-            BOOLEAN Sent = Sealed && AxisSockSendRange(A, T, F, (ULONG)Sealed, l);
-            AxisProf(A, AXIS_P_TX_SUBMIT, Ts, Sealed);
-            if (Sent) {
-                Packets += Sealed;
-                for (ULONG i = F; i < F + Sealed; i++)
-                    Bytes += T->Buf[i].len;
-            }
-            KeReleaseSpinLockFromDpcLevel(&A->LaneLock[l]);
-        }
-        AxisSimdEnd(&S);
+static AXIS_TXR *TxRing(AXIS_ADAPTER *A, UCHAR Lane) // allocated on first use
+{
+    AXIS_TXR *R = A->TxR[Lane];
+    if (R)
+        return R;
+    R = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(*R), AXIS_TAG);
+    UCHAR *Mem = R ? ExAllocatePool2(POOL_FLAG_NON_PAGED, (SIZE_T)AXIS_TXR_SLOTS * AXIS_TXR_SLOT, AXIS_TAG) : NULL;
+    PMDL Mdl = Mem ? IoAllocateMdl(Mem, AXIS_TXR_SLOTS * AXIS_TXR_SLOT, FALSE, FALSE, NULL) : NULL;
+    ULONG Irps = 0;
+    if (Mdl)
+        for (; Irps < AXIS_TXR_IRPS && (R->Send[Irps].Irp = IoAllocateIrp(1, FALSE)) != NULL; Irps++)
+            R->Send[Irps].R = R;
+    if (Irps < AXIS_TXR_IRPS) {
+        for (ULONG i = 0; i < Irps; i++)
+            IoFreeIrp(R->Send[i].Irp);
+        if (Mdl) IoFreeMdl(Mdl);
+        if (Mem) ExFreePoolWithTag(Mem, AXIS_TAG);
+        if (R) ExFreePoolWithTag(R, AXIS_TAG);
+        return NULL;
     }
-    ExReleaseSpinLockShared(&A->Lock, Irql);
-    InterlockedAdd64(&A->TxDrops, M - Packets);
-    InterlockedAdd64(&A->TxPackets, Packets);
-    InterlockedAdd64(&A->TxBytes, Bytes);
-    AxisTxPut(T); // the batch's own reference
+    MmBuildMdlForNonPagedPool(Mdl);
+    KeInitializeSpinLock(&R->Lock);
+    R->Mem = Mem, R->Mdl = Mdl, R->Adapter = A, R->Lane = Lane;
+    KeInitializeDpc(&R->Dpc, TxDpc, R);
+    ULONG Cpus = KeQueryActiveProcessorCountEx(ALL_PROCESSOR_GROUPS);
+    PROCESSOR_NUMBER Pn;
+    if (Cpus > 1 && NT_SUCCESS(KeGetProcessorNumberFromIndex((1 + Lane) % Cpus, &Pn))) // as the receive lanes
+        KeSetTargetProcessorDpcEx(&R->Dpc, &Pn);
+    AXIS_TXR *Old = InterlockedCompareExchangePointer((PVOID *)&A->TxR[Lane], R, NULL);
+    if (Old) { // another CPU won
+        for (ULONG i = 0; i < AXIS_TXR_IRPS; i++)
+            IoFreeIrp(R->Send[i].Irp);
+        IoFreeMdl(Mdl), ExFreePoolWithTag(Mem, AXIS_TAG), ExFreePoolWithTag(R, AXIS_TAG);
+        return Old;
+    }
+    return R;
 }
 
+// Senders: each packet into its lane's ring (copied under the ring lock, so slots fill in order),
+// then the lane's DPC is queued. The lists complete at once.
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 {
-    NET_BUFFER *Nb[AXIS_TX_BATCH];
-    ULONG N = 0;
+    USHORT Touched = 0;
     for (NET_BUFFER_LIST *L = Nbls; L; L = NET_BUFFER_LIST_NEXT_NBL(L)) {
         for (NET_BUFFER *B = NET_BUFFER_LIST_FIRST_NB(L); B; B = NET_BUFFER_NEXT_NB(B)) {
             ULONG Len = NET_BUFFER_DATA_LENGTH(B);
-            if (Len < 20 || Len > 65535) {
-                InterlockedIncrement64(&A->TxDrops);
+            UCHAR Hdr[24];
+            UCHAR *Ip = Len >= 24 ? NdisGetDataBuffer(B, 24, Hdr, 1, 0) : NULL;
+            AXIS_TXR *R;
+            if (!Ip || (Ip[0] >> 4) != 4 || Len + AXIS_OVERHEAD > AXIS_TXR_SLOT || !(R = TxRing(A, FlowLane(Ip, 24)))) {
+                InterlockedIncrement64(&A->TxDrops); // IPv4 only in this step
                 continue;
             }
-            Nb[N++] = B;
-            if (N == AXIS_TX_BATCH)
-                TxBatch(A, Nb, N), N = 0;
+            LONG64 T0 = AxisNow();
+            KIRQL Irql;
+            BOOLEAN Ok = FALSE;
+            KeAcquireSpinLock(&R->Lock, &Irql);
+            if (R->Head - R->Tail < AXIS_TXR_SLOTS) {
+                ULONG Slot = R->Head % AXIS_TXR_SLOTS;
+                Ok = CopyFromMdl(NET_BUFFER_CURRENT_MDL(B), NET_BUFFER_CURRENT_MDL_OFFSET(B),
+                                 R->Mem + (SIZE_T)Slot * AXIS_TXR_SLOT + AXIS_HDR_LEN, Len) == Len;
+                if (Ok)
+                    R->Len[Slot] = (USHORT)Len, R->Head++;
+            }
+            KeReleaseSpinLock(&R->Lock, Irql);
+            AxisProf(A, AXIS_P_TX_COPY, T0, 1);
+            if (!Ok) {
+                InterlockedIncrement64(&A->TxDrops); // ring full: the sender is ahead of the wire
+                continue;
+            }
+            Touched |= (USHORT)(1u << R->Lane);
         }
         NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_SUCCESS;
     }
-    if (N)
-        TxBatch(A, Nb, N);
+    for (ULONG l = 0; l < AXIS_LANES; l++)
+        if (Touched & (1u << l))
+            KeInsertQueueDpc(&A->TxR[l]->Dpc, NULL, NULL);
 }
 
+// A lane's send finished: free its slots once every older send has finished too.
+_Use_decl_annotations_
+static NTSTATUS TxSent(PDEVICE_OBJECT Dev, PIRP Irp, PVOID Ctx)
+{
+    UNREFERENCED_PARAMETER(Dev);
+    UNREFERENCED_PARAMETER(Irp);
+    AXIS_TXR_SEND *S = Ctx;
+    AXIS_TXR *R = S->R;
+    KIRQL Irql;
+    BOOLEAN More;
+    InterlockedExchange(&S->Done, 1);
+    KeAcquireSpinLock(&R->Lock, &Irql);
+    while (R->SendHead != R->SendTail && R->Send[R->SendHead % AXIS_TXR_IRPS].Done) {
+        AXIS_TXR_SEND *O = &R->Send[R->SendHead++ % AXIS_TXR_IRPS];
+        R->Tail = O->End, O->Done = 0;
+    }
+    More = R->Sealed != R->Head;
+    KeReleaseSpinLock(&R->Lock, Irql);
+    if (More)
+        KeInsertQueueDpc(&R->Dpc, NULL, NULL);
+    return STATUS_MORE_PROCESSING_REQUIRED;
+}
 
+// The lane's DPC: everything filled since the last round, sealed in one section and sent in one
+// WskSendMessages (the batch grows with the load).
+_Use_decl_annotations_
+static VOID TxDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+{
+    UNREFERENCED_PARAMETER(Dpc);
+    UNREFERENCED_PARAMETER(A1);
+    UNREFERENCED_PARAMETER(A2);
+    AXIS_TXR *R = Ctx;
+    AXIS_ADAPTER *A = R->Adapter;
+    KeAcquireSpinLockAtDpcLevel(&R->Lock);
+    ULONG First = R->Sealed, End = R->Head;
+    if (First == End || R->SendTail - R->SendHead >= AXIS_TXR_IRPS) { // nothing new, or every send in flight
+        KeReleaseSpinLockFromDpcLevel(&R->Lock);
+        return;
+    }
+    R->Sealed = End;
+    AXIS_TXR_SEND *S = &R->Send[R->SendTail++ % AXIS_TXR_IRPS];
+    S->End = End, S->Done = 0;
+    KeReleaseSpinLockFromDpcLevel(&R->Lock);
+
+    ULONG N = 0, K = 0;
+    size_t Sealed = 0;
+    SOCKADDR_IN To;
+    ExAcquireSpinLockSharedAtDpcLevel(&A->Lock);
+    AXIS_PEER *P = &A->Peer;
+    AXIS_KP *Kp = P->Cur;
+    To = P->Ep;
+    for (ULONG c = First; c != End; c++) { // the peer's allowed IPs (one peer in this step)
+        ULONG Slot = c % AXIS_TXR_SLOTS;
+        UCHAR *W = R->Mem + (SIZE_T)Slot * AXIS_TXR_SLOT;
+        N++;
+        if (AipMatch(P, *(ULONG UNALIGNED *)(W + AXIS_HDR_LEN + 16)))
+            R->Buf[K].data = W, R->Buf[K].len = R->Len[Slot], R->Buf[K].cap = R->Len[Slot] + AXIS_OVERHEAD, R->Slot[K++] = Slot;
+    }
+    AXIS_SIMD Simd;
+    if (K && Kp && To.sin_addr.s_addr && AxisSimdBegin(&Simd)) {
+        LONG64 T0 = AxisNow();
+        Sealed = axis_seal_batch_on(&Kp->Kp, &Kp->Tx[AXIS_KP_CPU()], R->Lane, R->Buf, K);
+        AxisProf(A, AXIS_P_TX_SEAL, T0, Sealed);
+        AxisSimdEnd(&Simd);
+    }
+    ExReleaseSpinLockSharedFromDpcLevel(&A->Lock);
+    InterlockedAdd64(&A->TxDrops, (LONG64)(N - Sealed));
+    LONG64 Bytes = 0;
+    for (size_t i = 0; i < Sealed; i++) {
+        WSK_BUF_LIST *E = &R->List[R->Slot[i]];
+        E->Next = i + 1 < Sealed ? &R->List[R->Slot[i + 1]] : NULL;
+        E->Buffer.Mdl = R->Mdl, E->Buffer.Offset = R->Slot[i] * AXIS_TXR_SLOT, E->Buffer.Length = R->Buf[i].len;
+        Bytes += R->Buf[i].len;
+    }
+    LONG64 T1 = AxisNow();
+    if (!Sealed || !AxisSockSendList(A, S->Irp, &R->List[R->Slot[0]], &To, TxSent, S)) {
+        if (Sealed)
+            InterlockedAdd64(&A->TxDrops, (LONG64)Sealed), Sealed = 0;
+        TxSent(NULL, S->Irp, S); // nothing on the wire: the slots are free now
+    }
+    AxisProf(A, AXIS_P_TX_SUBMIT, T1, Sealed);
+    InterlockedAdd64(&A->TxPackets, (LONG64)Sealed);
+    InterlockedAdd64(&A->TxBytes, Bytes);
+}
+
+VOID AxisTxRingsFree(AXIS_ADAPTER *A) // the socket is closed: every send has completed
+{
+    for (ULONG l = 0; l < AXIS_LANES; l++)
+        if (A->TxR[l])
+            KeRemoveQueueDpc(&A->TxR[l]->Dpc);
+    KeFlushQueuedDpcs();
+    for (ULONG l = 0; l < AXIS_LANES; l++) {
+        AXIS_TXR *R = A->TxR[l];
+        if (!R)
+            continue;
+        for (ULONG i = 0; i < AXIS_TXR_IRPS; i++)
+            IoFreeIrp(R->Send[i].Irp);
+        IoFreeMdl(R->Mdl), ExFreePoolWithTag(R->Mem, AXIS_TAG), ExFreePoolWithTag(R, AXIS_TAG);
+        A->TxR[l] = NULL;
+    }
+}
 
 // One indicated NBL: its MDL chain points into these receive buffers (one for a single packet,
 // several for a coalesced TCP run).
