@@ -143,3 +143,42 @@ size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_
     if (held) atomic_flag_clear_explicit(&held->lock, memory_order_release);
     return ok;
 }
+
+// everything held, in sequence order; next moves past the last
+static size_t reseq_release(axis_reseq *r, void **out) {
+    size_t n = 0;
+    for (unsigned k = 0; r->held && k < AXIS_RESEQ_WINDOW; k++, r->next++) {
+        unsigned i = (unsigned)(r->next % AXIS_RESEQ_WINDOW);
+        if (r->hold[i] && r->seq[i] == r->next) out[n++] = r->hold[i], r->hold[i] = NULL, r->held--;
+    }
+    return n;
+}
+
+size_t axis_reseq_flush(axis_reseq *r, uint64_t now, uint64_t wait, int force, void **out) {
+    if (!r->held || (!force && now - r->since < wait)) return 0;
+    return reseq_release(r, out);
+}
+
+size_t axis_reseq_push(axis_reseq *r, void *const *pkt, const uint64_t *seq, size_t n, uint64_t now, uint64_t wait,
+                       void **out) {
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint64_t s = seq[i];
+        if (!r->init) r->next = s, r->init = 1;
+        if (s < r->next) { out[m++] = pkt[i]; continue; } // behind a skipped gap
+        if (s - r->next >= AXIS_RESEQ_WINDOW) m += reseq_release(r, out + m), r->next = s; // beyond the window
+        unsigned k = (unsigned)(s % AXIS_RESEQ_WINDOW);
+        if (s != r->next) {
+            if (r->hold[k]) { out[m++] = pkt[i]; continue; } // cannot happen after the replay window; never lose it
+            r->hold[k] = pkt[i], r->seq[k] = s;
+            if (!r->held++) r->since = now;
+            continue;
+        }
+        out[m++] = pkt[i], r->next++;
+        for (k = (unsigned)(r->next % AXIS_RESEQ_WINDOW); r->held && r->hold[k] && r->seq[k] == r->next;
+             k = (unsigned)(r->next % AXIS_RESEQ_WINDOW))
+            out[m++] = r->hold[k], r->hold[k] = NULL, r->held--, r->next++;
+        if (r->held) r->since = now; // the gap that remains is newer
+    }
+    return m + axis_reseq_flush(r, now, wait, 0, out + m);
+}

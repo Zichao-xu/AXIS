@@ -32,18 +32,15 @@ typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM; // a received
 typedef struct { UCHAR *W; uint8_t *Pk; uint32_t Pl; uint64_t Seq; } RX_OPEN; // opened: IP packet Pk of Pl bytes in W
 #define AXIS_RX_BATCH 64 // datagrams opened per extended-state section
 #define AXIS_RXQ_LEN 512
-#define AXIS_REORDER 256 // per-lane resequencing window (data.c Reseq)
 struct _AXIS_ADAPTER;
 typedef struct { // one lane's receive queue and resequencer (data.c)
     KSPIN_LOCK Lock;
     ULONG Head, Tail;
-    BOOLEAN Busy, Init;
+    BOOLEAN Busy;
     RX_OPEN Ring[AXIS_RXQ_LEN]; // opened packets, in arrival order
-    uint64_t Next;        // next sequence to indicate
-    ULONG Held;
-    LONGLONG GapSince;    // interrupt time the oldest gap opened
-    RX_OPEN Hold[AXIS_REORDER];
-    RX_OPEN Out[AXIS_RX_BATCH + AXIS_REORDER];
+    axis_reseq Reseq;           // core resequencer: holds packet buffers (W)
+    void *OutW[AXIS_RX_BATCH + AXIS_RESEQ_WINDOW];
+    RX_OPEN Out[AXIS_RX_BATCH + AXIS_RESEQ_WINDOW];
     PEX_TIMER Timer;      // high resolution: tick-based timers wait up to 15.6 ms
     KDPC Dpc;             // drains the lane, bound to one processor
     struct _AXIS_ADAPTER *Adapter;

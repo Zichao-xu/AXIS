@@ -286,11 +286,9 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
     }
 }
 
-// Resequencing per lane, after authentication (only authenticated sequences are trusted): packets
-// go up in sequence order; a gap waits at most AXIS_GAP_WAIT, or until it spans the hold window,
-// then is skipped (a lost packet). A virtual switch or RSS spreading hands one flow to several
-// CPUs at once and the datagrams arrive interleaved; TCP takes that for loss (measured: every
-// retransmission a DSACKed duplicate). Only the lane's drainer touches this state.
+// Resequencing per lane, after authentication, with the core's axis_reseq (dataplane.c): one
+// flow handed to several CPUs at once arrives interleaved, and TCP took every reordering for a
+// loss (E020). A gap waits at most AXIS_GAP_WAIT.
 #define AXIS_GAP_WAIT 10000 // 1 ms in 100 ns units (precise interrupt time, high-resolution timer)
 
 static __forceinline LONGLONG Now(VOID)
@@ -299,52 +297,19 @@ static __forceinline LONGLONG Now(VOID)
     return (LONGLONG)KeQueryInterruptTimePrecise(&Qpc);
 }
 
-static VOID HoldFlush(AXIS_RXQ *Q, RX_OPEN *Out, ULONG *No) // everything held, in sequence order
+// an opened packet back from its buffer: the header holds the sequence, the IP header the length
+static RX_OPEN Opened(UCHAR *W)
 {
-    for (ULONG k = 0; Q->Held && k < AXIS_REORDER; k++, Q->Next++) {
-        RX_OPEN *H = &Q->Hold[Q->Next % AXIS_REORDER];
-        if (H->W)
-            Out[(*No)++] = *H, H->W = NULL, Q->Held--;
-    }
-    Q->GapSince = 0;
-}
-
-static VOID Reseq(AXIS_RXQ *Q, RX_OPEN *In, ULONG N, RX_OPEN *Out, ULONG *No)
-{
-    for (ULONG i = 0; i < N; i++) {
-        uint64_t s = In[i].Seq;
-        if (!Q->Init)
-            Q->Next = s, Q->Init = TRUE;
-        if (s < Q->Next) { // later than a gap already skipped: up at once
-            Out[(*No)++] = In[i];
-            continue;
-        }
-        if (s - Q->Next >= AXIS_REORDER) // beyond the window: give up on the gap
-            HoldFlush(Q, Out, No), Q->Next = s;
-        if (s == Q->Next) {
-            Out[(*No)++] = In[i], Q->Next++;
-            while (Q->Held && Q->Hold[Q->Next % AXIS_REORDER].W) {
-                RX_OPEN *H = &Q->Hold[Q->Next % AXIS_REORDER];
-                Out[(*No)++] = *H, H->W = NULL, Q->Held--, Q->Next++;
-            }
-            if (!Q->Held)
-                Q->GapSince = 0;
-            continue;
-        }
-        RX_OPEN *H = &Q->Hold[s % AXIS_REORDER];
-        if (H->W) { // the same sequence twice cannot pass the replay window; keep the first
-            ExFreePoolWithTag(In[i].W, AXIS_TAG);
-            continue;
-        }
-        *H = In[i], Q->Held++;
-        if (!Q->GapSince)
-            Q->GapSince = Now();
-    }
+    RX_OPEN O = { .W = W, .Pk = W + AXIS_HDR_LEN, .Seq = *(uint64_t UNALIGNED *)(W + 8) & AXIS_SEQ_MASK };
+    O.Pl = RtlUshortByteSwap(*(USHORT UNALIGNED *)(W + AXIS_HDR_LEN + 2));
+    return O;
 }
 
 static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
 {
     RX_OPEN Op[AXIS_RX_BATCH];
+    void *In[AXIS_RX_BATCH];
+    uint64_t Seq[AXIS_RX_BATCH];
     KIRQL Irql;
     KeAcquireSpinLock(&Q->Lock, &Irql);
     if (Q->Busy) { // the CPU draining it will take ours too
@@ -353,22 +318,24 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
     }
     Q->Busy = TRUE;
     for (;;) {
-        ULONG N = 0, No = 0;
+        ULONG N = 0;
         while (N < AXIS_RX_BATCH && Q->Tail != Q->Head)
             Op[N++] = Q->Ring[Q->Tail++ % AXIS_RXQ_LEN];
         KeReleaseSpinLock(&Q->Lock, Irql);
+        for (ULONG i = 0; i < N; i++)
+            In[i] = Op[i].W, Seq[i] = Op[i].Seq;
         LONG64 Tr = AxisNow();
-        Reseq(Q, Op, N, Q->Out, &No);
+        size_t No = axis_reseq_push(&Q->Reseq, In, Seq, N, (uint64_t)Now(), AXIS_GAP_WAIT, Q->OutW);
         AxisProf(A, AXIS_P_RX_RESEQ, Tr, N);
-        if (Q->Held && Now() - Q->GapSince >= AXIS_GAP_WAIT)
-            HoldFlush(Q, Q->Out, &No);
+        for (size_t i = 0; i < No; i++)
+            Q->Out[i] = Opened(Q->OutW[i]);
         if (No)
-            RxDeliver(A, Q->Out, No);
+            RxDeliver(A, Q->Out, (ULONG)No);
         KeAcquireSpinLock(&Q->Lock, &Irql);
         if (Q->Tail == Q->Head)
             break;
     }
-    if (Q->Held && Q->Timer) // come back when the gap has waited long enough, even if nothing else arrives
+    if (Q->Reseq.held && Q->Timer) // come back when the gap has waited long enough, even if nothing else arrives
         ExSetTimer(Q->Timer, -AXIS_GAP_WAIT, 0, NULL);
     Q->Busy = FALSE;
     KeReleaseSpinLock(&Q->Lock, Irql);
@@ -423,10 +390,10 @@ VOID AxisRxQueuesFree(AXIS_ADAPTER *A) // the socket is closed: nothing adds to 
         AXIS_RXQ *Q = &A->RxQ[l];
         while (Q->Tail != Q->Head)
             ExFreePoolWithTag(Q->Ring[Q->Tail++ % AXIS_RXQ_LEN].W, AXIS_TAG);
-        for (ULONG k = 0; k < AXIS_REORDER; k++)
-            if (Q->Hold[k].W)
-                ExFreePoolWithTag(Q->Hold[k].W, AXIS_TAG), Q->Hold[k].W = NULL;
-        Q->Held = 0, Q->Init = FALSE;
+        for (ULONG k = 0; k < AXIS_RESEQ_WINDOW; k++)
+            if (Q->Reseq.hold[k])
+                ExFreePoolWithTag(Q->Reseq.hold[k], AXIS_TAG), Q->Reseq.hold[k] = NULL;
+        RtlZeroMemory(&Q->Reseq, sizeof Q->Reseq);
     }
 }
 

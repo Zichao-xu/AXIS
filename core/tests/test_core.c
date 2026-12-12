@@ -323,6 +323,40 @@ static void test_replay(void) {
 }
 
 // allowed IPs (spec 8.6): longest prefix wins, families kept apart, source vs destination
+
+static void test_reseq(void) {
+    static axis_reseq r;
+    void *out[AXIS_RESEQ_WINDOW + 16], *p[16];
+    uint64_t q[16];
+    memset(&r, 0, sizeof r);
+    for (int i = 0; i < 16; i++) p[i] = (void *)(uintptr_t)(i + 1);
+    // in order: straight through
+    q[0] = 100, q[1] = 101, q[2] = 102;
+    CHECK(axis_reseq_push(&r, p, q, 3, 0, 10, out) == 3 && out[0] == p[0] && out[2] == p[2]);
+    // 104 before 103: held, then both in order
+    q[0] = 104;
+    CHECK(axis_reseq_push(&r, p + 4, q, 1, 1, 10, out) == 0);
+    q[0] = 103;
+    CHECK(axis_reseq_push(&r, p + 3, q, 1, 2, 10, out) == 2 && out[0] == p[3] && out[1] == p[4]);
+    // a lost 105: 106 waits, released when the wait has passed, then 105 late goes up at once
+    q[0] = 106;
+    CHECK(axis_reseq_push(&r, p + 6, q, 1, 3, 10, out) == 0);
+    CHECK(axis_reseq_flush(&r, 5, 10, 0, out) == 0);
+    CHECK(axis_reseq_flush(&r, 13, 10, 0, out) == 1 && out[0] == p[6]);
+    q[0] = 105;
+    CHECK(axis_reseq_push(&r, p + 5, q, 1, 14, 10, out) == 1 && out[0] == p[5]);
+    // a jump beyond the window releases what is held and moves on to the far packet
+    q[0] = 109, q[1] = 107 + AXIS_RESEQ_WINDOW + 5;
+    size_t n = axis_reseq_push(&r, p + 9, q, 2, 15, 1000, out);
+    CHECK(n == 2 && out[0] == p[9] && out[1] == p[10] && r.held == 0);
+    CHECK(r.next == 107 + AXIS_RESEQ_WINDOW + 6);
+    // forced flush
+    q[0] = r.next + 2;
+    CHECK(axis_reseq_push(&r, p + 11, q, 1, 16, 1000, out) == 0 && r.held == 1);
+    CHECK(axis_reseq_flush(&r, 16, 1000, 1, out) == 1 && out[0] == p[11] && r.held == 0);
+    printf("  reseq: in order, gap filled, gap skipped after wait, late packet, window jump\n");
+}
+
 static void test_aip(void) {
     axis_aip t = {0};
     int A, B, C;
@@ -352,6 +386,7 @@ int main(void) {
     test_aead();
     test_dataplane();
     test_replay();
+    test_reseq();
     test_aip();
     {
         uint8_t k1[32], k2[32];

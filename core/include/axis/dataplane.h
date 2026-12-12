@@ -93,3 +93,28 @@ uint64_t axis_keypair_tx_used(const axis_keypair *kp);
 // Replay window primitives over one lane's sequences (exposed for tests and pipelines).
 int axis_replay_check(const axis_replay *r, uint64_t seq);  // 1 = acceptable
 int axis_replay_commit(axis_replay *r, uint64_t seq);       // 1 = accepted and recorded
+
+// Resequencing (D010, E020): one lane's opened packets delivered in sequence order. Paths that
+// hand one flow to several CPUs at once (virtual switches, RSS spreading, parallel receive
+// workers) deliver it interleaved, and TCP takes reordering for loss. Use after authentication:
+// only authenticated sequences may steer it. A gap waits until `wait` has passed (caller's
+// clock, any unit) or until it spans the window, then is skipped as lost; a packet behind a
+// skipped gap goes up at once. Packets are opaque pointers; the core does no I/O and keeps no
+// clock. Not thread-safe: one drainer per lane.
+#define AXIS_RESEQ_WINDOW 256
+typedef struct {
+    uint64_t next;   // next sequence to deliver
+    uint64_t since;  // when the oldest gap opened
+    uint32_t held;
+    int init;
+    void *hold[AXIS_RESEQ_WINDOW];
+    uint64_t seq[AXIS_RESEQ_WINDOW];
+} axis_reseq;
+
+// Takes n packets (pkt[i] with sequence seq[i], in arrival order) and appends those now in order
+// to out (room for n + AXIS_RESEQ_WINDOW); also releases a gap that has waited `wait` by `now`.
+// Returns how many it appended.
+size_t axis_reseq_push(axis_reseq *r, void *const *pkt, const uint64_t *seq, size_t n, uint64_t now, uint64_t wait,
+                       void **out);
+// Releases what a gap holds once it has waited `wait` (all of it if force), in order.
+size_t axis_reseq_flush(axis_reseq *r, uint64_t now, uint64_t wait, int force, void **out);
