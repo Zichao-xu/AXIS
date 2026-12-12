@@ -280,8 +280,8 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
                 break;
             case AXIS_IOC_KIF(AXIS_KIF_SEND): {
                 axis_kif_send *M = B;
-                if (InLen < FIELD_OFFSET(axis_kif_send, data) || M->len > AXIS_KIF_DATA_MAX ||
-                    InLen < FIELD_OFFSET(axis_kif_send, data) + M->len || M->to.family != 4) {
+                const ULONG Hd = (ULONG)FIELD_OFFSET(axis_kif_send, data);
+                if (InLen < Hd || M->len > AXIS_KIF_DATA_MAX || InLen < Hd + M->len || M->to.family != 4) {
                     St = STATUS_INVALID_PARAMETER;
                     break;
                 }
