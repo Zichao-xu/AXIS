@@ -92,6 +92,8 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
     if (!A)
         return NDIS_STATUS_RESOURCES;
     A->MiniportAdapterHandle = MiniportAdapterHandle;
+    for (int l = 0; l < AXIS_LANES; l++)
+        KeInitializeSpinLock(&A->LaneLock[l]);
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                          .Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1,
                                                          .Size = NDIS_SIZEOF_NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1 },

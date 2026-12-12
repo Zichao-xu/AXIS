@@ -60,3 +60,38 @@ NTSTATUS AxisAeadSetup(VOID)
 }
 
 VOID AxisAeadExit(VOID) {}
+
+AXIS_KP *AxisKpNew(const UCHAR TxKey[32], const UCHAR RxKey[32], ULONG LocalIndex, ULONG RemoteIndex) // PASSIVE
+{
+    ULONG Cpus = KeQueryMaximumProcessorCountEx(ALL_PROCESSOR_GROUPS);
+    SIZE_T Head = ALIGN_UP_BY(sizeof(AXIS_KP), 64);
+    AXIS_KP *K = ExAllocatePool2(POOL_FLAG_NON_PAGED, Head + 2 * (SIZE_T)Cpus * sizeof(axis_aead), AXIS_TAG);
+    if (!K)
+        return NULL;
+    K->Cpus = Cpus;
+    K->Tx = (axis_aead *)((UCHAR *)K + Head);
+    K->Rx = K->Tx + Cpus;
+    AXIS_SIMD S;
+    int Bad = 1;
+    if (AxisSimdBegin(&S)) {
+        Bad = axis_keypair_init(&K->Kp, TxKey, RxKey, LocalIndex, RemoteIndex, 0);
+        AxisSimdEnd(&S);
+    }
+    if (Bad) {
+        ExFreePoolWithTag(K, AXIS_TAG);
+        return NULL;
+    }
+    for (ULONG c = 0; c < Cpus; c++)
+        axis_aead_copy(&K->Tx[c], &K->Kp.tx), axis_aead_copy(&K->Rx[c], &K->Kp.rx);
+    return K;
+}
+
+VOID AxisKpFree(AXIS_KP *K)
+{
+    if (!K)
+        return;
+    for (ULONG c = 0; c < K->Cpus; c++)
+        axis_aead_wipe(&K->Tx[c]), axis_aead_wipe(&K->Rx[c]);
+    axis_keypair_wipe(&K->Kp);
+    ExFreePoolWithTag(K, AXIS_TAG);
+}

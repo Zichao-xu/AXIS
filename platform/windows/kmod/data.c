@@ -38,8 +38,21 @@ static BOOLEAN AipMatch(const AXIS_PEER *P, ULONG AddrNet)
 
 #define AXIS_TX_BATCH 128 // packets per WskSendMessages call
 
+// Lane of an IPv4 packet: a hash of its flow (addresses, protocol, ports), so one flow keeps one
+// lane (D006 / D007, as the Linux module).
+static UCHAR FlowLane(const UCHAR *Ip, ULONG Len)
+{
+    ULONG H = *(ULONG UNALIGNED *)(Ip + 12) * 0x9E3779B1u ^ *(ULONG UNALIGNED *)(Ip + 16) * 0x85EBCA77u ^ Ip[9];
+    ULONG Hl = (Ip[0] & 15) * 4;
+    if ((Ip[9] == 6 || Ip[9] == 17) && Len >= Hl + 4)
+        H ^= *(ULONG UNALIGNED *)(Ip + Hl) * 0xC2B2AE3Du;
+    H ^= H >> 15;
+    return (UCHAR)(H % AXIS_LANES);
+}
+
 // Seals the packets of one NDIS send call in one buffer and sends them with one WskSendMessages
-// (one IRP, one MDL, one extended-state section), as wireguard-nt batches its sends.
+// per lane, each lane sealing and submitting under its lock so a flow's packets leave in order;
+// one extended-state section for the batch (as wireguard-nt batches its sends).
 static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
 {
     ULONG Total = 0;
@@ -50,7 +63,7 @@ static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
         InterlockedAdd64(&A->TxDrops, N);
         return;
     }
-    ULONG Off = 0, M = 0;
+    ULONG Off = 0, M = 0, Count[AXIS_LANES] = { 0 };
     for (ULONG i = 0; i < N; i++) {
         ULONG Len = NET_BUFFER_DATA_LENGTH(Nb[i]);
         UCHAR *W = T->Data + Off;
@@ -59,38 +72,58 @@ static VOID TxBatch(AXIS_ADAPTER *A, NET_BUFFER **Nb, ULONG N)
             InterlockedIncrement64(&A->TxDrops);
             continue;
         }
+        T->Lane[M] = FlowLane(W + AXIS_HDR_LEN, Len);
+        Count[T->Lane[M]]++;
         T->Buf[M].data = W, T->Buf[M].len = Len, T->Buf[M].cap = Len + AXIS_OVERHEAD;
         T->Off[M++] = Off;
         Off += ALIGN_UP_BY(Len + AXIS_OVERHEAD, 16);
     }
-    size_t Sealed = 0;
+    // group by lane, keeping each lane's packets in their original order (List is scratch here)
+    ULONG Start[AXIS_LANES], Pos[AXIS_LANES];
+    for (ULONG l = 0, s = 0; l < AXIS_LANES; l++)
+        Start[l] = Pos[l] = s, s += Count[l];
+    axis_buf *B2 = (axis_buf *)T->List; // List is at least as large as N axis_bufs (AxisTxAlloc)
+    ULONG Off2[AXIS_TX_BATCH];
+    for (ULONG i = 0; i < M; i++) {
+        ULONG d = Pos[T->Lane[i]]++;
+        B2[d] = T->Buf[i], Off2[d] = T->Off[i];
+    }
+    RtlCopyMemory(T->Buf, B2, M * sizeof(axis_buf));
+    RtlCopyMemory(T->Off, Off2, M * sizeof(ULONG));
+
+    LONG64 Packets = 0, Bytes = 0;
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
     AXIS_PEER *P = &A->Peer;
+    AXIS_KP *K = P->Cur;
     T->To = P->Ep;
-    ULONG K = 0;
-    for (ULONG i = 0; i < M; i++) { // the peer's allowed IPs (one peer in this step)
-        ULONG Dst;
-        RtlCopyMemory(&Dst, T->Buf[i].data + AXIS_HDR_LEN + 16, 4);
-        if (AipMatch(P, Dst))
-            T->Buf[K] = T->Buf[i], T->Off[K++] = T->Off[i];
-    }
     AXIS_SIMD S;
-    if (K && P->Cur && T->To.sin_addr.s_addr && AxisSimdBegin(&S)) {
-        Sealed = axis_seal_batch_on(P->Cur, &P->Cur->tx, KeGetCurrentProcessorNumberEx(NULL) % AXIS_LANES, T->Buf, K);
+    if (K && T->To.sin_addr.s_addr && M && AxisSimdBegin(&S)) {
+        axis_aead *Tx = &K->Tx[AXIS_KP_CPU()];
+        for (ULONG l = 0; l < AXIS_LANES; l++) {
+            if (!Count[l])
+                continue;
+            ULONG F = Start[l], Ok = 0;
+            for (ULONG i = F; i < F + Count[l]; i++) // the peer's allowed IPs (one peer in this step)
+                if (AipMatch(P, *(ULONG UNALIGNED *)(T->Buf[i].data + AXIS_HDR_LEN + 16)))
+                    T->Buf[F + Ok] = T->Buf[i], T->Off[F + Ok++] = T->Off[i];
+            if (!Ok)
+                continue;
+            KeAcquireSpinLockAtDpcLevel(&A->LaneLock[l]);
+            size_t Sealed = axis_seal_batch_on(&K->Kp, Tx, l, T->Buf + F, Ok);
+            if (Sealed && AxisSockSendRange(A, T, F, (ULONG)Sealed, l)) {
+                Packets += Sealed;
+                for (ULONG i = F; i < F + Sealed; i++)
+                    Bytes += T->Buf[i].len;
+            }
+            KeReleaseSpinLockFromDpcLevel(&A->LaneLock[l]);
+        }
         AxisSimdEnd(&S);
     }
     ExReleaseSpinLockShared(&A->Lock, Irql);
-    InterlockedAdd64(&A->TxDrops, M - (LONG64)Sealed);
-    if (!Sealed) {
-        AxisTxFree(T);
-        return;
-    }
-    LONG64 Bytes = 0;
-    for (ULONG i = 0; i < Sealed; i++)
-        Bytes += T->Buf[i].len;
-    InterlockedAdd64(&A->TxPackets, (LONG64)Sealed);
+    InterlockedAdd64(&A->TxDrops, M - Packets);
+    InterlockedAdd64(&A->TxPackets, Packets);
     InterlockedAdd64(&A->TxBytes, Bytes);
-    AxisSockSendBatch(A, T, (ULONG)Sealed);
+    AxisTxPut(T); // the batch's own reference
 }
 
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
@@ -140,10 +173,10 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
         UCHAR *W = It[i].W;
         ULONG Idx;
         RtlCopyMemory(&Idx, W + 4, 4);
-        axis_keypair *K = P->Cur && P->Cur->local_index == Idx ? P->Cur : P->Prev && P->Prev->local_index == Idx ? P->Prev : NULL;
+        AXIS_KP *K = P->Cur && P->Cur->Kp.local_index == Idx ? P->Cur : P->Prev && P->Prev->Kp.local_index == Idx ? P->Prev : NULL;
         axis_buf Buf = { .data = W, .len = It[i].Len, .cap = It[i].Len };
         uint8_t St = AXIS_EINDEX;
-        if (!K || !Simd || !axis_open_batch_on(K, &K->rx, &Buf, 1, &St)) {
+        if (!K || !Simd || !axis_open_batch_on(&K->Kp, &K->Rx[AXIS_KP_CPU()], &Buf, 1, &St)) {
             InterlockedIncrement64(St == AXIS_EAUTH ? &A->RxAuthFail : &A->RxDrops);
             goto drop;
         }
@@ -288,9 +321,9 @@ VOID AxisPeerReset(AXIS_ADAPTER *A) // PASSIVE, adapter quiet
 {
     AXIS_PEER *P = &A->Peer;
     KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
-    axis_keypair *C = P->Cur, *Pr = P->Prev;
+    AXIS_KP *C = P->Cur, *Pr = P->Prev;
     P->Cur = P->Prev = NULL;
     ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    if (C) axis_keypair_wipe(C), ExFreePoolWithTag(C, AXIS_TAG);
-    if (Pr) axis_keypair_wipe(Pr), ExFreePoolWithTag(Pr, AXIS_TAG);
+    AxisKpFree(C);
+    AxisKpFree(Pr);
 }

@@ -11,29 +11,19 @@ static PDEVICE_OBJECT DeviceObject;
 static NTSTATUS SetPeer(AXIS_ADAPTER *A, const AXIS_IOC_PEER_IN *In)
 {
     static const UCHAR Zero[32] = { 0 };
-    axis_keypair *K = NULL;
+    AXIS_KP *K = NULL;
     if (In->NAip > AXIS_IOC_AIPS)
         return STATUS_INVALID_PARAMETER;
     for (ULONG i = 0; i < In->NAip; i++)
         if (In->Aip[i].Cidr > 32)
             return STATUS_INVALID_PARAMETER;
     if (RtlCompareMemory(In->TxKey, Zero, 32) != 32) {
-        K = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(*K), AXIS_TAG);
+        K = AxisKpNew(In->TxKey, In->RxKey, In->LocalIndex, In->RemoteIndex);
         if (!K)
             return STATUS_INSUFFICIENT_RESOURCES;
-        AXIS_SIMD S;
-        int Bad = 1;
-        if (AxisSimdBegin(&S)) {
-            Bad = axis_keypair_init(K, In->TxKey, In->RxKey, In->LocalIndex, In->RemoteIndex, 0);
-            AxisSimdEnd(&S);
-        }
-        if (Bad) {
-            ExFreePoolWithTag(K, AXIS_TAG);
-            return STATUS_UNSUCCESSFUL;
-        }
     }
     AXIS_PEER *P = &A->Peer;
-    axis_keypair *Old = NULL;
+    AXIS_KP *Old = NULL;
     KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
     if (In->EpAddr)
         P->Ep.sin_family = AF_INET, P->Ep.sin_addr.s_addr = In->EpAddr, P->Ep.sin_port = In->EpPort;
@@ -51,10 +41,7 @@ static NTSTATUS SetPeer(AXIS_ADAPTER *A, const AXIS_IOC_PEER_IN *In)
         P->Cur = K;
     }
     ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    if (Old) { // readers hold the lock while they use a keypair: none can see Old now
-        axis_keypair_wipe(Old);
-        ExFreePoolWithTag(Old, AXIS_TAG);
-    }
+    AxisKpFree(Old); // readers hold the lock while they use a keypair: none can see Old now
     return STATUS_SUCCESS;
 }
 
