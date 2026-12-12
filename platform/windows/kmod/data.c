@@ -91,11 +91,13 @@ static AXIS_TXR *TxRing(AXIS_ADAPTER *A, UCHAR Lane) // allocated on first use
 }
 
 // Senders: each packet into its lane's ring (copied under the ring lock, so slots fill in order).
-// A call bringing a batch for a lane drains it on this CPU at once (formed already, no other CPU
-// woken); a packet or two go to the lane's DPC and the call returns: one WskSendMessages per
-// packet would hold the sender ~10 us (E020). TCP/IP calls at DISPATCH_LEVEL for application
-// sends too, so the IRQL tells nothing. The lists complete at once.
+// Sends drain on this CPU at once (a batch is formed already; no other CPU woken), except in a
+// small-packet flood: single sends on a lane less than AXIS_TX_FLOOD_US apart go to the lane's DPC
+// and the call returns, so they batch there instead of holding the sender ~10 us each (E020).
+// TCP ACKs (~13 us apart at 1.8 Gb/s) stay inline: all-async cost TCP 5-10 % and doubled the CPU.
+// TCP/IP calls at DISPATCH_LEVEL for application sends too, so the IRQL tells nothing.
 #define AXIS_TX_INLINE 8
+#define AXIS_TX_FLOOD_US 5
 
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 {
@@ -131,10 +133,19 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
         }
         NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_SUCCESS;
     }
+    LONG64 Now = 0;
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         if (!Count[l])
             continue;
-        if (Count[l] >= AXIS_TX_INLINE) {
+        AXIS_TXR *R = A->TxR[l];
+        BOOLEAN Flood = FALSE;
+        if (Count[l] < AXIS_TX_INLINE) { // single sends close together: a small-packet flood
+            if (!Now)
+                Now = AxisNow();
+            Flood = Now - R->LastSmall < A->FloodTicks;
+            R->LastSmall = Now;
+        }
+        if (!Flood) {
             KIRQL Old;
             KeRaiseIrql(DISPATCH_LEVEL, &Old); // per-processor AEAD copy: stay on this CPU
             TxDrain(A->TxR[l]);
