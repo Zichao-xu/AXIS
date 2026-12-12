@@ -31,7 +31,7 @@ typedef struct _AXIS_PEER {
 typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM; // a received datagram
 typedef struct { UCHAR *W; uint8_t *Pk; uint32_t Pl; uint64_t Seq; } RX_OPEN; // opened: IP packet Pk of Pl bytes in W
 #define AXIS_RX_BATCH 64 // datagrams opened per extended-state section
-#define AXIS_RXQ_LEN 512
+#define AXIS_RXQ_LEN 2048 // per lane: 512 overflowed (22172 drops in a 10 s flow from the Linux module)
 struct _AXIS_ADAPTER;
 typedef struct { // one lane's receive queue and resequencer (data.c)
     KSPIN_LOCK Lock;

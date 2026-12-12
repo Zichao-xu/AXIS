@@ -25,7 +25,11 @@
 #include "axis_k.h"
 
 #define AXIS_KMTU 1420 // inner MTU: same as WireGuard's default (outer IPv6 + UDP + 32 B overhead)
-#define AXIS_GSO_MAX 64 // datagrams per UDP GSO packet (kernel limit UDP_MAX_SEGMENTS)
+#ifndef AXIS_GSO_MAX
+// datagrams per UDP GSO packet: one goes out as a line-rate burst, and 64 (~93 KB) from a 5G port
+// overran the switch toward a 2.5G receiver (most of 85570 retransmissions in 8 s were real losses)
+#define AXIS_GSO_MAX 16
+#endif
 #define AXIS_TXQ_MAX 256 // queued items per lane before the sender seals inline
 
 static struct workqueue_struct *axis_wq;
