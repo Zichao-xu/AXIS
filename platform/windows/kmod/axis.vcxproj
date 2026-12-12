@@ -18,7 +18,7 @@
     <ConfigurationType>Driver</ConfigurationType>
     <DriverType>WDM</DriverType>
     <TargetVersion>Windows10</TargetVersion>
-    <_NT_TARGET_VERSION>0xA000003</_NT_TARGET_VERSION> <!-- Windows 10 1703: WskSendMessages -->
+    <_NT_TARGET_VERSION>0xA000008</_NT_TARGET_VERSION> <!-- Windows 10 2004: ExAllocatePool2, WskSendMessages -->
     <Driver_SpectreMitigation>false</Driver_SpectreMitigation>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
