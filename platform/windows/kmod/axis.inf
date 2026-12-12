@@ -1,0 +1,65 @@
+; SPDX-License-Identifier: MIT
+; AXIS virtual adapter (D010). Layout after wireguard-nt's wireguard.inf.
+
+[Version]
+Signature = "$Windows NT$"
+Class = Net
+ClassGUID = {4D36E972-E325-11CE-BFC1-08002BE10318}
+Provider = %Axis.Provider%
+CatalogFile.NT = axis.cat
+DriverVer = 
+PnpLockDown = 1
+
+[Manufacturer]
+%Axis.Provider% = Axis, NT$ARCH$.10.0...16299
+
+[SourceDisksNames]
+1 = %Axis.DiskDesc%, "", ,
+
+[SourceDisksFiles]
+axis.sys = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+Axis.CopyFiles.Sys = 13
+
+[Axis.CopyFiles.Sys]
+axis.sys, , , 0x00004002 ; COPYFLG_IN_USE_RENAME | COPYFLG_NOSKIP
+
+[Axis.NT$ARCH$.10.0...16299]
+%Axis.DeviceDesc% = Axis.Install, Axis
+
+[Axis.Install]
+Characteristics = 0x1 ; NCF_VIRTUAL
+AddReg = Axis.Ndi
+CopyFiles = Axis.CopyFiles.Sys
+*IfType = 53 ; IF_TYPE_PROP_VIRTUAL
+*MediaType = 19 ; NdisMediumIP
+*PhysicalMediaType = 0 ; NdisPhysicalMediumUnspecified
+EnableDhcp = 0
+
+[Axis.Install.Services]
+AddService = Axis, 2, Axis.Service, Axis.EventLog ; 2 = SPSVCINST_ASSOCSERVICE
+
+[Axis.Ndi]
+HKR, Ndi, Service, 0, Axis
+HKR, Ndi\Interfaces, UpperRange, , "ndis5"
+HKR, Ndi\Interfaces, LowerRange, , "nolower"
+
+[Axis.Service]
+DisplayName = %Axis.Name%
+Description = %Axis.DeviceDesc%
+ServiceType = 1 ; SERVICE_KERNEL_DRIVER
+StartType = 3 ; SERVICE_DEMAND_START
+ErrorControl = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\axis.sys
+
+[Axis.EventLog]
+HKR, , EventMessageFile, 0x00020000, "%11%\IoLogMsg.dll;%13%\axis.sys"
+HKR, , TypesSupported, 0x00010001, 7
+
+[Strings]
+Axis.Name = "AXIS"
+Axis.Provider = "AXIS"
+Axis.DiskDesc = "AXIS Driver Install Disk"
+Axis.DeviceDesc = "AXIS Tunnel"

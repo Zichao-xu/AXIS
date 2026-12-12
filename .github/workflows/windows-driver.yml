@@ -1,0 +1,24 @@
+# Builds the AXIS Windows kernel driver (D010, experimental): axis.sys + INF + catalog,
+# test-signed by the WDK. Loading it needs a machine in test-signing mode.
+name: windows-driver
+on:
+  push:
+    paths: ["platform/windows/**", "core/src/**", "core/include/**", ".github/workflows/windows-driver.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: WDK present
+        shell: pwsh
+        run: Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object -ExpandProperty Name; Test-Path "C:\Program Files (x86)\Windows Kits\10\build"
+      - name: Build
+        run: msbuild platform\windows\kmod\axis.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axis-driver-windows-amd64
+          path: |
+            platform/windows/kmod/x64/Release/axis/*
+            platform/windows/kmod/x64/Release/axis.pdb
