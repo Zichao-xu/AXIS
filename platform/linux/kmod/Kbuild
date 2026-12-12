@@ -18,3 +18,4 @@ OBJECT_FILES_NON_STANDARD_aes-gcm-avx512-x86_64-bssl-elf.o := y
 ccflags-y := -I$(src)/compat -I$(src)/include -Wno-declaration-after-statement
 ccflags-$(CONFIG_ARM64) += -mno-outline-atomics # C11 atomics inline, not libgcc calls
 asflags-y := -I$(src) -I$(src)/x86
+asflags-$(CONFIG_X86_64) += -isystem $(shell $(CC) -print-file-name=include) # cet.h (ENDBR64 under CET)
