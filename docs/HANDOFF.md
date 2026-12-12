@@ -25,7 +25,7 @@ Mac and home router (op) link, deployed 2026-12-12 beside WireGuard (`axis-tun` 
 
 Running v0.1.3 release binaries since 2026-12-12 (op: `tun offload tso+uso`; Mac: whole-packet AEAD). Previous binaries kept as `/usr/sbin/axis-tun.v012` and `/usr/local/sbin/axis-tun.v012` (and `/usr/sbin/axis-tun.v011` on op). Restarting op costs the Mac link about 7 s (34 pings at 0.2 s): the new process has no session and the Mac re-handshakes only when it detects the loss (spec: up to KEEPALIVE + REKEY_TIMEOUT = 15 s). The earlier "recovered with no loss" was measured with sparse pings. Restarting the Mac side loses nothing (it initiates at start).
 
-Verified: handshake through the dynamic DNS name from inside the LAN; 150 s of ping across a rekey with no loss (RTT median 1.8 ms); op process killed, procd respawned it and the Mac recovered with no loss; launchd starts the Mac side. Not yet verified: away from home, sleep and wake, Wi-Fi changes. Throughput against WireGuard: on op ↔ N (same machines and path) AXIS v0.1.3 is within ±15 % of kernel WireGuard on every test, ahead on short packets, behind on full-size receive at op ([E017](kb/experiments/E017-wireguard-op.md)); Mac ↔ op not compared.
+Verified: handshake through the dynamic DNS name from inside the LAN; 150 s of ping across a rekey with no loss (RTT median 1.8 ms); op process killed, procd respawned it and the Mac recovered with no loss; launchd starts the Mac side. Not yet verified: away from home, sleep and wake, Wi-Fi changes. Throughput against WireGuard: on op ↔ N (same machines and path) AXIS v0.1.3 is within ±15 % of kernel WireGuard on every test, ahead on short packets, behind on full-size receive at op ([E017](kb/experiments/E017-wireguard-op.md)); Mac ↔ op not compared. CPU at equal load ([E018](kb/experiments/E018-cpu-vs-wireguard.md)): the x86 end spends about 2.5× less CPU than WireGuard on TCP; the router 10–20 % less; with `-c 3` op reaches WireGuard's peak TCP rate but the pool then costs CPU at moderate load (adaptive rule to fix).
 
 Open on this link: when the Mac returns home with the tunnel route to the home LAN installed, LAN traffic keeps going through the tunnel. Route ownership on network change belongs to the client side, not the core; decide it before switching off WireGuard.
 
@@ -46,6 +46,6 @@ Per link: a week of daily use with no manual restart; rekeying, sleep and wake, 
 
 ## Later
 
-Runtime peer changes (add, update, revoke without disturbing other sessions), then the path set in the core: a session holds several authenticated paths and moves traffic between them without a new handshake. Mesh providers then only supply candidate paths.
+Path set and fast recovery: proposal [D008](kb/decisions/D008-path-set-proposal.md) from the literature in [SN08](kb/source-notes/SN08-path-set-literature.md), waiting for the user's review (three decisions listed at its end). Runtime peer changes (add, update, revoke without disturbing other sessions), then the path set in the core: a session holds several authenticated paths and moves traffic between them without a new handshake. Mesh providers then only supply candidate paths.
 
 For each handoff, update this page with the current branch or commit, the scenarios actually verified, and the next unfinished step.

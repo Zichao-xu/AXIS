@@ -144,6 +144,24 @@
 | S-R5-06 | Donenfeld：WireGuard Linux Kernel Integration Techniques（Netdev 2.2） | 论文 | 2017 | A | https://www.wireguard.com/papers/wireguard-netdev22.pdf |
 | S-R5-07 | Borkmann 等：WireGuard and GRO? Improving WireGuard performance（LPC 2024） | 报告 | 2024 | B | https://lpc.events/event/18/contributions/1968/ |
 
+## 第六轮：路径集合与快速恢复（SN08）
+
+| 编号 | 资料 | 类型 | 日期 | 级别 | 链接 |
+|---|---|---|---|---|---|
+| S-R6-01 | RFC 10069 Managing Multiple Paths for a QUIC Connection | RFC | 2026-11 | A | https://www.rfc-editor.org/rfc/rfc10069.html |
+| S-R6-02 | quicwg/multipath issue #293（备用路径与 PTO） | 讨论 | — | B | https://github.com/quicwg/multipath/issues/293 |
+| S-R6-03 | RFC 9000 §10.3 Stateless Reset | RFC | 2021 | A | https://www.rfc-editor.org/rfc/rfc9000.txt |
+| S-R6-04 | 3GPP TS 24.193（ATSSS stage 3）；ATSSS 模式的二手整理 | 规范 / 二手 | Rel-16/17 | B | https://www.3gpp.org/ftp/specs/PDF/2026-09/Rel-16/24_series/24193-g50.pdf |
+| S-R6-05 | Apple：Use Multipath TCP to create backup connections for iOS；Paasch IETF 99 报告 | 官方文档 / 报告 | 2017– | A | https://support.apple.com/en-ke/101905 |
+| S-R6-06 | Zheng 等：XLINK: QoE-Driven Multi-Path QUIC Transport in Large-scale Video Services（SIGCOMM 2021） | 论文 | 2021 | A | https://conferences.sigcomm.org/sigcomm/2021/files/papers/3452296.3472893.pdf |
+| S-R6-07 | Holzinger 等：Reliable Virtual Private Networks with MASQUE（ANRW 2026） | 论文 | 2026 | A | https://www.net.in.tum.de/fileadmin/bibtex/publications/papers/holzinger-anrw2026.pdf |
+| S-R6-08 | Pieska 等：Performance Impact of Nested Congestion Control on Transport-Layer Multipath Tunneling（Future Internet 16(7):233） | 论文 | 2024 | A | https://www.mdpi.com/1999-5903/16/7/233 |
+| S-R6-09 | Krentz, Corici：Poster: Multipath Extensions for WireGuard（IFIP Networking 2021，只读到摘要） | 海报论文 | 2021 | B | https://dl.ifip.org/index.html/db/conf/networking/networking2021/1570719654.pdf |
+| S-R6-10 | glorytun / engarde / OpenMPTCProuter README | 源码 | 2026 | B | https://github.com/angt/glorytun ；https://github.com/porech/engarde ；https://www.openmptcprouter.com/ |
+| S-R6-11 | Peplink SpeedFusion（官网、论坛） | 厂商资料 | — | C | https://www.peplink.com/technology/speedfusion-vpn/ |
+| S-R6-13 | RFC 8985 RACK-TLP | RFC | 2021 | A | https://www.rfc-editor.org/rfc/rfc8985.html |
+| S-R6-14 | RFC 5880 BFD | RFC | 2010 | A | https://www.rfc-editor.org/rfc/rfc5880 |
+
 ## 内部资料
 
 | 编号 | 资料 | 位置 |
