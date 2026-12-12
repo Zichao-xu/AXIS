@@ -324,6 +324,12 @@ static void test_replay(void) {
 
 // allowed IPs (spec 8.6): longest prefix wins, families kept apart, source vs destination
 
+static void test_selftest(void) {
+    static _Alignas(16) uint8_t scratch[AXIS_SELFTEST_SCRATCH];
+    CHECK(axis_aead_selftest(scratch) == 0);
+    printf("  aead self-test (14 lengths, independent tags): %s\n", axis_aead_impl());
+}
+
 static void test_reseq(void) {
     static axis_reseq r;
     void *out[AXIS_RESEQ_WINDOW + 16], *p[16];
@@ -387,6 +393,7 @@ int main(void) {
     test_dataplane();
     test_replay();
     test_reseq();
+    test_selftest();
     test_aip();
     {
         uint8_t k1[32], k2[32];

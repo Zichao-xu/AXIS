@@ -2,7 +2,7 @@
 
 An `axis` network device that seals and opens AXIS data packets in the kernel with the core's own `dataplane.c` and AEAD assembly (compiled through `compat/`, a freestanding shim). The handshake stays in userspace; [D009](../../../docs/kb/decisions/D009-linux-kernel-data-path.md) gives the design, measurements and open work.
 
-Phase 1 limits: arm64 only (AES + PMULL), IPv4 inner and outer, up to 16 peers, session keys installed by the test tool `axis-kctl` (no handshake, rekey or path set yet), messages other than data are dropped. Wire format as spec version 2.
+Phase 1 limits: arm64 (AES + PMULL) and x86-64 (AES-NI + PCLMULQDQ; core self-test at load), IPv4 inner and outer, up to 16 peers, session keys installed by the test tool `axis-kctl` (no handshake, rekey or path set yet), messages other than data are dropped. Wire format as spec version 2.
 
 ```sh
 make                      # build/axis.ko and axis-kctl, against the running kernel

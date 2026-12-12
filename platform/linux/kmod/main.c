@@ -21,7 +21,6 @@
 #include <net/rtnetlink.h>
 #include <net/ip_tunnels.h>
 #include <net/udp.h>
-#include <asm/simd.h>
 
 #include "axis_k.h"
 
@@ -57,7 +56,7 @@ struct axis_kp *axis_kp_new(const u8 tx[AXIS_KEY_LEN], const u8 rx[AXIS_KEY_LEN]
     k->tx = alloc_percpu(axis_aead);
     k->rx = alloc_percpu(axis_aead);
     if (!k->tx || !k->rx) goto fail;
-    scoped_ksimd() err = axis_keypair_init(&k->kp, tx, rx, lidx, ridx, seq);
+    AXIS_SIMD(err = axis_keypair_init(&k->kp, tx, rx, lidx, ridx, seq));
     if (err) goto fail;
     for_each_possible_cpu(c) {
         axis_aead_copy(per_cpu_ptr(k->tx, c), &k->kp.tx);
@@ -153,13 +152,13 @@ static void udp_out_gso(struct axis_kdev *ad, struct axis_peer *p, struct sk_buf
 // SIMD sections in their own frames: the saved register state is 528 bytes on arm64
 static noinline size_t seal_simd(struct axis_kp *k, unsigned lane, axis_buf *b, size_t n) {
     size_t r;
-    scoped_ksimd() r = axis_seal_batch_on(&k->kp, this_cpu_ptr(k->tx), lane, b, n);
+    AXIS_SIMD(r = axis_seal_batch_on(&k->kp, this_cpu_ptr(k->tx), lane, b, n));
     return r;
 }
 
 static noinline size_t open_simd(struct axis_kp *k, axis_buf *b, u8 *st) {
     size_t r;
-    scoped_ksimd() r = axis_open_batch_on(&k->kp, this_cpu_ptr(k->rx), b, 1, st);
+    AXIS_SIMD(r = axis_open_batch_on(&k->kp, this_cpu_ptr(k->rx), b, 1, st));
     return r;
 }
 
@@ -490,15 +489,27 @@ struct axis_kdev *axis_kdev_get(struct net *net, int ifindex) { // under RTNL
 
 static int __init axis_init(void) {
     int err;
-    if (!cpu_have_named_feature(AES) || !cpu_have_named_feature(PMULL)) return -ENODEV;
+    u8 *scratch;
+    int bad = 1;
     axis_aead_setup();
+    if (axis_aead_impl()[0] == 'n') return -ENODEV; // "none (needs AES-NI and PCLMULQDQ)"
+#if defined(CONFIG_ARM64)
+    if (!cpu_have_named_feature(AES) || !cpu_have_named_feature(PMULL)) return -ENODEV;
+#endif
+    scratch = kmalloc(AXIS_SELFTEST_SCRATCH, GFP_KERNEL); // the core's known-answer test (D009, D010)
+    if (scratch) AXIS_SIMD(bad = axis_aead_selftest(scratch));
+    kfree(scratch);
+    if (bad) {
+        pr_err("axis: AEAD self-test failed (%s)\n", axis_aead_impl());
+        return -ENODEV;
+    }
     axis_wq = alloc_workqueue("axis_tx", WQ_HIGHPRI | WQ_MEM_RECLAIM, 0);
     if (!axis_wq) return -ENOMEM;
     err = axis_nl_init();
     if (err) { destroy_workqueue(axis_wq); return err; }
     err = rtnl_link_register(&axis_link_ops);
     if (err) axis_nl_exit(), destroy_workqueue(axis_wq);
-    else pr_info("axis: kernel data path (D009 phase 1), aead %s\n", axis_aead_impl());
+    else pr_info("axis: kernel data path (D009 phase 1), aead %s, self-test passed\n", axis_aead_impl());
     return err;
 }
 

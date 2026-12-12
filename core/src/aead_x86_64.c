@@ -16,7 +16,9 @@
 #define bswap32(x) _byteswap_ulong(x)
 #define bswap64(x) _byteswap_uint64(x)
 #else
+#if !defined(__KERNEL__)
 #include <stdlib.h>
+#endif
 #define AXIS_HIDDEN __attribute__((visibility("hidden")))
 #define bswap32(x) __builtin_bswap32(x)
 #define bswap64(x) __builtin_bswap64(x)
@@ -76,10 +78,24 @@ _Static_assert(sizeof(impl) <= sizeof(((axis_aead *)0)->opaque), "axis_aead too 
 #define IMPL(a) ((impl *)(void *)(a)->opaque)
 
 static int g_tier; // 0 = no AEAD on this CPU
-typedef void ghash_fn(uint8_t *, const uint64_t *, const uint8_t *, size_t);
-typedef void update_fn(const uint8_t *, uint8_t *, size_t, const void *, const uint8_t *, const uint64_t *, uint8_t *);
-static ghash_fn *g_ghash;
-static update_fn *g_enc, *g_dec; // tiers 3-4
+// Direct calls by tier, no function pointers: in a kernel with indirect-branch tracking (IBT) an
+// indirect call into assembly without ENDBR64 faults (D009), and CFI prefers it in userspace too.
+static inline void g_ghash(uint8_t *xi, const uint64_t *htable, const uint8_t *in, size_t len) {
+    switch (g_tier) {
+    case 4: axis_gcm_ghash_vpclmulqdq_avx512(xi, htable, in, len); break;
+    case 3: axis_gcm_ghash_vpclmulqdq_avx2(xi, htable, in, len); break;
+    case 2: axis_gcm_ghash_avx(xi, htable, in, len); break;
+    default: axis_gcm_ghash_clmul(xi, htable, in, len);
+    }
+}
+static inline void g_update(int enc, const uint8_t *in, uint8_t *out, size_t len, const void *key, const uint8_t ivec[16],
+                            const uint64_t *htable, uint8_t *xi) { // tiers 3-4
+    if (g_tier == 4) {
+        if (enc) axis_aes_gcm_enc_update_vaes_avx512(in, out, len, key, ivec, htable, xi);
+        else axis_aes_gcm_dec_update_vaes_avx512(in, out, len, key, ivec, htable, xi);
+    } else if (enc) axis_aes_gcm_enc_update_vaes_avx2(in, out, len, key, ivec, htable, xi);
+    else axis_aes_gcm_dec_update_vaes_avx2(in, out, len, key, ivec, htable, xi);
+}
 
 static void cpuid(unsigned leaf, unsigned sub, unsigned r[4]) {
 #if defined(_MSC_VER)
@@ -89,7 +105,7 @@ static void cpuid(unsigned leaf, unsigned sub, unsigned r[4]) {
 #endif
 }
 
-#if defined(AXIS_NT_KERNEL) // the driver calls it once at load (D010)
+#if defined(AXIS_NT_KERNEL) || defined(__KERNEL__) // the kernel drivers call it once at load (D009, D010)
 void axis_aead_setup(void) {
 #else
 __attribute__((constructor)) static void detect(void) {
@@ -129,15 +145,11 @@ __attribute__((constructor)) static void detect(void) {
              : vaes && avx2                          ? 3
              : avx && movbe                          ? 2
                                                      : 1;
-#if !defined(AXIS_NT_KERNEL)
+#if !defined(AXIS_NT_KERNEL) && !defined(__KERNEL__)
     const char *cap = getenv("AXIS_X86_TIER");
     if (cap && *cap >= '1' && *cap <= '3' && *cap - '0' < tier) tier = *cap - '0';
 #endif
     g_tier = tier;
-    g_ghash = tier == 4 ? axis_gcm_ghash_vpclmulqdq_avx512 : tier == 3 ? axis_gcm_ghash_vpclmulqdq_avx2
-            : tier == 2 ? axis_gcm_ghash_avx : axis_gcm_ghash_clmul;
-    g_enc = tier == 4 ? axis_aes_gcm_enc_update_vaes_avx512 : axis_aes_gcm_enc_update_vaes_avx2;
-    g_dec = tier == 4 ? axis_aes_gcm_dec_update_vaes_avx512 : axis_aes_gcm_dec_update_vaes_avx2;
 }
 
 const char *axis_aead_impl(void) {
@@ -210,7 +222,7 @@ static void core(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, uin
     if (full && g_tier >= 3) { // BoringSSL: any number of whole blocks, counter not written back
         uint8_t ivec[16];
         ctr_bytes(ivec, counter, 2);
-        (enc ? g_enc : g_dec)(in, out, full, &k->aes, ivec, k->htable, k->xi);
+        g_update(enc, in, out, full, &k->aes, ivec, k->htable, k->xi);
         done = full;
     } else if (full && g_tier == 2) { // OpenSSL stitched: whole 96-byte groups, >= 288 (enc) / 96 (dec) bytes
         uint8_t ivec[16];

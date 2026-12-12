@@ -3,6 +3,18 @@ obj-m := axis.o
 axis-y := main.o nl.o dataplane.o
 axis-$(CONFIG_ARM64) += aead_aarch64.o aesv8-armx-linux64.o ghashv8-armx-linux64.o \
 	aes-gcm-armv8_64-linux64.o aes-gcm-armv8-unroll8_64-linux64.o
+axis-$(CONFIG_X86_64) += aead_x86_64.o aesni-x86_64-elf.o ghash-x86_64-elf.o aesni-gcm-x86_64-elf.o \
+	aes-gcm-avx2-x86_64-bssl-elf.o aes-gcm-avx512-x86_64-bssl-elf.o
+# x86-64: the AEAD file uses SSE / AES-NI intrinsics (only inside kernel_fpu sections); the
+# compiler's intrinsic headers would pull in libc's stdlib.h through mm_malloc.h
+CFLAGS_REMOVE_aead_x86_64.o += -mno-sse -mno-mmx -mno-sse2 -mno-3dnow -mno-avx -mno-sse4a -mgeneral-regs-only
+CFLAGS_aead_x86_64.o += -msse4.1 -maes -mpclmul -D_MM_MALLOC_H_INCLUDED -isystem $(shell $(CC) -print-file-name=include)
+# third-party assembly without ORC annotations
+OBJECT_FILES_NON_STANDARD_aesni-x86_64-elf.o := y
+OBJECT_FILES_NON_STANDARD_ghash-x86_64-elf.o := y
+OBJECT_FILES_NON_STANDARD_aesni-gcm-x86_64-elf.o := y
+OBJECT_FILES_NON_STANDARD_aes-gcm-avx2-x86_64-bssl-elf.o := y
+OBJECT_FILES_NON_STANDARD_aes-gcm-avx512-x86_64-bssl-elf.o := y
 ccflags-y := -I$(src)/compat -I$(src)/include -Wno-declaration-after-statement
 ccflags-$(CONFIG_ARM64) += -mno-outline-atomics # C11 atomics inline, not libgcc calls
-asflags-y := -I$(src)
+asflags-y := -I$(src) -I$(src)/x86

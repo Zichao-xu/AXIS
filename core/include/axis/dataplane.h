@@ -118,3 +118,11 @@ size_t axis_reseq_push(axis_reseq *r, void *const *pkt, const uint64_t *seq, siz
                        void **out);
 // Releases what a gap holds once it has waited `wait` (all of it if force), in order.
 size_t axis_reseq_flush(axis_reseq *r, uint64_t now, uint64_t wait, int force, void **out);
+
+// Known-answer test of the AEAD this build uses (D009, D010: kernel drivers run it at load and
+// refuse to start on a mismatch; tests run it too). AES-256-GCM, key 00..1f, nonce 0^32 ||
+// LE64(7), AAD a0..af, plaintext (7 i) mod 256, 14 lengths 0..4096; tags from an independent
+// implementation. scratch: AXIS_SELFTEST_SCRATCH bytes, 16-byte aligned. In a kernel, call it
+// inside a SIMD section. Returns 0 if every tag matches and every open round-trips.
+#define AXIS_SELFTEST_SCRATCH (sizeof(axis_aead) + 4096)
+int axis_aead_selftest(uint8_t *scratch);

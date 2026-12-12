@@ -44,7 +44,15 @@ struct axis_kdev {
     struct axis_txq txq[AXIS_LANES];
 };
 
-void axis_aead_setup(void);
+// SIMD sections around every AEAD use: arm64 saves the FP/SIMD registers in a scoped section,
+// x86-64 brackets with kernel_fpu_begin / end (allowed in softirq context on both).
+#if defined(CONFIG_ARM64)
+#include <asm/simd.h>
+#define AXIS_SIMD(stmt) do { scoped_ksimd() { stmt; } } while (0)
+#else
+#include <asm/fpu/api.h>
+#define AXIS_SIMD(stmt) do { kernel_fpu_begin(); stmt; kernel_fpu_end(); } while (0)
+#endif
 struct axis_kp *axis_kp_new(const u8 tx[AXIS_KEY_LEN], const u8 rx[AXIS_KEY_LEN], u32 lidx, u32 ridx, u64 seq);
 void axis_kp_put(struct axis_kp *k);
 struct axis_kdev *axis_kdev_get(struct net *net, int ifindex);
