@@ -133,3 +133,30 @@ BOOLEAN AxisSockSendList(AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR
     D->WskSendMessages(S, List, 0, (PSOCKADDR)To, 0, NULL, Irp);
     return TRUE;
 }
+
+// One datagram the service built (handshake, cookie, RESET, sealed control frame), sent from the
+// listening port and waited for. PASSIVE_LEVEL (the control device's dispatch).
+NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const SOCKADDR_IN *To)
+{
+    PWSK_SOCKET S = A->Sock;
+    if (!S)
+        return STATUS_DEVICE_NOT_READY;
+    VOID *Copy = ExAllocatePool2(POOL_FLAG_NON_PAGED, Len, AXIS_TAG);
+    PMDL Mdl = Copy ? IoAllocateMdl(Copy, Len, FALSE, FALSE, NULL) : NULL;
+    PIRP Irp = Mdl ? IoAllocateIrp(1, FALSE) : NULL;
+    NTSTATUS St = STATUS_INSUFFICIENT_RESOURCES;
+    if (Irp) {
+        KEVENT Ev;
+        RtlCopyMemory(Copy, Data, Len);
+        MmBuildMdlForNonPagedPool(Mdl);
+        WSK_BUF B = { .Mdl = Mdl, .Offset = 0, .Length = Len };
+        SOCKADDR_IN Dst = *To;
+        KeInitializeEvent(&Ev, SynchronizationEvent, FALSE);
+        IoSetCompletionRoutine(Irp, SyncDone, &Ev, TRUE, TRUE, TRUE);
+        St = Wait(Irp, &Ev, ((const WSK_PROVIDER_DATAGRAM_DISPATCH *)S->Dispatch)->WskSendTo(S, &B, 0, (PSOCKADDR)&Dst, 0, NULL, Irp));
+        IoFreeIrp(Irp);
+    }
+    if (Mdl) IoFreeMdl(Mdl);
+    if (Copy) ExFreePoolWithTag(Copy, AXIS_TAG);
+    return St;
+}

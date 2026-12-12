@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // AXIS data path in the Windows driver (D010 step 2): IP packets from the stack are sealed with
 // the core's dataplane.c and sent over WSK; datagrams from WSK are opened and indicated up.
-// One peer, IPv4; sends and receives in batches (one extended-state section and one WSK /
-// NDIS call per batch).
+// Up to 16 peers, IPv4; sends and receives in batches (one extended-state section and one WSK /
+// NDIS call per batch). Keys come from the service (D011, ioctl.c); what the data path does not
+// handle goes up to it as events: handshakes, unknown indices, keepalives and control frames.
 #include <ndis.h>
 #include <wsk.h>
 #include "axis_nt.h"
@@ -37,7 +38,8 @@ static BOOLEAN AipMatch(const AXIS_PEER *P, ULONG AddrNet)
 }
 
 // Lane of an IPv4 packet: a hash of its flow (addresses, protocol, ports), so one flow keeps one
-// lane (D006 / D007, as the Linux module).
+// lane (D006 / D007, as the Linux module). Lanes 1 .. 15: lane 0 is the service's (D011), whose
+// sealed control frames use the same keys with their own counter.
 static UCHAR FlowLane(const UCHAR *Ip, ULONG Len)
 {
     ULONG H = *(ULONG UNALIGNED *)(Ip + 12) * 0x9E3779B1u ^ *(ULONG UNALIGNED *)(Ip + 16) * 0x85EBCA77u ^ Ip[9];
@@ -45,7 +47,33 @@ static UCHAR FlowLane(const UCHAR *Ip, ULONG Len)
     if ((Ip[9] == 6 || Ip[9] == 17) && Len >= Hl + 4)
         H ^= *(ULONG UNALIGNED *)(Ip + Hl) * 0xC2B2AE3Du;
     H ^= H >> 15;
-    return (UCHAR)(H % AXIS_LANES);
+    return (UCHAR)(1 + H % (AXIS_LANES - 1));
+}
+
+// the peer whose allowed IPs hold Addr best (longest prefix); caller holds A->Lock
+static int PeerOf(AXIS_ADAPTER *A, ULONG AddrNet)
+{
+    ULONG H = RtlUlongByteSwap(AddrNet), Best = 0;
+    int Pi = -1;
+    for (int i = 0; i < AXIS_KPEERS; i++) {
+        const AXIS_PEER *P = &A->Peer[i];
+        for (ULONG j = 0; j < P->NAip; j++)
+            if (((H ^ P->Aip[j].Addr) & P->Aip[j].Mask) == 0 && (Pi < 0 || P->Aip[j].Mask > Best))
+                Pi = i, Best = P->Aip[j].Mask;
+    }
+    return Pi;
+}
+
+// the keypair under a local index, and its peer; caller holds A->Lock
+static AXIS_KP *KeyOf(AXIS_ADAPTER *A, ULONG Idx, AXIS_PEER **Out)
+{
+    for (int i = 0; i < AXIS_KPEERS; i++)
+        for (int j = 0; j < AXIS_KKEYS; j++) {
+            AXIS_KP *K = A->Peer[i].Key[j];
+            if (K && K->Kp.local_index == Idx)
+                return *Out = &A->Peer[i], K;
+        }
+    return NULL;
 }
 
 static KDEFERRED_ROUTINE TxDpc;
@@ -100,14 +128,17 @@ static AXIS_TXR *TxRing(AXIS_ADAPTER *A, UCHAR Lane) // allocated on first use
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 {
     ULONG Count[AXIS_LANES] = { 0 };
+    KIRQL Li = ExAcquireSpinLockShared(&A->Lock); // allowed IPs, for each packet's peer
     for (NET_BUFFER_LIST *L = Nbls; L; L = NET_BUFFER_LIST_NEXT_NBL(L)) {
         for (NET_BUFFER *B = NET_BUFFER_LIST_FIRST_NB(L); B; B = NET_BUFFER_NEXT_NB(B)) {
             ULONG Len = NET_BUFFER_DATA_LENGTH(B);
             UCHAR Hdr[24];
             UCHAR *Ip = Len >= 24 ? NdisGetDataBuffer(B, 24, Hdr, 1, 0) : NULL;
             AXIS_TXR *R;
-            if (!Ip || (Ip[0] >> 4) != 4 || Len + AXIS_OVERHEAD > AXIS_TXR_SLOT || !(R = TxRing(A, FlowLane(Ip, 24)))) {
-                InterlockedIncrement64(&A->TxDrops); // IPv4 only in this step
+            int Pi;
+            if (!Ip || (Ip[0] >> 4) != 4 || Len + AXIS_OVERHEAD > AXIS_TXR_SLOT || (Pi = PeerOf(A, *(ULONG UNALIGNED *)(Ip + 16))) < 0 ||
+                !(R = TxRing(A, FlowLane(Ip, 24)))) {
+                InterlockedIncrement64(&A->TxDrops); // IPv4 only in this step; no peer for the destination
                 continue;
             }
             LONG64 T0 = AxisNow();
@@ -119,7 +150,7 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
                 Ok = CopyFromMdl(NET_BUFFER_CURRENT_MDL(B), NET_BUFFER_CURRENT_MDL_OFFSET(B),
                                  R->Mem + (SIZE_T)Slot * AXIS_TXR_SLOT + AXIS_HDR_LEN, Len) == Len;
                 if (Ok)
-                    R->Len[Slot] = (USHORT)Len, R->Head++;
+                    R->Len[Slot] = (USHORT)Len, R->Peer[Slot] = (UCHAR)Pi, R->Head++;
             }
             KeReleaseSpinLock(&R->Lock, Irql);
             AxisProf(A, AXIS_P_TX_COPY, T0, 1);
@@ -131,6 +162,7 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
         }
         NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_SUCCESS;
     }
+    ExReleaseSpinLockShared(&A->Lock, Li);
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         if (!Count[l])
             continue;
@@ -178,6 +210,12 @@ static BOOLEAN TxRound(AXIS_TXR *R)
         KeReleaseSpinLockFromDpcLevel(&R->Lock);
         return FALSE;
     }
+    UCHAR Pi = R->Peer[First % AXIS_TXR_SLOTS];
+    for (ULONG c = First + 1; c != End; c++) // one peer per round: one destination per WSK call
+        if (R->Peer[c % AXIS_TXR_SLOTS] != Pi) {
+            End = c;
+            break;
+        }
     R->Sealed = End;
     AXIS_TXR_SEND *S = &R->Send[R->SendTail++ % AXIS_TXR_IRPS];
     S->End = End, S->Done = 0;
@@ -187,16 +225,16 @@ static BOOLEAN TxRound(AXIS_TXR *R)
     size_t Sealed = 0;
     SOCKADDR_IN To;
     ExAcquireSpinLockSharedAtDpcLevel(&A->Lock);
-    AXIS_PEER *P = &A->Peer;
-    AXIS_KP *Kp = P->Cur;
+    AXIS_PEER *P = &A->Peer[Pi];
+    AXIS_KP *Kp = P->Tx;
     To = P->Ep;
-    for (ULONG c = First; c != End; c++) { // the peer's allowed IPs (one peer in this step)
+    for (ULONG c = First; c != End; c++, N++) {
         ULONG Slot = c % AXIS_TXR_SLOTS;
         UCHAR *W = R->Mem + (SIZE_T)Slot * AXIS_TXR_SLOT;
-        N++;
-        if (AipMatch(P, *(ULONG UNALIGNED *)(W + AXIS_HDR_LEN + 16)))
-            R->Buf[K].data = W, R->Buf[K].len = R->Len[Slot], R->Buf[K].cap = R->Len[Slot] + AXIS_OVERHEAD, R->Slot[K++] = Slot;
+        R->Buf[K].data = W, R->Buf[K].len = R->Len[Slot], R->Buf[K].cap = R->Len[Slot] + AXIS_OVERHEAD, R->Slot[K++] = Slot;
     }
+    if (!Kp) // the service sees this count rise and starts a handshake (D011)
+        InterlockedAdd64(&P->TxNoKey, (LONG64)K);
     AXIS_SIMD Simd;
     if (K && Kp && To.sin_addr.s_addr && AxisSimdBegin(&Simd)) {
         LONG64 T0 = AxisNow();
@@ -222,6 +260,8 @@ static BOOLEAN TxRound(AXIS_TXR *R)
     AxisProf(A, AXIS_P_TX_SUBMIT, T1, Sealed);
     InterlockedAdd64(&A->TxPackets, (LONG64)Sealed);
     InterlockedAdd64(&A->TxBytes, Bytes);
+    InterlockedAdd64(&P->TxPackets, (LONG64)Sealed);
+    InterlockedAdd64(&P->TxBytes, Bytes);
     return TRUE;
 }
 
@@ -276,26 +316,42 @@ static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
 {
     ULONG Ok = 0;
     SOCKADDR_IN Roam = { 0 };
+    AXIS_PEER *RoamP = NULL;
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
-    AXIS_PEER *P = &A->Peer;
     AXIS_SIMD S;
     BOOLEAN Simd = AxisSimdBegin(&S);
     for (ULONG i = 0; i < N; i++) {
         UCHAR *W = It[i].W;
         ULONG Idx;
         RtlCopyMemory(&Idx, W + 4, 4);
-        AXIS_KP *K = P->Cur && P->Cur->Kp.local_index == Idx ? P->Cur : P->Prev && P->Prev->Kp.local_index == Idx ? P->Prev : NULL;
+        AXIS_PEER *P = NULL;
+        AXIS_KP *K = KeyOf(A, Idx, &P);
         axis_buf Buf = { .data = W, .len = It[i].Len, .cap = It[i].Len };
         uint8_t St = AXIS_EINDEX;
         uint64_t Seq = *(uint64_t UNALIGNED *)(W + 8) & AXIS_SEQ_MASK; // read before the open (header stays)
-        if (!K || !Simd || !axis_open_batch_on(&K->Kp, &K->Rx[AXIS_KP_CPU()], &Buf, 1, &St)) {
+        if (!K) { // maybe a RESET's trigger: the service answers (the header is all it reads)
+            InterlockedIncrement64(&A->RxOther);
+            AxisEvent(A, AXIS_KIF_EV_RAW, 0, &It[i].From, W, min(It[i].Len, AXIS_KIF_DATA_MAX));
+            goto drop;
+        }
+        if (!Simd || !axis_open_batch_on(&K->Kp, &K->Rx[AXIS_KP_CPU()], &Buf, 1, &St)) {
             InterlockedIncrement64(St == AXIS_EAUTH ? &A->RxAuthFail : &A->RxDrops);
             goto drop;
         }
+        if (!InterlockedExchange(&K->Used, 1)) // key confirmation
+            AxisEvent(A, AXIS_KIF_EV_KEY_USED, Idx, &It[i].From, NULL, 0);
+        InterlockedIncrement64(&P->RxPackets);
+        InterlockedAdd64(&P->RxBytes, It[i].Len);
         if (W[15] == 0 && (P->Ep.sin_addr.s_addr != It[i].From.sin_addr.s_addr || P->Ep.sin_port != It[i].From.sin_port))
-            Roam = It[i].From; // the peer's address follows lane 0 (spec 8.5)
+            Roam = It[i].From, RoamP = P; // the peer's address follows lane 0 (spec 8.5)
+        if (Buf.len == 0 || W[AXIS_HDR_LEN] == 0) { // keepalive or control frame: the service's
+            InterlockedIncrement64(&A->RxOther);
+            AxisEvent(A, AXIS_KIF_EV_FRAME, Idx, &It[i].From, W + AXIS_HDR_LEN, Buf.len);
+            goto drop;
+        }
+        InterlockedIncrement64(&P->RxData);
         if (Buf.len < 20 || (W[AXIS_HDR_LEN] >> 4) != 4 || !AipMatch(P, *(ULONG UNALIGNED *)(W + AXIS_HDR_LEN + 12))) {
-            InterlockedIncrement64(&A->RxOther); // keepalive, control frame (step 4), or a source the peer may not use
+            InterlockedIncrement64(&A->RxOther); // not IPv4, or a source the peer may not use
             goto drop;
         }
         ULONG IpLen = RtlUshortByteSwap(*(USHORT UNALIGNED *)(W + AXIS_HDR_LEN + 2));
@@ -312,9 +368,9 @@ static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
     if (Simd)
         AxisSimdEnd(&S);
     ExReleaseSpinLockShared(&A->Lock, Irql);
-    if (Roam.sin_port) {
+    if (RoamP) {
         Irql = ExAcquireSpinLockExclusive(&A->Lock);
-        P->Ep.sin_addr = Roam.sin_addr, P->Ep.sin_port = Roam.sin_port;
+        RoamP->Ep.sin_family = AF_INET, RoamP->Ep.sin_addr = Roam.sin_addr, RoamP->Ep.sin_port = Roam.sin_port;
         ExReleaseSpinLockExclusive(&A->Lock, Irql);
     }
     return Ok;
@@ -560,7 +616,7 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
     USHORT Touched = 0;
     for (; Ind; Ind = Ind->Next) {
         ULONG Len = (ULONG)Ind->Buffer.Length;
-        if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET || Len < AXIS_OVERHEAD ||
+        if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET || Len < 1 ||
             Len > 65535 || !ReadAcquire(&A->Running)) {
             InterlockedIncrement64(&A->RxDrops);
             continue;
@@ -574,8 +630,10 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
             if (W) ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
-        if (W[0] != AXIS_MSG_DATA || W[15] >= AXIS_LANES) { // handshakes, cookies, RESET: the service's (step 4)
+        if (W[0] != AXIS_MSG_DATA || Len < AXIS_OVERHEAD || W[15] >= AXIS_LANES) { // handshakes, cookies, RESET: the service's
             InterlockedIncrement64(&A->RxOther);
+            if (W[0] != AXIS_MSG_DATA)
+                AxisEvent(A, AXIS_KIF_EV_RAW, 0, (SOCKADDR_IN *)Ind->RemoteAddress, W, min(Len, AXIS_KIF_DATA_MAX));
             ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
@@ -608,13 +666,18 @@ VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
     }
 }
 
-VOID AxisPeerReset(AXIS_ADAPTER *A) // PASSIVE, adapter quiet
+VOID AxisPeerReset(AXIS_ADAPTER *A) // PASSIVE: every peer forgotten (a new service, or the adapter halts)
 {
-    AXIS_PEER *P = &A->Peer;
+    AXIS_KP *Gone[AXIS_KPEERS * AXIS_KKEYS];
+    ULONG N = 0;
     KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
-    AXIS_KP *C = P->Cur, *Pr = P->Prev;
-    P->Cur = P->Prev = NULL;
+    for (int i = 0; i < AXIS_KPEERS; i++) {
+        for (int j = 0; j < AXIS_KKEYS; j++)
+            if (A->Peer[i].Key[j])
+                Gone[N++] = A->Peer[i].Key[j];
+        RtlZeroMemory(&A->Peer[i], sizeof A->Peer[i]);
+    }
     ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    AxisKpFree(C);
-    AxisKpFree(Pr);
+    while (N)
+        AxisKpFree(Gone[--N]);
 }

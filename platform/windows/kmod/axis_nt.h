@@ -4,6 +4,7 @@
 #include <wsk.h>
 #include "axis/dataplane.h"
 #include "axis_ioctl.h"
+#include "axis_kif.h"
 
 #define AXIS_NT_MTU 1420
 #define AXIS_NT_LINK_SPEED 100000000000ULL // 100 Gb/s, as reported to the stack
@@ -14,6 +15,7 @@
 // processor index is stable while they use its copy.
 typedef struct _AXIS_KP {
     axis_keypair Kp;
+    volatile LONG Used; // KEY_USED reported
     ULONG Cpus;
     axis_aead *Tx, *Rx; // Cpus entries each
 } AXIS_KP;
@@ -21,11 +23,14 @@ AXIS_KP *AxisKpNew(const UCHAR TxKey[32], const UCHAR RxKey[32], ULONG LocalInde
 VOID AxisKpFree(AXIS_KP *K);
 #define AXIS_KP_CPU() KeGetCurrentProcessorNumberEx(NULL)
 
+#define AXIS_KPEERS 16
+#define AXIS_KKEYS 3 // keypairs a peer holds: the sending one and the ones around a rekey (D011)
 typedef struct _AXIS_PEER {
-    AXIS_KP *Cur, *Prev; // replaced under the adapter's lock held exclusive; used under it shared
+    AXIS_KP *Key[AXIS_KKEYS], *Tx; // replaced under the adapter's lock held exclusive; used under it shared
     SOCKADDR_IN Ep;
     ULONG NAip;
-    struct { ULONG Addr; ULONG Mask; } Aip[AXIS_IOC_AIPS]; // host order
+    struct { ULONG Addr; ULONG Mask; } Aip[AXIS_KIF_AIPS]; // host order
+    LONG64 TxPackets, TxBytes, RxPackets, RxBytes, TxNoKey, RxData;
 } AXIS_PEER;
 
 typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM; // a received datagram
@@ -50,7 +55,10 @@ typedef struct _AXIS_ADAPTER {
     NDIS_HANDLE MiniportAdapterHandle;
     NDIS_HANDLE NblPool;
     EX_SPIN_LOCK Lock;
-    AXIS_PEER Peer; // step 2: one peer
+    AXIS_PEER Peer[AXIS_KPEERS];
+    KSPIN_LOCK EvLock;                  // events for the service (ioctl.c): queued, or completing a pended read
+    LIST_ENTRY EvIrps, Events;
+    ULONG NEvents;
     PWSK_SOCKET Sock;
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
@@ -101,6 +109,7 @@ typedef struct _AXIS_TXR {
     volatile LONG Busy;       // a drainer is at work (one at a time keeps the lane in order)
     AXIS_TXR_SEND Send[AXIS_TXR_IRPS];
     USHORT Len[AXIS_TXR_SLOTS];
+    UCHAR Peer[AXIS_TXR_SLOTS];        // peer of each slot, found when queued
     WSK_BUF_LIST List[AXIS_TXR_SLOTS]; // by slot: valid while that slot's send is in flight
     axis_buf Buf[AXIS_TXR_SLOTS];      // the drainer's scratch
     ULONG Slot[AXIS_TXR_SLOTS];        // slot of each Buf entry
@@ -118,5 +127,9 @@ VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxQueuesInit(AXIS_ADAPTER *A);
 VOID AxisRxQueuesFree(AXIS_ADAPTER *A);
 VOID AxisPeerReset(AXIS_ADAPTER *A);
+VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const SOCKADDR_IN *From, const VOID *Data, ULONG Len);
+VOID AxisEventsInit(AXIS_ADAPTER *A);
+VOID AxisEventsFree(AXIS_ADAPTER *A);
+NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const SOCKADDR_IN *To); // PASSIVE
 NTSTATUS AxisIoctlInit(NDIS_HANDLE MiniportDriverHandle);
 VOID AxisIoctlExit(VOID);

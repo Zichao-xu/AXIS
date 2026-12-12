@@ -111,6 +111,7 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
     A->MiniportAdapterHandle = MiniportAdapterHandle;
     A->RscOn = TRUE; // the default offload configuration enables it
     AxisRxQueuesInit(A);
+    AxisEventsInit(A);
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                          .Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1,
                                                          .Size = NDIS_SIZEOF_NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1 },
@@ -192,6 +193,7 @@ static VOID HaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION HaltActi
 {
     UNREFERENCED_PARAMETER(HaltAction);
     AXIS_ADAPTER *A = MiniportAdapterContext;
+    AxisEventsFree(A); // the service's pended reads end
     InterlockedCompareExchangePointer((PVOID *)&AxisAdapter, NULL, A);
     AxisSockClose(A);
     AxisTxRingsFree(A);
