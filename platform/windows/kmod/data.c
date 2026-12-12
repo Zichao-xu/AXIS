@@ -149,7 +149,6 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 
 #define AXIS_RX_BATCH 64 // datagrams opened per extended-state section and indicated together
 
-typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM;
 
 // One indicated NBL: its MDL chain points into these receive buffers (one for a single packet,
 // several for a coalesced TCP run).
@@ -268,11 +267,46 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
                                        KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
 }
 
-// The datagrams of one WSK receive event: copied out, opened together, indicated together.
-VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
+static __forceinline uint64_t SeqOf(const RX_ITEM *I) { return *(uint64_t UNALIGNED *)(I->W + 8) & AXIS_SEQ_MASK; }
+
+// One lane's receive queue is drained by one CPU at a time, each snapshot sorted by sequence: a
+// virtual switch (or RSS spreading) hands one flow's datagrams to several CPUs at once, and
+// indicating them in parallel reorders TCP (spurious retransmissions). After WireGuard's
+// per-peer serial receive queue.
+static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
 {
     RX_ITEM It[AXIS_RX_BATCH];
-    ULONG N = 0;
+    KIRQL Irql;
+    KeAcquireSpinLock(&Q->Lock, &Irql);
+    if (Q->Busy) { // the CPU draining it will take ours too
+        KeReleaseSpinLock(&Q->Lock, Irql);
+        return;
+    }
+    Q->Busy = TRUE;
+    while (Q->Tail != Q->Head) {
+        ULONG N = 0;
+        while (N < AXIS_RX_BATCH && Q->Tail != Q->Head)
+            It[N++] = Q->Ring[Q->Tail++ % AXIS_RXQ_LEN];
+        KeReleaseSpinLock(&Q->Lock, Irql);
+        for (ULONG i = 1; i < N; i++) { // insertion sort: snapshots are short and nearly in order
+            RX_ITEM X = It[i];
+            ULONG j = i;
+            for (; j && SeqOf(&It[j - 1]) > SeqOf(&X); j--)
+                It[j] = It[j - 1];
+            It[j] = X;
+        }
+        RxBatch(A, It, N);
+        KeAcquireSpinLock(&Q->Lock, &Irql);
+    }
+    Q->Busy = FALSE;
+    KeReleaseSpinLock(&Q->Lock, Irql);
+}
+
+// The datagrams of one WSK receive event: copied out and queued on their lane (the lane is the
+// counter's top byte, in the clear), then drained in order.
+VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
+{
+    USHORT Touched = 0;
     for (; Ind; Ind = Ind->Next) {
         ULONG Len = (ULONG)Ind->Buffer.Length;
         if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET || Len < AXIS_OVERHEAD ||
@@ -286,17 +320,30 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
             if (W) ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
-        if (W[0] != AXIS_MSG_DATA) { // handshakes, cookies, RESET: the service's (step 4)
+        if (W[0] != AXIS_MSG_DATA || W[15] >= AXIS_LANES) { // handshakes, cookies, RESET: the service's (step 4)
             InterlockedIncrement64(&A->RxOther);
             ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
-        It[N].W = W, It[N].Len = Len, It[N].From = *(SOCKADDR_IN *)Ind->RemoteAddress;
-        if (++N == AXIS_RX_BATCH)
-            RxBatch(A, It, N), N = 0;
+        AXIS_RXQ *Q = &A->RxQ[W[15]];
+        KIRQL Irql;
+        KeAcquireSpinLock(&Q->Lock, &Irql);
+        if (Q->Head - Q->Tail < AXIS_RXQ_LEN) {
+            RX_ITEM *I = &Q->Ring[Q->Head++ % AXIS_RXQ_LEN];
+            I->W = W, I->Len = Len, I->From = *(SOCKADDR_IN *)Ind->RemoteAddress;
+            W = NULL;
+        }
+        KeReleaseSpinLock(&Q->Lock, Irql);
+        if (W) {
+            InterlockedIncrement64(&A->RxDrops);
+            ExFreePoolWithTag(W, AXIS_TAG);
+            continue;
+        }
+        Touched |= (USHORT)(1u << (Q - A->RxQ));
     }
-    if (N)
-        RxBatch(A, It, N);
+    for (ULONG l = 0; l < AXIS_LANES; l++)
+        if (Touched & (1u << l))
+            RxDrain(A, &A->RxQ[l]);
 }
 
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)

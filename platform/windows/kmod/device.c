@@ -93,7 +93,7 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
         return NDIS_STATUS_RESOURCES;
     A->MiniportAdapterHandle = MiniportAdapterHandle;
     for (int l = 0; l < AXIS_LANES; l++)
-        KeInitializeSpinLock(&A->LaneLock[l]);
+        KeInitializeSpinLock(&A->LaneLock[l]), KeInitializeSpinLock(&A->RxQ[l].Lock);
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                          .Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1,
                                                          .Size = NDIS_SIZEOF_NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1 },
@@ -177,6 +177,9 @@ static VOID HaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION HaltActi
     AXIS_ADAPTER *A = MiniportAdapterContext;
     InterlockedCompareExchangePointer((PVOID *)&AxisAdapter, NULL, A);
     AxisSockClose(A);
+    for (int l = 0; l < AXIS_LANES; l++) // the socket is closed: nothing adds to the queues now
+        while (A->RxQ[l].Tail != A->RxQ[l].Head)
+            ExFreePoolWithTag(A->RxQ[l].Ring[A->RxQ[l].Tail++ % AXIS_RXQ_LEN].W, AXIS_TAG);
     AxisPeerReset(A);
     if (InterlockedDecrement(&Adapters) == 0)
         AxisIoctlExit();

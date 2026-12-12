@@ -1,6 +1,6 @@
 // axis-static: a Linux AXIS peer with static session keys, for measuring the kernel data paths
 // (D009, D010) without the handshake. Core dataplane.c and AEAD; TUN on one side, UDP on the
-// other; one thread each way, batched with recvmmsg / sendmmsg, TUN TSO / GRO through the core's
+// other; a send thread and a two-stage receive (socket, then open and TUN), batched with recvmmsg / sendmmsg, TUN TSO / GRO through the core's
 // offload.c as axis-tun does (E011). Test tool, not for deployment.
 //   axis-static -l PORT -t TXKEY -r RXKEY -i LOCAL_INDEX -j REMOTE_INDEX -e PEER_IP:PORT -a LOCAL_IP -p PEER_IP
 #define _GNU_SOURCE
@@ -10,6 +10,8 @@
 #include <linux/if_tun.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,37 +83,65 @@ static void *tx_loop(void *arg) {
     return NULL;
 }
 
+// Receive is two stages, so one CPU is not the limit: rx_loop receives batches into slots, open_loop
+// opens, coalesces and writes them to the TUN. Single producer, single consumer rings of slots.
+#define SLOTS 32
+typedef struct {
+    uint8_t buf[BATCH][2048];
+    uint32_t len[BATCH];
+    struct sockaddr_in from[BATCH];
+    int n;
+} slot;
+static slot slots[SLOTS];
+static _Atomic unsigned full_head, full_tail, free_head, free_tail;
+static int full_q[SLOTS], free_q[SLOTS];
+
 static void *rx_loop(void *arg) {
     (void)arg;
-    static uint8_t buf[BATCH][65536];
     struct mmsghdr m[BATCH];
     struct iovec iov[BATCH];
-    struct sockaddr_in from[BATCH];
-    axis_aead aead;
-    axis_aead_copy(&aead, &kp.rx);
-    for (int i = 0; i < BATCH; i++) {
-        iov[i].iov_base = buf[i], iov[i].iov_len = sizeof buf[i];
-        memset(&m[i], 0, sizeof m[i]);
-        m[i].msg_hdr.msg_iov = &iov[i], m[i].msg_hdr.msg_iovlen = 1;
-        m[i].msg_hdr.msg_name = &from[i];
-    }
     for (;;) {
-        for (int i = 0; i < BATCH; i++) m[i].msg_hdr.msg_namelen = sizeof from[i];
+        while (free_head == free_tail) sched_yield(); // wait for a free slot
+        slot *sl = &slots[free_q[free_tail % SLOTS]];
+        int id = free_q[free_tail % SLOTS];
+        for (int i = 0; i < BATCH; i++) {
+            iov[i].iov_base = sl->buf[i], iov[i].iov_len = sizeof sl->buf[i];
+            memset(&m[i], 0, sizeof m[i]);
+            m[i].msg_hdr.msg_iov = &iov[i], m[i].msg_hdr.msg_iovlen = 1;
+            m[i].msg_hdr.msg_name = &sl->from[i], m[i].msg_hdr.msg_namelen = sizeof sl->from[i];
+        }
         int n = recvmmsg(sock, m, BATCH, MSG_WAITFORONE, NULL);
         if (n <= 0) continue;
+        for (int i = 0; i < n; i++) sl->len[i] = m[i].msg_len;
+        sl->n = n;
+        free_tail++;
+        full_q[full_head % SLOTS] = id;
+        full_head++;
+    }
+    return NULL;
+}
+
+static void *open_loop(void *arg) {
+    (void)arg;
+    axis_aead aead;
+    axis_aead_copy(&aead, &kp.rx);
+    for (;;) {
+        while (full_head == full_tail) sched_yield();
+        int id = full_q[full_tail % SLOTS];
+        slot *sl = &slots[id];
         axis_buf b[BATCH];
         uint8_t st[BATCH];
-        int k = 0;
-        for (int i = 0; i < n; i++)
-            if (m[i].msg_len >= AXIS_OVERHEAD && buf[i][0] == AXIS_MSG_DATA)
-                b[k].data = buf[i], b[k].len = m[i].msg_len, b[k].cap = m[i].msg_len, k++;
+        int k = 0, from_of[BATCH];
+        for (int i = 0; i < sl->n; i++)
+            if (sl->len[i] >= AXIS_OVERHEAD && sl->buf[i][0] == AXIS_MSG_DATA)
+                b[k].data = sl->buf[i], b[k].len = sl->len[i], b[k].cap = sl->len[i], from_of[k++] = i;
         axis_open_batch_on(&kp, &aead, b, (size_t)k, st);
         uint8_t *pk[BATCH];
         uint32_t pl[BATCH];
         int np = 0;
         for (int i = 0; i < k; i++) {
             if (st[i] != AXIS_OK || b[i].len == 0) { rxbad += st[i] != AXIS_OK; continue; }
-            if (b[i].data[15] == 0) peer.sin_addr = from[i].sin_addr, peer.sin_port = from[i].sin_port; // lane 0
+            if (b[i].data[15] == 0) peer.sin_addr = sl->from[from_of[i]].sin_addr, peer.sin_port = sl->from[from_of[i]].sin_port; // lane 0
             pk[np] = b[i].data + AXIS_HDR_LEN, pl[np++] = b[i].len;
         }
         axis_gro_group grp[BATCH];
@@ -126,6 +156,9 @@ static void *rx_loop(void *arg) {
                 wv[w++] = (struct iovec){ pk[x] + grp[g].hdrlen, pl[x] - grp[g].hdrlen };
             if (writev(tun, wv, w) > 0) rxp += grp[g].count;
         }
+        full_tail++;
+        free_q[free_head % SLOTS] = id;
+        free_head++;
     }
     return NULL;
 }
@@ -171,9 +204,12 @@ int main(int argc, char **argv) {
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port) };
     if (bind(sock, (struct sockaddr *)&a, sizeof a)) return perror("bind"), 1;
     fprintf(stderr, "axis-static: aead %s, udp :%d, peer %s, tun axs0 %s -> %s\n", axis_aead_impl(), port, ep, la, pa);
-    pthread_t t1, t2;
+    for (int i = 0; i < SLOTS; i++) free_q[i] = i;
+    free_head = SLOTS;
+    pthread_t t1, t2, t3;
     pthread_create(&t1, NULL, tx_loop, NULL);
     pthread_create(&t2, NULL, rx_loop, NULL);
+    pthread_create(&t3, NULL, open_loop, NULL);
     for (;;) {
         sleep(10);
         fprintf(stderr, "axis-static: tx %llu rx %llu rx_bad %llu\n", txp, rxp, rxbad);

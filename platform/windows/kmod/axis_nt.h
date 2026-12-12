@@ -28,6 +28,15 @@ typedef struct _AXIS_PEER {
     struct { ULONG Addr; ULONG Mask; } Aip[AXIS_IOC_AIPS]; // host order
 } AXIS_PEER;
 
+typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM;
+#define AXIS_RXQ_LEN 512
+typedef struct { // one lane's receive queue (data.c RxDrain)
+    KSPIN_LOCK Lock;
+    ULONG Head, Tail;
+    BOOLEAN Busy;
+    RX_ITEM Ring[AXIS_RXQ_LEN];
+} AXIS_RXQ;
+
 typedef struct _AXIS_ADAPTER {
     NDIS_HANDLE MiniportAdapterHandle;
     NDIS_HANDLE NblPool;
@@ -37,6 +46,7 @@ typedef struct _AXIS_ADAPTER {
     PWSK_SOCKET Sock;
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
+    AXIS_RXQ RxQ[AXIS_LANES];
     LONG64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
 } AXIS_ADAPTER;
 
