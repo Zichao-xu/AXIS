@@ -24,7 +24,7 @@ typedef struct _AXIS_ADAPTER {
     PWSK_SOCKET Sock;
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
-    LONG64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail;
+    LONG64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
 } AXIS_ADAPTER;
 
 extern AXIS_ADAPTER *volatile AxisAdapter; // step 2: the adapter IOCTLs address

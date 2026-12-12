@@ -21,7 +21,7 @@ typedef struct {
 } AXIS_IOC_PEER_IN;
 
 typedef struct {
-    unsigned __int64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail;
+    unsigned __int64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
     unsigned long EpAddr;
     unsigned short EpPort, Port;
 } AXIS_IOC_STATS_OUT;

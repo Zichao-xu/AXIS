@@ -6,6 +6,7 @@
 #include <ndis.h>
 #include <wsk.h>
 #include "axis_nt.h"
+#include "axis/offload.h"
 
 static ULONG CopyFromMdl(const MDL *M, ULONG Off, UCHAR *Out, ULONG Len)
 {
@@ -117,10 +118,19 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 
 typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM;
 
+// One indicated NBL: its MDL chain points into these receive buffers (one for a single packet,
+// several for a coalesced TCP run).
+typedef struct { ULONG N; UCHAR *W[1]; } RX_CTX;
+
+// Opens N datagrams in one extended-state section, coalesces consecutive TCP segments of a flow
+// with the core's axis_gro (GRO rules, E011) into RSC indications without copying (an MDL chain
+// over the segments' payloads), and indicates everything in one call.
 static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
 {
-    NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
-    ULONG Up = 0;
+    uint8_t *Pk[AXIS_RX_BATCH];
+    uint32_t Pl[AXIS_RX_BATCH];
+    UCHAR *Wb[AXIS_RX_BATCH];
+    ULONG Ok = 0;
     SOCKADDR_IN Roam = { 0 };
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
     AXIS_PEER *P = &A->Peer;
@@ -144,27 +154,11 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
             goto drop;
         }
         ULONG IpLen = RtlUshortByteSwap(*(USHORT UNALIGNED *)(W + AXIS_HDR_LEN + 2));
-        PMDL M = IpLen >= 20 && IpLen <= Buf.len ? IoAllocateMdl(W, It[i].Len, FALSE, FALSE, NULL) : NULL;
-        if (!M) {
+        if (IpLen < 20 || IpLen > Buf.len) {
             InterlockedIncrement64(&A->RxDrops);
             goto drop;
         }
-        MmBuildMdlForNonPagedPool(M);
-        NET_BUFFER_LIST *L = NdisAllocateNetBufferAndNetBufferList(A->NblPool, 0, 0, M, AXIS_HDR_LEN, IpLen);
-        if (!L) {
-            IoFreeMdl(M);
-            InterlockedIncrement64(&A->RxDrops);
-            goto drop;
-        }
-        L->MiniportReserved[0] = W;
-        NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
-        NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
-        NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
-            (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
-        Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
-        Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
-        *Tail = L, Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
-        Up++;
+        Pk[Ok] = W + AXIS_HDR_LEN, Pl[Ok] = IpLen, Wb[Ok++] = W;
         InterlockedAdd64(&A->RxBytes, It[i].Len);
         continue;
     drop:
@@ -178,10 +172,65 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
         P->Ep.sin_addr = Roam.sin_addr, P->Ep.sin_port = Roam.sin_port;
         ExReleaseSpinLockExclusive(&A->Lock, Irql);
     }
+    if (!Ok)
+        return;
+    InterlockedAdd64(&A->RxPackets, Ok);
+
+    axis_gro_group G[AXIS_RX_BATCH];
+    uint16_t Next[AXIS_RX_BATCH];
+    size_t Ng = axis_gro(Pk, Pl, Ok, 0, G, Next); // TCP runs; headers of each run rewritten in its first packet
+    NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
+    ULONG Up = 0;
+    for (size_t g = 0; g < Ng; g++) {
+        RX_CTX *C = ExAllocatePool2(POOL_FLAG_NON_PAGED, FIELD_OFFSET(RX_CTX, W) + G[g].count * sizeof(UCHAR *), AXIS_TAG);
+        PMDL First = NULL, *Link = &First;
+        ULONG Total = 0, Bad = !C;
+        for (uint16_t x = G[g].head, k = 0; x != AXIS_GRO_END; x = Next[x], k++) {
+            ULONG Skip = x == G[g].head ? 0 : G[g].hdrlen; // followers contribute their payload only
+            if (C)
+                C->W[k] = Wb[x], C->N = k + 1;
+            PMDL M = Bad ? NULL : IoAllocateMdl(Pk[x] + Skip, Pl[x] - Skip, FALSE, FALSE, NULL);
+            if (!M) {
+                Bad = 1;
+                if (!C)
+                    ExFreePoolWithTag(Wb[x], AXIS_TAG);
+                continue;
+            }
+            MmBuildMdlForNonPagedPool(M);
+            *Link = M, Link = &M->Next;
+            Total += Pl[x] - Skip;
+        }
+        NET_BUFFER_LIST *L = Bad ? NULL : NdisAllocateNetBufferAndNetBufferList(A->NblPool, 0, 0, First, 0, Total);
+        if (!L) {
+            InterlockedAdd64(&A->RxDrops, G[g].count);
+            for (PMDL M = First, Nx; M; M = Nx)
+                Nx = M->Next, IoFreeMdl(M);
+            if (C) {
+                for (ULONG k = 0; k < C->N; k++)
+                    ExFreePoolWithTag(C->W[k], AXIS_TAG);
+                ExFreePoolWithTag(C, AXIS_TAG);
+            }
+            continue;
+        }
+        L->MiniportReserved[0] = C;
+        NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
+        NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
+        NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
+            (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
+        Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
+        Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
+        if (G[g].count > 1) {
+            NDIS_RSC_NBL_INFO *R = (NDIS_RSC_NBL_INFO *)&NET_BUFFER_LIST_INFO(L, TcpRecvSegCoalesceInfo);
+            R->Value = 0;
+            R->Info.CoalescedSegCount = G[g].count;
+            InterlockedIncrement64(&A->RxCoalesced);
+        }
+        *Tail = L, Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
+        Up++;
+    }
     if (!Up)
         return;
     InterlockedAdd(&A->RxOutstanding, (LONG)Up);
-    InterlockedAdd64(&A->RxPackets, Up);
     NdisMIndicateReceiveNetBufferLists(A->MiniportAdapterHandle, Head, NDIS_DEFAULT_PORT_NUMBER, Up,
                                        KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
 }
@@ -221,12 +270,14 @@ VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 {
     while (Nbls) {
         NET_BUFFER_LIST *Next = NET_BUFFER_LIST_NEXT_NBL(Nbls);
-        PMDL M = NET_BUFFER_FIRST_MDL(NET_BUFFER_LIST_FIRST_NB(Nbls));
-        UCHAR *W = Nbls->MiniportReserved[0];
+        RX_CTX *C = Nbls->MiniportReserved[0];
+        for (PMDL M = NET_BUFFER_FIRST_MDL(NET_BUFFER_LIST_FIRST_NB(Nbls)), Nx; M; M = Nx)
+            Nx = M->Next, IoFreeMdl(M);
         NET_BUFFER_LIST_NEXT_NBL(Nbls) = NULL;
         NdisFreeNetBufferList(Nbls);
-        IoFreeMdl(M);
-        ExFreePoolWithTag(W, AXIS_TAG);
+        for (ULONG k = 0; k < C->N; k++)
+            ExFreePoolWithTag(C->W[k], AXIS_TAG);
+        ExFreePoolWithTag(C, AXIS_TAG);
         if (InterlockedDecrement(&A->RxOutstanding) == 0 && InterlockedExchange(&A->PausePending, 0))
             NdisMPauseComplete(A->MiniportAdapterHandle);
         Nbls = Next;

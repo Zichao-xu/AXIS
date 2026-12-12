@@ -187,7 +187,8 @@ static int joinable(const uint8_t *a, const uint8_t *b, const pinfo *ia, const p
 #define GRO_OPEN 16
 
 size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, int udp, axis_gro_group *g, uint16_t *next) {
-    struct { uint16_t grp, last; uint32_t nextseq, total; pinfo li; } open[GRO_OPEN];
+    typedef struct { uint16_t grp, last; uint32_t nextseq, total; pinfo li; } flow; // portable: no __typeof__ (MSVC, D010)
+    flow open[GRO_OPEN];
     size_t nopen = 0, ng = 0;
     for (size_t i = 0; i < n; i++) {
         next[i] = AXIS_GRO_END;
@@ -216,7 +217,7 @@ size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, int udp, a
             g[ng].vh.gso_size = (uint16_t)pi.pay;
             g[ng].hdrlen = pi.hl;
             if (nopen == GRO_OPEN) open[0] = open[--nopen];
-            open[nopen++] = (__typeof__(open[0])){(uint16_t)ng, (uint16_t)i, pi.seq + pi.pay, pi.hl + pi.pay, pi};
+            open[nopen++] = (flow){(uint16_t)ng, (uint16_t)i, pi.seq + pi.pay, pi.hl + pi.pay, pi};
         }
         ng++;
     done:;

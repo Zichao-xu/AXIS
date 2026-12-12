@@ -55,9 +55,9 @@ int main(int argc, char **argv) {
             char a[INET_ADDRSTRLEN];
             inet_ntop(AF_INET, &o.EpAddr, a, sizeof a);
             printf("listen_port=%u\nendpoint=%s:%u\ntx_packets=%llu tx_bytes=%llu tx_drops=%llu\n"
-                   "rx_packets=%llu rx_bytes=%llu rx_drops=%llu rx_auth_fail=%llu rx_other=%llu\n",
+                   "rx_packets=%llu rx_bytes=%llu rx_drops=%llu rx_auth_fail=%llu rx_other=%llu rx_coalesced=%llu\n",
                    o.Port, a, ntohs(o.EpPort), o.TxPackets, o.TxBytes, o.TxDrops, o.RxPackets, o.RxBytes, o.RxDrops,
-                   o.RxAuthFail, o.RxOther);
+                   o.RxAuthFail, o.RxOther, o.RxCoalesced);
         }
     } else return die("unknown command");
     if (!ok) { fprintf(stderr, "axis-ntctl: error %lu\n", GetLastError()); return 1; }

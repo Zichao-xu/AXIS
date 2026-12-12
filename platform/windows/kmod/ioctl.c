@@ -90,6 +90,7 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
                 AXIS_IOC_STATS_OUT *O = B;
                 O->TxPackets = A->TxPackets, O->RxPackets = A->RxPackets, O->TxBytes = A->TxBytes, O->RxBytes = A->RxBytes;
                 O->TxDrops = A->TxDrops, O->RxDrops = A->RxDrops, O->RxOther = A->RxOther, O->RxAuthFail = A->RxAuthFail;
+                O->RxCoalesced = A->RxCoalesced;
                 O->EpAddr = A->Peer.Ep.sin_addr.s_addr, O->EpPort = A->Peer.Ep.sin_port, O->Port = A->Port;
                 Info = sizeof(*O);
                 break;

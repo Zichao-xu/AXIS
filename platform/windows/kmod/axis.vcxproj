@@ -54,6 +54,7 @@
     <ClCompile Include="ioctl.c" />
     <ClCompile Include="crypto.c" />
     <ClCompile Include="..\..\..\core\src\aead_x86_64.c" />
+    <ClCompile Include="..\..\..\core\src\offload.c" />
     <ClCompile Include="..\..\..\core\src\dataplane.c" />
   </ItemGroup>
   <ItemGroup Condition="'$(Platform)'=='x64'">
