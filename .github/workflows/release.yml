@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  macos-arm64:
+  darwin-arm64:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -19,12 +19,12 @@ jobs:
       - name: split debug symbols
         run: |
           # clang writes core/build/axis-tun.dSYM when it compiles and links in one step
-          mv core/build/axis-tun.dSYM axis-tun-macos-arm64.dSYM
-          test -s axis-tun-macos-arm64.dSYM/Contents/Resources/DWARF/axis-tun
-          ditto -c -k --keepParent axis-tun-macos-arm64.dSYM axis-tun-macos-arm64.dSYM.zip
-          strip -o axis-tun-macos-arm64 core/build/axis-tun
+          mv core/build/axis-tun.dSYM axis-tun-darwin-arm64.dSYM
+          test -s axis-tun-darwin-arm64.dSYM/Contents/Resources/DWARF/axis-tun
+          ditto -c -k --keepParent axis-tun-darwin-arm64.dSYM axis-tun-darwin-arm64.dSYM.zip
+          strip -o axis-tun-darwin-arm64 core/build/axis-tun
       - uses: actions/upload-artifact@v5
-        with: { name: macos-arm64, path: "axis-tun-macos-arm64\naxis-tun-macos-arm64.dSYM.zip" }
+        with: { name: darwin-arm64, path: "axis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
 
   linux-arm64:
     # static musl build for any ARMv8 Linux with the Crypto Extension (OpenWrt included)
@@ -62,12 +62,12 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos-arm64, linux-arm64, linux-amd64]
+    needs: [darwin-arm64, linux-arm64, linux-amd64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
-      - run: chmod 755 axis-tun-macos-arm64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
+      - run: chmod 755 axis-tun-darwin-arm64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: >
           gh release create "$GITHUB_REF_NAME" axis-tun-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
