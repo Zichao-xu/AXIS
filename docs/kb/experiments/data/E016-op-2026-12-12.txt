@@ -1,0 +1,28 @@
+# E016 router round, 2026-12-12: op (MT7988, 4 x A73, kernel 7.3) <-> N (N150, kernel 6.18, host network via a privileged container), wired LAN, 1 lane, -c 0, 4 s per point.
+# main = ceef1e4, uso = v0.1.3 release. rx = N sends inner UDP, op receives (op writes TUN); tx = op sends (inner sender on op). GSO=1: inner sender uses UDP GSO. Columns: build dir size flows | sent | delivered at the sink
+main rx 64B flows=1 | 1837952 pkts in 4.00 s = 0.459 Mpps offered | 233483 pkts in 4.29 s = 0.054 Mpps
+uso rx 64B flows=1 | 1975360 pkts in 4.00 s = 0.494 Mpps offered | 1226643 pkts in 4.21 s = 0.291 Mpps
+main rx 64B flows=4 | 2015808 pkts in 4.00 s = 0.504 Mpps offered | 199806 pkts in 4.33 s = 0.046 Mpps
+uso rx 64B flows=4 | 1958144 pkts in 4.00 s = 0.490 Mpps offered | 1156082 pkts in 4.21 s = 0.274 Mpps
+main rx 256B flows=1 | 1850208 pkts in 4.00 s = 0.463 Mpps offered | 235736 pkts in 4.41 s = 0.053 Mpps
+uso rx 256B flows=1 | 1814400 pkts in 4.00 s = 0.454 Mpps offered | 1059620 pkts in 4.23 s = 0.250 Mpps
+main rx 256B flows=4 | 1985056 pkts in 4.00 s = 0.496 Mpps offered | 233818 pkts in 4.52 s = 0.052 Mpps
+uso rx 256B flows=4 | 1394144 pkts in 4.00 s = 0.349 Mpps offered | 887247 pkts in 4.29 s = 0.207 Mpps
+main rx 1420B flows=1 | 1635392 pkts in 4.00 s = 0.409 Mpps offered | 183159 pkts in 4.29 s = 0.043 Mpps
+uso rx 1420B flows=1 | 1577984 pkts in 4.00 s = 0.394 Mpps offered | 464419 pkts in 4.24 s = 0.110 Mpps
+main rx 1420B flows=4 | 1918208 pkts in 4.00 s = 0.480 Mpps offered | 175565 pkts in 4.29 s = 0.041 Mpps
+uso rx 1420B flows=4 | 1858720 pkts in 4.00 s = 0.465 Mpps offered | 496235 pkts in 4.23 s = 0.117 Mpps
+main tx 64B flows=1 | 299296 pkts in 4.00 s = 0.075 Mpps offered | 297571 pkts in 4.20 s = 0.071 Mpps
+uso tx 64B flows=1 | 285120 pkts in 4.00 s = 0.071 Mpps offered | 281085 pkts in 4.20 s = 0.067 Mpps
+main tx 64B flows=4 | 287776 pkts in 4.00 s = 0.072 Mpps offered | 285110 pkts in 4.20 s = 0.068 Mpps
+uso tx 64B flows=4 | 300736 pkts in 4.00 s = 0.075 Mpps offered | 299790 pkts in 4.20 s = 0.071 Mpps
+main tx 256B flows=1 | 292864 pkts in 4.00 s = 0.073 Mpps offered | 291788 pkts in 4.20 s = 0.069 Mpps
+uso tx 256B flows=1 | 296448 pkts in 4.00 s = 0.074 Mpps offered | 295692 pkts in 4.21 s = 0.070 Mpps
+main tx 256B flows=4 | 258464 pkts in 4.00 s = 0.065 Mpps offered | 256075 pkts in 4.19 s = 0.061 Mpps
+uso tx 256B flows=4 | 269696 pkts in 4.00 s = 0.067 Mpps offered | 265827 pkts in 4.20 s = 0.063 Mpps
+main tx 1420B flows=1 | 292384 pkts in 4.00 s = 0.073 Mpps offered | 292378 pkts in 4.20 s = 0.070 Mpps
+uso tx 1420B flows=1 | 298432 pkts in 4.00 s = 0.075 Mpps offered | 298432 pkts in 3.99 s = 0.075 Mpps
+main tx 1420B flows=4 | 274624 pkts in 4.00 s = 0.069 Mpps offered | 274474 pkts in 4.20 s = 0.065 Mpps
+uso tx 1420B flows=4 | 292736 pkts in 4.00 s = 0.073 Mpps offered | 292432 pkts in 4.21 s = 0.070 Mpps
+main tx 256B flows=1 | 2422784 pkts in 4.00 s = 0.606 Mpps offered | 401795 pkts in 4.21 s = 0.096 Mpps
+uso tx 256B flows=1 | 8054784 pkts in 4.00 s = 2.013 Mpps offered | 808928 pkts in 4.28 s = 0.189 Mpps
