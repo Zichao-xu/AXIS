@@ -9,8 +9,9 @@ axis-$(CONFIG_X86_64) += aead_x86_64.o aesni-x86_64-elf.o ghash-x86_64-elf.o aes
 # compiler's intrinsic headers would pull in libc's stdlib.h through mm_malloc.h
 CFLAGS_REMOVE_aead_x86_64.o += -mno-sse -mno-mmx -mno-sse2 -mno-3dnow -mno-avx -mno-sse4a -mgeneral-regs-only
 CFLAGS_aead_x86_64.o += -msse4.1 -maes -mpclmul -D_MM_MALLOC_H_INCLUDED -isystem $(shell $(CC) -print-file-name=include)
-# third-party assembly without ORC annotations (objtool also checks the linked module object)
-OBJECT_FILES_NON_STANDARD_axis.o := y
+# third-party assembly without ORC annotations: objtool off for the module (it also checks the
+# linked object). Cost: no objtool return-site and ENDBR checks for this experimental module.
+OBJECT_FILES_NON_STANDARD := y
 OBJECT_FILES_NON_STANDARD_aesni-x86_64-elf.o := y
 OBJECT_FILES_NON_STANDARD_ghash-x86_64-elf.o := y
 OBJECT_FILES_NON_STANDARD_aesni-gcm-x86_64-elf.o := y
