@@ -45,6 +45,7 @@ typedef struct { // one lane's receive queue and resequencer (data.c)
     RX_OPEN Hold[AXIS_REORDER];
     RX_OPEN Out[AXIS_RX_BATCH + AXIS_REORDER];
     PEX_TIMER Timer;      // high resolution: tick-based timers wait up to 15.6 ms
+    KDPC Dpc;             // drains the lane, bound to one processor
     struct _AXIS_ADAPTER *Adapter;
 } AXIS_RXQ;
 

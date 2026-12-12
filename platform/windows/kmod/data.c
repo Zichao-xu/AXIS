@@ -363,21 +363,39 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
     KeReleaseSpinLock(&Q->Lock, Irql);
 }
 
+// Each lane drains in a DPC bound to one processor: indications of one flow then always come from
+// the same CPU. Indicated from whichever CPU won the queue, consecutive batches went up from
+// different CPUs and TCP/IP reordered them again (the sender saw 25x WireGuardNT's reordering).
+static KDEFERRED_ROUTINE LaneDpc;
+_Use_decl_annotations_
+static VOID LaneDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+{
+    UNREFERENCED_PARAMETER(Dpc);
+    UNREFERENCED_PARAMETER(A1);
+    UNREFERENCED_PARAMETER(A2);
+    AXIS_RXQ *Q = Ctx;
+    RxDrain(Q->Adapter, Q);
+}
+
 static EXT_CALLBACK GapTimer;
 _Use_decl_annotations_
 static VOID GapTimer(PEX_TIMER Timer, PVOID Ctx)
 {
     UNREFERENCED_PARAMETER(Timer);
-    AXIS_RXQ *Q = Ctx;
-    RxDrain(Q->Adapter, Q);
+    KeInsertQueueDpc(&((AXIS_RXQ *)Ctx)->Dpc, NULL, NULL);
 }
 
 VOID AxisRxQueuesInit(AXIS_ADAPTER *A)
 {
+    ULONG Cpus = KeQueryActiveProcessorCountEx(ALL_PROCESSOR_GROUPS);
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         AXIS_RXQ *Q = &A->RxQ[l];
         KeInitializeSpinLock(&Q->Lock);
         Q->Adapter = A;
+        KeInitializeDpc(&Q->Dpc, LaneDpc, Q);
+        PROCESSOR_NUMBER Pn;
+        if (Cpus > 1 && NT_SUCCESS(KeGetProcessorNumberFromIndex((1 + l) % Cpus, &Pn))) // spare CPU 0
+            KeSetTargetProcessorDpcEx(&Q->Dpc, &Pn);
         Q->Timer = ExAllocateTimer(GapTimer, Q, EX_TIMER_HIGH_RESOLUTION); // NULL: gaps end with the next arrival
     }
 }
@@ -387,6 +405,9 @@ VOID AxisRxQueuesFree(AXIS_ADAPTER *A) // the socket is closed: nothing adds to 
     for (ULONG l = 0; l < AXIS_LANES; l++)
         if (A->RxQ[l].Timer)
             ExDeleteTimer(A->RxQ[l].Timer, TRUE, TRUE, NULL), A->RxQ[l].Timer = NULL;
+    for (ULONG l = 0; l < AXIS_LANES; l++)
+        KeRemoveQueueDpc(&A->RxQ[l].Dpc);
+    KeFlushQueuedDpcs();
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         AXIS_RXQ *Q = &A->RxQ[l];
         while (Q->Tail != Q->Head)
@@ -439,7 +460,7 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
     }
     for (ULONG l = 0; l < AXIS_LANES; l++)
         if (Touched & (1u << l))
-            RxDrain(A, &A->RxQ[l]);
+            KeInsertQueueDpc(&A->RxQ[l].Dpc, NULL, NULL); // drained on the lane's processor
 }
 
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
