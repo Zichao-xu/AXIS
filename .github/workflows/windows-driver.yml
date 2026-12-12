@@ -11,7 +11,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: microsoft/setup-msbuild@v2
-      - uses: ilammy/msvc-dev-cmd@v1
       - name: WDK present
         shell: pwsh
         run: Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object -ExpandProperty Name; Test-Path "C:\Program Files (x86)\Windows Kits\10\build"
@@ -23,6 +22,7 @@ jobs:
           $iv = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Recurse -Filter infverif.exe | Where-Object FullName -like "*\x64\*" | Select-Object -Last 1
           & $iv.FullName /w /v platform\windows\kmod\x64\Release\axis\axis.inf
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1 # user-mode compiler environment, after the driver build
       - name: Test tool
         run: cl /nologo /W4 /WX /O2 /Feplatform\windows\kmod\x64\Release\axis\axis-ntctl.exe platform\windows\kmod\tool\axis-ntctl.c
       - uses: actions/upload-artifact@v4
