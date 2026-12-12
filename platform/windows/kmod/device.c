@@ -110,9 +110,6 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
         return NDIS_STATUS_RESOURCES;
     A->MiniportAdapterHandle = MiniportAdapterHandle;
     A->RscOn = TRUE; // the default offload configuration enables it
-    LARGE_INTEGER F;
-    KeQueryPerformanceCounter(&F);
-    A->FloodTicks = F.QuadPart * 5 / 1000000; // AXIS_TX_FLOOD_US (data.c)
     AxisRxQueuesInit(A);
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                          .Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1,

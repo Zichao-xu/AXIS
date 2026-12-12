@@ -56,7 +56,6 @@ typedef struct _AXIS_ADAPTER {
     volatile LONG Running, RxOutstanding, PausePending;
     AXIS_RXQ RxQ[AXIS_LANES];
     struct _AXIS_TXR *volatile TxR[AXIS_LANES]; // send rings, allocated on first use
-    LONG64 FloodTicks;             // AXIS_TX_FLOOD_US in performance counter ticks
     volatile LONG RscOn;           // TCP/IP keeps RSC enabled on this interface
     LONG64 RscPkts, RscOctets;     // OID_TCP_RSC_STATISTICS
     LONG64 ProfTicks[AXIS_P_N], ProfPackets[AXIS_P_N], ProfCalls[AXIS_P_N];
@@ -100,7 +99,6 @@ typedef struct _AXIS_TXR {
     ULONG Head, Sealed, Tail; // free-running: filled up to Head, claimed for sending up to Sealed, free from Tail
     ULONG SendHead, SendTail; // sends in flight, oldest first
     volatile LONG Busy;       // a drainer is at work (one at a time keeps the lane in order)
-    LONG64 LastSmall;         // performance counter at the last single send (flood detection)
     AXIS_TXR_SEND Send[AXIS_TXR_IRPS];
     USHORT Len[AXIS_TXR_SLOTS];
     WSK_BUF_LIST List[AXIS_TXR_SLOTS]; // by slot: valid while that slot's send is in flight
