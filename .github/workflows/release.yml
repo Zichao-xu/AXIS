@@ -86,7 +86,7 @@ jobs:
         run: |
           W=axis-tun-windows-amd64
           mkdir $W && cp axis-tun.exe x64/Release/axis/axis.sys x64/Release/axis/axis.inf x64/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
-          zip -qr $W.zip $W && unzip -l $W.zip
+          zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-tun-*
       - run: chmod 755 axis-tun-darwin-arm64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
