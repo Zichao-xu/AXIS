@@ -10,6 +10,7 @@
 static NDIS_HANDLE MiniportDriverHandle;
 static ULONG NdisVersion;
 AXIS_ADAPTER *volatile AxisAdapter;
+static LONG Adapters; // the control device lives while an adapter does, so the driver can unload
 
 static NDIS_OID SupportedOids[] = {
     OID_GEN_MAXIMUM_TOTAL_SIZE, OID_GEN_CURRENT_LOOKAHEAD, OID_GEN_TRANSMIT_BUFFER_SPACE, OID_GEN_RECEIVE_BUFFER_SPACE,
@@ -153,6 +154,11 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
     Status = SetOffload(MiniportAdapterHandle);
     if (Status != NDIS_STATUS_SUCCESS)
         goto fail;
+    if (InterlockedIncrement(&Adapters) == 1 && !NT_SUCCESS(AxisIoctlInit(MiniportDriverHandle))) {
+        InterlockedDecrement(&Adapters);
+        Status = NDIS_STATUS_FAILURE;
+        goto fail;
+    }
     InterlockedCompareExchangePointer((PVOID *)&AxisAdapter, A, NULL);
     return NDIS_STATUS_SUCCESS;
 fail:
@@ -170,6 +176,8 @@ static VOID HaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION HaltActi
     InterlockedCompareExchangePointer((PVOID *)&AxisAdapter, NULL, A);
     AxisSockClose(A);
     AxisPeerReset(A);
+    if (InterlockedDecrement(&Adapters) == 0)
+        AxisIoctlExit();
     NdisFreeNetBufferListPool(A->NblPool);
     ExFreePoolWithTag(A, AXIS_TAG);
 }
@@ -402,17 +410,10 @@ NTSTATUS AxisDeviceDriverEntry(DRIVER_OBJECT *DriverObject, UNICODE_STRING *Regi
         .ShutdownHandlerEx = ShutdownEx,
         .CancelOidRequestHandler = CancelOidRequest,
     };
-    NTSTATUS St = NdisMRegisterMiniportDriver(DriverObject, RegistryPath, NULL, &M, &MiniportDriverHandle);
-    if (!NT_SUCCESS(St))
-        return St;
-    St = AxisIoctlInit(MiniportDriverHandle);
-    if (!NT_SUCCESS(St))
-        NdisMDeregisterMiniportDriver(MiniportDriverHandle);
-    return St;
+    return NdisMRegisterMiniportDriver(DriverObject, RegistryPath, NULL, &M, &MiniportDriverHandle);
 }
 
 VOID AxisDeviceUnload(VOID)
 {
-    AxisIoctlExit();
     NdisMDeregisterMiniportDriver(MiniportDriverHandle);
 }
