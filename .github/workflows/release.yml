@@ -51,7 +51,7 @@ jobs:
       - run: apk add --no-cache build-base linux-headers openssl-dev openssl-libs-static git
       - uses: actions/checkout@v5
       - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static" CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
-      - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-v1-vectors.txt
+      - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-v2-vectors.txt
       - name: split debug symbols
         run: |
           objcopy --only-keep-debug core/build/x86/axis-tun axis-tun-linux-amd64.debug
@@ -72,4 +72,4 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" axis-tun-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "$GITHUB_REF_NAME" --prerelease
-          --notes "Experimental. Protocol: AXIS v1 (docs/spec/axis-v1.md). Not interoperable with WireGuard. Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
+          --notes "Experimental. Protocol: AXIS v2 (docs/spec/axis-v2.md). Not interoperable with WireGuard. Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."

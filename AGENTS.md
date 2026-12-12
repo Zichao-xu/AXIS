@@ -1,6 +1,6 @@
 # AXIS
 
-AXIS is a secure connection core. **The connection is the invariant; the machine and the path are variables.** A session keeps its shape and guarantees whatever the hardware, the network path, or the next broken cryptographic assumption. Read [the principles](docs/PRINCIPLES.md) and [the protocol specification](docs/spec/axis-v1.md) before changing anything.
+AXIS is a secure connection core. **The connection is the invariant; the machine and the path are variables.** A session keeps its shape and guarantees whatever the hardware, the network path, or the next broken cryptographic assumption. Read [the principles](docs/PRINCIPLES.md) and [the protocol specification](docs/spec/axis-v2.md) before changing anything.
 
 - Hold the principles. Do not trade one away to ship a feature, widen platform support, or make a benchmark pass. If a change needs an exception, write the evidence and the principle it bends into the handoff and ask first.
 - Decide by evidence. A new mechanism, platform path, or constant needs a measurement or proof that the current design fails without it.

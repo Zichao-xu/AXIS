@@ -6,7 +6,7 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 
 | 顺序 | 文件 | 内容 |
 |---|---|---|
-| 1 | `docs/spec/axis-v1.md` | 协议规范，也是审阅的基准，约 300 行 |
+| 1 | `docs/spec/axis-v2.md` | 协议规范，也是审阅的基准，约 300 行 |
 | 2 | `docs/kb/decisions/D005-handshake-organization-proposal.md` | 握手为什么是 3 条消息、无状态响应方，以及形式化验证的结果 |
 | 3 | `docs/kb/decisions/D006-*.md`, `D007-*.md` | 按车道的计数器、自适应多核数据面 |
 | 4 | `core/src/handshake.c`（255 行）、`device.c`（约 420 行）、`dataplane.c`、`allowedips.c` | 核心实现 |

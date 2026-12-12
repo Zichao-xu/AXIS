@@ -6,11 +6,11 @@ Configure each peer with the other’s public key and allowed IP ranges. Give th
 
 **The connection is the invariant. Machines and paths are variables.** Linux and macOS share the same packet-processing code. Platform-specific code handles network interfaces and sockets.
 
-AXIS v1 is experimental. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the v1 core.
+AXIS v2 is experimental. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the core; the core keeps a set of paths per peer and recovers from a peer restart (D008).
 
 ## Documentation
 
-- [Protocol specification](docs/spec/axis-v1.md) and [test vectors](docs/spec/axis-v1-vectors.txt)
+- [Protocol specification](docs/spec/axis-v2.md) and [test vectors](docs/spec/axis-v2-vectors.txt)
 - [Design principles](docs/PRINCIPLES.md) and [review guide](docs/REVIEW.md)
 - [Platform integrations and deployment files](platform/README.md), [Mesh plan](docs/mesh.md), [App plan](docs/app.md)
 - [Research notes](docs/kb/README.md), including the [cryptography survey](docs/kb/03-cryptography.md), and [experiments](lab/)

@@ -1,4 +1,4 @@
-// axis-tun: AXIS tunnel (spec docs/spec/axis-v1.md) over the device layer: one identity, peers
+// axis-tun: AXIS tunnel (spec docs/spec/axis-v2.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
 //
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->

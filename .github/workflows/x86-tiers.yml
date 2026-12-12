@@ -20,7 +20,7 @@ jobs:
           for t in 1 2 3 4; do
             echo "== AXIS_X86_TIER=$t"
             AXIS_X86_TIER=$t core/build/x86/test_core | grep -E 'aead|impl|FAIL|passed' || exit 1
-            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-v1-vectors.txt || exit 1
+            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-v2-vectors.txt || exit 1
           done
       - name: throughput (one check, not a benchmark suite)
         run: |

@@ -6,7 +6,7 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 
 ## 协议规范
 
-**[AXIS v1 核心协议规范](../spec/axis-v1.md)**（线上格式、握手、Cookie、设备状态机、数据面、计时器）与[测试向量](../spec/axis-v1-vectors.txt)。决策过程见 `decisions/`，规范是它们的结论。
+**[AXIS v1 核心协议规范](../spec/axis-v2.md)**（线上格式、握手、Cookie、设备状态机、数据面、计时器）与[测试向量](../spec/axis-v2-vectors.txt)。决策过程见 `decisions/`，规范是它们的结论。
 
 ## 目录
 
