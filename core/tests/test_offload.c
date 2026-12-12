@@ -18,16 +18,18 @@ static uint16_t ref_csum(const uint8_t *pre, size_t pn, const uint8_t *p, size_t
 
 static void check_seg(const uint8_t *o, uint32_t len) {
     int v4 = (o[0] >> 4) == 4;
+    uint8_t proto = v4 ? o[9] : o[6];
     size_t iphl = v4 ? 20 : 40;
     uint8_t ph[40] = {0};
     size_t pn;
     uint32_t tl = len - (uint32_t)iphl;
     if (v4) {
         assert(ref_csum(NULL, 0, o, 20) == 0xffff);
-        memcpy(ph, o + 12, 8), ph[9] = 6, ph[10] = (uint8_t)(tl >> 8), ph[11] = (uint8_t)tl, pn = 12;
+        memcpy(ph, o + 12, 8), ph[9] = proto, ph[10] = (uint8_t)(tl >> 8), ph[11] = (uint8_t)tl, pn = 12;
     } else {
-        memcpy(ph, o + 8, 32), ph[34] = (uint8_t)(tl >> 8), ph[35] = (uint8_t)tl, ph[39] = 6, pn = 40;
+        memcpy(ph, o + 8, 32), ph[34] = (uint8_t)(tl >> 8), ph[35] = (uint8_t)tl, ph[39] = proto, pn = 40;
     }
+    if (proto == 17) assert((uint32_t)(o[iphl + 4] << 8 | o[iphl + 5]) == tl && (o[iphl + 6] | o[iphl + 7]));
     assert(ref_csum(ph, pn, o + iphl, tl) == 0xffff);
 }
 
@@ -59,6 +61,59 @@ static int split(const uint8_t *pkt, size_t len, uint16_t mss, int v4, uint8_t *
     return axis_gso_split(&h, pkt, len, out, ol, MAXSEG, 2048);
 }
 
+// UDP (USO): a GSO datagram -> split -> interleaved with a second UDP flow (other port)
+// and a TCP-like stray -> GRO with udp set -> split again reproduces the first split
+static int udp_round_trip(int v4) {
+    static uint8_t a[70000], big[70000], copy[MAXSEG * 2][2048];
+    size_t iphl = v4 ? 20 : 40, seg = 36, nseg = 40, last = 20, pay = seg * (nseg - 1) + last, len = iphl + 8 + pay;
+    memset(a, 0, iphl + 8);
+    if (v4) {
+        a[0] = 0x45, a[2] = (uint8_t)(len >> 8), a[3] = (uint8_t)len, a[4] = 0x34, a[6] = 0x40, a[8] = 64, a[9] = 17;
+        memcpy(a + 12, "\x0a\x4f\x00\x02\x0a\x4f\x00\x01", 8);
+    } else {
+        a[0] = 0x60, a[4] = (uint8_t)((len - 40) >> 8), a[5] = (uint8_t)(len - 40), a[6] = 17, a[7] = 64;
+        for (int i = 0; i < 32; i++) a[8 + i] = (uint8_t)(0xfd + i);
+    }
+    uint8_t *u = a + iphl;
+    u[0] = 0x14, u[1] = 0x51, u[2] = 0xc3, u[3] = 0x50, u[4] = (uint8_t)((8 + pay) >> 8), u[5] = (uint8_t)(8 + pay);
+    for (size_t i = 0; i < pay; i++) a[iphl + 8 + i] = (uint8_t)(i * 13 + 1);
+    axis_vnet_hdr h = {.flags = AXIS_VNET_F_NEEDS_CSUM, .gso_type = AXIS_VNET_GSO_UDP_L4, .gso_size = (uint16_t)seg,
+                       .csum_start = (uint16_t)iphl, .csum_offset = 6};
+    uint8_t *o[MAXSEG];
+    uint32_t ol[MAXSEG];
+    for (int i = 0; i < MAXSEG; i++) o[i] = segmem[0][i];
+    int ns = axis_gso_split(&h, a, len, o, ol, MAXSEG, 2048);
+    assert(ns == (int)nseg && ol[ns - 1] == iphl + 8 + last);
+    for (int i = 0; i < ns; i++) check_seg(o[i], ol[i]);
+    // batch: flow A segments, with a datagram of flow B (other source port) after each 10th
+    uint8_t *pk[MAXSEG * 2];
+    uint32_t pl[MAXSEG * 2];
+    size_t n = 0, nb = 0;
+    for (int i = 0; i < ns; i++) {
+        memcpy(copy[n], o[i], ol[i]), pk[n] = copy[n], pl[n] = ol[i], n++;
+        if (i % 10 == 9) {
+            memcpy(copy[n], o[0], ol[0]), copy[n][iphl + 1] = 0x52, pk[n] = copy[n], pl[n] = ol[0], n++, nb++;
+        }
+    }
+    axis_gro_group g[MAXSEG * 2];
+    uint16_t next[MAXSEG * 2];
+    assert(axis_gro(pk, pl, n, 0, g, next) == n); // UDP stays single without USO
+    size_t ng = axis_gro(pk, pl, n, 1, g, next);
+    assert(ng == 2 && g[0].count == ns && g[1].count == nb && g[0].vh.gso_type == AXIS_VNET_GSO_UDP_L4);
+    size_t bl = 0;
+    for (uint16_t j = g[0].head; j != AXIS_GRO_END; j = next[j]) {
+        size_t off = j == g[0].head ? 0 : g[0].hdrlen;
+        memcpy(big + bl, pk[j] + off, pl[j] - off), bl += pl[j] - off;
+    }
+    assert(bl == len);
+    uint8_t *o2[MAXSEG];
+    uint32_t l2[MAXSEG];
+    for (int i = 0; i < MAXSEG; i++) o2[i] = segmem[1][i];
+    assert(axis_gso_split(&g[0].vh, big, bl, o2, l2, MAXSEG, 2048) == ns);
+    for (int i = 0; i < ns; i++) assert(l2[i] == ol[i] && !memcmp(o2[i], o[i], ol[i]));
+    return ns;
+}
+
 int main(void) {
     static uint8_t a[70000], b[70000], big[70000];
     size_t la = make(a, 1, 60000, 3), lb = make(b, 0, 20000, 5);
@@ -83,7 +138,7 @@ int main(void) {
     }
     axis_gro_group g[MAXSEG * 2 + 1];
     uint16_t next[MAXSEG * 2 + 1];
-    size_t ng = axis_gro(pk, pl, n, g, next);
+    size_t ng = axis_gro(pk, pl, n, 0, g, next);
     assert(ng == 3);
     int seen = 0;
     for (size_t k = 0; k < ng; k++) {
@@ -107,6 +162,7 @@ int main(void) {
         seen |= v4 ? 1 : 2;
     }
     assert(seen == 3);
-    printf("offload: all passed (v4 %d segs, v6 %d segs, %zu groups)\n", na, nb, ng);
+    int nu = udp_round_trip(1) + udp_round_trip(0);
+    printf("offload: all passed (TCP: v4 %d segs, v6 %d segs, %zu groups; UDP: %d segs)\n", na, nb, ng, nu);
     return 0;
 }

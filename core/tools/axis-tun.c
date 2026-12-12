@@ -98,6 +98,10 @@ typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to; size_
 #ifndef SOL_UDP
 #define SOL_UDP 17
 #endif
+#ifndef TUN_F_USO4
+#define TUN_F_USO4 0x20
+#define TUN_F_USO6 0x40
+#endif
 #ifndef SO_ATTACH_REUSEPORT_CBPF
 #define SO_ATTACH_REUSEPORT_CBPF 51
 #endif
@@ -195,7 +199,8 @@ static void tun_open(tun_ctx *c, char *name, size_t nlen) {
         if (f < 0) die("/dev/net/tun");
         ifr.ifr_flags = IFF_TUN | IFF_NO_PI | IFF_VNET_HDR | (c->L > 1 ? IFF_MULTI_QUEUE : 0);
         if (ioctl(f, TUNSETIFF, &ifr) < 0) die("TUNSETIFF"); // fills in the name for the next queues
-        int off = ioctl(f, TUNSETOFFLOAD, TUN_F_CSUM | TUN_F_TSO4 | TUN_F_TSO6) == 0 ? 2 : 1;
+        unsigned tso = TUN_F_CSUM | TUN_F_TSO4 | TUN_F_TSO6; // + UDP segmentation offload on Linux 6.2+ (H-DP-11)
+        int off = ioctl(f, TUNSETOFFLOAD, tso | TUN_F_USO4 | TUN_F_USO6) == 0 ? 3 : ioctl(f, TUNSETOFFLOAD, tso) == 0 ? 2 : 1;
         c->offload = q && c->offload < off ? c->offload : off;
         fcntl(f, F_SETFL, fcntl(f, F_GETFL) | O_NONBLOCK);
         c->tfq[q] = f;
@@ -255,7 +260,7 @@ static int udp_open(tun_ctx *c, int lport) {
     return port;
 }
 
-// (4) read TUN queue l into the job: TSO reads cut into wire-sized segments (E011)
+// (4) read TUN queue l into the job: TSO/USO reads cut into wire-sized segments (E011)
 static size_t tun_read(tun_ctx *c, int l, txjob *j, int *drained) {
     static uint8_t big[MAXL][AXIS_VNET_HDR_LEN + BURST];
     uint8_t *outs[TXSEGS];
@@ -276,7 +281,8 @@ static size_t tun_read(tun_ctx *c, int l, txjob *j, int *drained) {
     return n;
 }
 
-// (5) write opened packets to a TUN queue, coalescing TCP back into large writes (E011)
+// (5) write opened packets to a TUN queue, coalescing TCP (E011) and, with USO, UDP flows
+// (H-DP-11) back into large writes
 static void tun_write(tun_ctx *c, int fd, rxjob *j, size_t m) {
     if (c->offload < 2) { // vnet header but no offload: one packet per write
         axis_vnet_hdr z = {0};
@@ -286,7 +292,7 @@ static void tun_write(tun_ctx *c, int fd, rxjob *j, size_t m) {
         }
         return;
     }
-    size_t ng = axis_gro(j->pk, j->pl, m, j->io.grp, j->io.next);
+    size_t ng = axis_gro(j->pk, j->pl, m, c->offload > 2, j->io.grp, j->io.next);
     ADD(c->rx_wr, ng);
     for (size_t k = 0; k < ng; k++) {
         int w = 0;
@@ -951,7 +957,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nr; i++) route_add(ifn, routes[i]); // a prefix that already has a route (say, the LAN we are on) keeps it
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
-            ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
+            ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
             (unsigned long long)c.load_limit, c.force_load ? " (forced)" : "");
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
         struct sockaddr_in6 to;

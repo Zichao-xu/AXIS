@@ -1,10 +1,10 @@
 // AXIS segmentation offload helpers: pure packet surgery, no I/O.
 //
-// Send side: a TUN device with TSO hands us one large TCP packet (up to 64 KB) plus a
-// virtio_net_hdr; axis_gso_split cuts it into wire-sized IP packets with valid checksums,
-// one syscall instead of ~45 (E011: the per-packet TUN syscall was the bottleneck).
-// Receive side: axis_gro coalesces consecutive segments of the same TCP flow back into one
-// large packet + virtio_net_hdr, so the kernel stack runs once per burst.
+// Send side: a TUN device with TSO/USO hands us one large TCP or UDP packet (up to 64 KB)
+// plus a virtio_net_hdr; axis_gso_split cuts it into wire-sized IP packets with valid
+// checksums, one syscall instead of ~45 (E011: the per-packet TUN syscall was the bottleneck).
+// Receive side: axis_gro coalesces consecutive segments of the same TCP or UDP flow back
+// into one large packet + virtio_net_hdr, so the kernel stack runs once per burst (H-DP-11).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -23,6 +23,7 @@ typedef struct {
 #define AXIS_VNET_GSO_NONE 0
 #define AXIS_VNET_GSO_TCPV4 1
 #define AXIS_VNET_GSO_TCPV6 4
+#define AXIS_VNET_GSO_UDP_L4 5
 
 // Splits pkt (an IP packet as read after the vnet header) into IP packets of at most
 // gso_size payload. Segment i is written to out[i] (capacity cap each) and its length to
@@ -41,9 +42,11 @@ typedef struct {
 #define AXIS_GRO_END 0xffff
 
 // Coalesces n decrypted IP packets (pkts[i], lens[i]) into groups, in order of their first
-// packet; per-flow order is preserved. next[i] chains the members of a group. Returns the
+// packet; per-flow order is preserved. TCP always; UDP too when udp is set (the TUN accepts
+// UDP segmentation offload, Linux 6.2+): a run of equal-sized datagrams of one flow, which
+// may end in one shorter datagram. next[i] chains the members of a group. Returns the
 // number of groups (<= n).
-size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, axis_gro_group *groups, uint16_t *next);
+size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, int udp, axis_gro_group *groups, uint16_t *next);
 
 // Internet checksum helpers (exposed for tests).
 uint16_t axis_csum(const uint8_t *p, size_t n, uint32_t seed);

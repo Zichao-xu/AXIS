@@ -37,9 +37,9 @@ static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t
 static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 8), p[1] = (uint8_t)v; }
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24), p[1] = (uint8_t)(v >> 16), p[2] = (uint8_t)(v >> 8), p[3] = (uint8_t)v; }
 
-// pseudo-header sum for TCP (proto 6) over l4len bytes; addresses read from the IP header
-static uint64_t pseudo(const uint8_t *ip, uint32_t l4len) {
-    uint8_t pl[4] = {0, 6, (uint8_t)(l4len >> 8), (uint8_t)l4len};
+// pseudo-header sum over l4len bytes of protocol proto; addresses read from the IP header
+static uint64_t pseudo(const uint8_t *ip, uint8_t proto, uint32_t l4len) {
+    uint8_t pl[4] = {0, proto, (uint8_t)(l4len >> 8), (uint8_t)l4len};
     uint64_t s = (ip[0] >> 4) == 4 ? sum(ip + 12, 8, 0) : sum(ip + 8, 32, 0);
     return sum(pl, 4, s);
 }
@@ -74,23 +74,23 @@ int axis_gso_split(const axis_vnet_hdr *h, const uint8_t *pkt, size_t len, uint8
         return 1;
     }
     uint8_t gso = h->gso_type & 0x7f; // drop the ECN bit
-    int v = pkt[0] >> 4;
+    int v = pkt[0] >> 4, udp = gso == AXIS_VNET_GSO_UDP_L4;
     size_t iphl;
-    if (v == 4 && gso == AXIS_VNET_GSO_TCPV4) {
+    if (v == 4 && (gso == AXIS_VNET_GSO_TCPV4 || udp)) {
         iphl = (size_t)(pkt[0] & 15) * 4;
-        if (iphl < 20 || pkt[9] != 6) return -1;
-    } else if (v == 6 && gso == AXIS_VNET_GSO_TCPV6) {
+        if (iphl < 20 || pkt[9] != (udp ? 17 : 6)) return -1;
+    } else if (v == 6 && (gso == AXIS_VNET_GSO_TCPV6 || udp)) {
         iphl = 40;
-        if (pkt[6] != 6) return -1; // extension headers: not produced for TSO in practice
+        if (pkt[6] != (udp ? 17 : 6)) return -1; // extension headers: not produced for GSO in practice
     } else {
         return -1;
     }
     if (len < iphl + 20) return -1;
-    size_t thl = (size_t)(pkt[iphl + 12] >> 4) * 4, hl = iphl + thl, mss = h->gso_size;
-    if (thl < 20 || len < hl || !mss) return -1;
+    size_t thl = udp ? 8 : (size_t)(pkt[iphl + 12] >> 4) * 4, hl = iphl + thl, mss = h->gso_size;
+    if (thl < 8 || len < hl || !mss) return -1;
     size_t pay = len - hl, nseg = pay ? (pay + mss - 1) / mss : 1;
     if (nseg > max_out || hl + (pay < mss ? pay : mss) > cap) return -1;
-    uint32_t seq0 = be32(pkt + iphl + 4);
+    uint32_t seq0 = udp ? 0 : be32(pkt + iphl + 4);
     uint16_t id0 = be16(pkt + 4);
     for (size_t i = 0; i < nseg; i++) {
         size_t off = i * mss, pl = pay - off < mss ? pay - off : mss, tl = thl + pl;
@@ -104,11 +104,19 @@ int axis_gso_split(const axis_vnet_hdr *h, const uint8_t *pkt, size_t len, uint8
         } else {
             put16(o + 4, (uint32_t)tl);
         }
+        if (udp) {
+            put16(t + 4, (uint32_t)tl);
+            t[6] = t[7] = 0;
+            uint16_t c = (uint16_t)~fold(sum(t, tl, pseudo(o, 17, (uint32_t)tl)));
+            store_csum(t + 6, c ? c : 0xffff);
+            outlen[i] = (uint32_t)(hl + pl);
+            continue;
+        }
         put32(t + 4, seq0 + (uint32_t)off);
         if (i + 1 < nseg) t[13] &= (uint8_t)~(TCP_FIN | TCP_PSH);
         if (i) t[13] &= (uint8_t)~TCP_CWR;
         t[16] = t[17] = 0;
-        store_csum(t + 16, (uint16_t)~fold(sum(t, tl, pseudo(o, (uint32_t)tl))));
+        store_csum(t + 16, (uint16_t)~fold(sum(t, tl, pseudo(o, 6, (uint32_t)tl))));
         outlen[i] = (uint32_t)(hl + pl);
     }
     return (int)nseg;
@@ -117,30 +125,36 @@ int axis_gso_split(const axis_vnet_hdr *h, const uint8_t *pkt, size_t len, uint8
 // ---- receive side ----
 
 typedef struct {
-    int tcp;        // parsed as TCP over IPv4/IPv6 without options/extension headers
+    int l4;         // parsed as TCP (6) or UDP (17) over IPv4/IPv6 without options/extension headers
     int ok;         // eligible for coalescing
-    uint8_t v;
+    uint8_t v, proto;
     uint16_t iphl, hl;
     uint32_t seq, pay;
 } pinfo;
 
-static pinfo parse(const uint8_t *p, uint32_t len) {
+static pinfo parse(const uint8_t *p, uint32_t len, int udp) {
     pinfo i = {0};
-    if (len < 40) return i;
+    if (len < 28) return i;
     i.v = p[0] >> 4;
     if (i.v == 4) {
-        if ((p[0] & 15) != 5 || p[9] != 6 || be16(p + 2) != len || (be16(p + 6) & 0x3fff)) return i;
-        i.iphl = 20;
+        if ((p[0] & 15) != 5 || be16(p + 2) != len || (be16(p + 6) & 0x3fff)) return i;
+        i.iphl = 20, i.proto = p[9];
     } else if (i.v == 6) {
-        if (len < 60 || p[6] != 6 || be16(p + 4) + 40u != len) return i;
-        i.iphl = 40;
+        if (len < 48 || be16(p + 4) + 40u != len) return i;
+        i.iphl = 40, i.proto = p[6];
     } else {
         return i;
     }
     const uint8_t *t = p + i.iphl;
+    if (i.proto == 17 && udp) { // UDP: any datagram with a payload joins a run of its flow (USO)
+        if (be16(t + 4) != len - i.iphl) return i;
+        i.l4 = 1, i.hl = (uint16_t)(i.iphl + 8), i.pay = len - i.hl, i.ok = i.pay > 0;
+        return i;
+    }
+    if (i.proto != 6 || len < i.iphl + 20u) return i;
     uint32_t thl = (uint32_t)(t[12] >> 4) * 4;
     if (thl < 20 || i.iphl + thl > len) return i;
-    i.tcp = 1;
+    i.l4 = 1;
     i.hl = (uint16_t)(i.iphl + thl);
     i.seq = be32(t + 4);
     i.pay = len - i.hl;
@@ -149,7 +163,7 @@ static pinfo parse(const uint8_t *p, uint32_t len) {
 }
 
 static int same_flow(const uint8_t *a, const uint8_t *b, const pinfo *ia, const pinfo *ib) {
-    if (ia->v != ib->v) return 0;
+    if (ia->v != ib->v || ia->proto != ib->proto) return 0;
     if (ia->v == 4 ? memcmp(a + 12, b + 12, 8) : memcmp(a + 8, b + 8, 32)) return 0;
     return !memcmp(a + ia->iphl, b + ib->iphl, 4); // ports
 }
@@ -162,6 +176,7 @@ static int joinable(const uint8_t *a, const uint8_t *b, const pinfo *ia, const p
     } else {
         if (memcmp(a, b, 4) || a[7] != b[7]) return 0; // tclass/flow label, hop limit
     }
+    if (ia->proto == 17) return 1;
     const uint8_t *ta = a + ia->iphl, *tb = b + ib->iphl;
     if (ta[13] & TCP_PSH) return 0;                       // PSH ends a burst
     if (memcmp(ta + 8, tb + 8, 5) || ta[13] != (tb[13] & ~TCP_PSH) || memcmp(ta + 14, tb + 14, 2)) return 0; // ack, doff, flags, window
@@ -171,17 +186,17 @@ static int joinable(const uint8_t *a, const uint8_t *b, const pinfo *ia, const p
 
 #define GRO_OPEN 16
 
-size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, axis_gro_group *g, uint16_t *next) {
+size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, int udp, axis_gro_group *g, uint16_t *next) {
     struct { uint16_t grp, last; uint32_t nextseq, total; pinfo li; } open[GRO_OPEN];
     size_t nopen = 0, ng = 0;
     for (size_t i = 0; i < n; i++) {
         next[i] = AXIS_GRO_END;
-        pinfo pi = parse(pkts[i], lens[i]);
-        if (pi.tcp) {
+        pinfo pi = parse(pkts[i], lens[i], udp);
+        if (pi.l4) {
             for (size_t k = 0; k < nopen; k++) {
                 if (!same_flow(pkts[open[k].last], pkts[i], &open[k].li, &pi)) continue;
                 axis_gro_group *gr = &g[open[k].grp];
-                if (pi.ok && gr->count < 64 && pi.seq == open[k].nextseq && pi.pay <= gr->vh.gso_size &&
+                if (pi.ok && gr->count < 64 && (pi.proto == 17 || pi.seq == open[k].nextseq) && pi.pay <= gr->vh.gso_size &&
                     open[k].li.pay == gr->vh.gso_size && open[k].total + pi.pay <= 65535 &&
                     joinable(pkts[open[k].last], pkts[i], &open[k].li, &pi)) {
                     next[open[k].last] = (uint16_t)i;
@@ -213,27 +228,29 @@ size_t axis_gro(uint8_t *const *pkts, const uint32_t *lens, size_t n, axis_gro_g
             continue;
         }
         uint8_t *p = pkts[gr->head];
-        pinfo hi = parse(p, lens[gr->head]);
+        pinfo hi = parse(p, lens[gr->head], udp);
         uint32_t pay = 0;
         uint16_t last = gr->head;
         for (uint16_t j = gr->head; j != AXIS_GRO_END; j = next[j]) pay += lens[j] - gr->hdrlen, last = j;
         uint8_t *t = p + hi.iphl;
         uint32_t tl = gr->hdrlen - hi.iphl + pay;
+        int u = hi.proto == 17, co = u ? 6 : 16;
         if (hi.v == 4) {
             put16(p + 2, hi.iphl + tl);
             ip4_csum(p, hi.iphl);
         } else {
             put16(p + 4, tl);
         }
-        t[13] |= pkts[last][hi.iphl + 13] & TCP_PSH;
-        t[16] = t[17] = 0;
-        store_csum(t + 16, fold(pseudo(p, tl))); // CHECKSUM_PARTIAL: field holds the pseudo-header sum
+        if (u) put16(t + 4, tl);
+        else t[13] |= pkts[last][hi.iphl + 13] & TCP_PSH;
+        t[co] = t[co + 1] = 0;
+        store_csum(t + co, fold(pseudo(p, hi.proto, tl))); // CHECKSUM_PARTIAL: field holds the pseudo-header sum
         gr->vh = (axis_vnet_hdr){.flags = AXIS_VNET_F_NEEDS_CSUM,
-                                 .gso_type = hi.v == 4 ? AXIS_VNET_GSO_TCPV4 : AXIS_VNET_GSO_TCPV6,
+                                 .gso_type = u ? AXIS_VNET_GSO_UDP_L4 : hi.v == 4 ? AXIS_VNET_GSO_TCPV4 : AXIS_VNET_GSO_TCPV6,
                                  .hdr_len = gr->hdrlen,
                                  .gso_size = gr->vh.gso_size,
                                  .csum_start = hi.iphl,
-                                 .csum_offset = 16};
+                                 .csum_offset = (uint16_t)co};
     }
     return ng;
 }
