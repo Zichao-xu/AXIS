@@ -44,6 +44,15 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 | [`openwrt/axis.init`](openwrt/axis.init) | `/etc/init.d/axis` | procd service, respawned on exit |
 | [`openwrt/firewall.sh`](openwrt/firewall.sh) | run once | zone `axis`, forwarding to lan and wan, inbound UDP port |
 | [`macos/axis-tun.plist`](macos/axis-tun.plist) | `/Library/LaunchDaemons/com.adams.axis-tun.plist` | launchd daemon, restarted on exit, log `/var/log/axis-tun.log` |
+| [`axis.conf.example`](axis.conf.example) | `/etc/axis/axis0.conf` (0600) | configuration for `axis-tun -f`, in wg-quick's format |
+
+## Interface to a host application
+
+`axis-tun` follows WireGuard's split between the tunnel and whoever owns the host's network:
+
+- **Configuration**: `axis-tun -f FILE` reads wg-quick's format (`[Interface]`, `[Peer]`). AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
+- **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
+- **State**: a UNIX socket at `/var/run/axis/IFACE.sock` (root only) answers WireGuard's UAPI `get=1` with the same keys (no private key), `protocol_version=2`, and `path_endpoint` / `path_state` / `path_rtt_usec` per path. `axis-tun show IFACE` prints it like `wg show`. `set=1` answers `errno=95` until runtime peer changes exist.
 
 ## Order
 

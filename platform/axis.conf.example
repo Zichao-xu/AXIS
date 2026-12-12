@@ -1,0 +1,17 @@
+# axis-tun -f /etc/axis/axis0.conf   (mode 0600: it holds the private key)
+# wg-quick's format; keys as 64 hex digits (axis-tun genkey) or 44 base64 characters.
+[Interface]
+PrivateKey = <this node's private key>
+ListenPort = 51820
+Address = 10.90.0.2/32        # optional; without it the caller configures the interface
+# Table = off                 # add no routes: the caller owns routing (as wg-quick)
+# Lanes = 1                   # AXIS: lanes and crypto workers (default from the core count)
+# Workers = 0
+# Duplicate = off             # AXIS: no second copy of small packets on another path
+
+[Peer]
+PublicKey = <the peer's public key>
+# PresharedKey = <optional>
+Endpoint = vpn.example.net:51820          # several, comma-separated, are paths (D008)
+AllowedIPs = 10.90.0.1/32, 192.0.2.0/24   # routed into the tunnel unless Table = off
+PersistentKeepalive = 25

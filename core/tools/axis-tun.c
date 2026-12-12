@@ -10,6 +10,8 @@
 //
 //   axis-tun genkey FILE      # new identity: private key to FILE (0600), prints the public key
 //   axis-tun pubkey FILE      # prints the public key of FILE
+//   axis-tun show IFACE       # live state of a running tunnel (like `wg show`)
+//   axis-tun -f CONF          # configuration in wg-quick's format (see load_conf), or the flags:
 //   axis-tun -k FILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSK_FILE]
 //            [-l PORT] [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP
 //     HOST may be [IPv6]; sockets are dual-stack. -L: always "under load" (forces cookies).
@@ -31,6 +33,8 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
@@ -80,6 +84,10 @@ typedef struct {
     uint64_t resolved_ns[16], switches[16];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
         ck_sent, ck_rx, rx_spoof, tx_dup, rx_dup, resets;
+    uint64_t ptx[16], prx[16]; // per peer, wire bytes (UAPI tx_bytes / rx_bytes)
+    char *aips[16];            // per peer, allowed IPs as configured (UAPI allowed_ip)
+    int port;
+    char ifn[64];
 } tun_ctx;
 
 typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to, dup; int has_dup; size_t off, n; } run_t;
@@ -216,6 +224,19 @@ static void configure(const char *ifn, const char *addr, const char *peer) {
     char cmd[512];
     snprintf(cmd, sizeof cmd, "(ip addr add %s peer %s dev %s && ip link set %s mtu %d up) 2>/dev/null || ifconfig %s %s pointopoint %s mtu %d up",
              addr, peer, ifn, ifn, MTU, ifn, addr, peer, MTU);
+    if (run(cmd)) exit(1);
+}
+
+// wg-quick's way: an address with its prefix on the interface, no peer address; then link up
+static void configure_addr(const char *ifn, const char *a) {
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "ip address add %s dev %s", a, ifn);
+    if (run(cmd)) exit(1);
+}
+
+static void link_up(const char *ifn) {
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "ip link set %s mtu %d up", ifn, MTU);
     if (run(cmd)) exit(1);
 }
 
@@ -396,6 +417,22 @@ static void configure(const char *ifn, const char *addr, const char *peer) {
     if (run(cmd)) exit(1);
 }
 
+// wg-quick's way on Darwin: inet A A alias (the address is its own destination); then link up
+static void configure_addr(const char *ifn, const char *a) {
+    char cmd[256], host[64];
+    snprintf(host, sizeof host, "%s", a);
+    if (strchr(host, '/')) *strchr(host, '/') = 0;
+    if (strchr(a, ':')) snprintf(cmd, sizeof cmd, "ifconfig %s inet6 %s alias", ifn, a);
+    else snprintf(cmd, sizeof cmd, "ifconfig %s inet %s %s alias", ifn, a, host);
+    if (run(cmd)) exit(1);
+}
+
+static void link_up(const char *ifn) {
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "ifconfig %s mtu %d up", ifn, MTU);
+    if (run(cmd)) exit(1);
+}
+
 static void route_add(const char *ifn, const char *prefix) {
     char cmd[256];
     snprintf(cmd, sizeof cmd, "route -q -n add %s %s -interface %s >/dev/null 2>&1", strchr(prefix, ':') ? "-inet6" : "-net", prefix, ifn);
@@ -519,6 +556,221 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
     memset(e, 0, sizeof *e);
     e->len = sizeof *sa;
     memcpy(e->b, sa, sizeof *sa);
+}
+
+// ---------------------------------------------------------------------------------------
+// configuration file (wg-quick's format) and the status socket (WireGuard's UAPI "get")
+// ---------------------------------------------------------------------------------------
+#define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
+typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
+typedef struct {
+    uint8_t priv[32];
+    int has_priv, port, table_off, lanes, workers, dup, naddr, npeers;
+    char addr[8][64];
+    peer_cfg peer[16];
+} conf;
+
+static int b64val(int ch) {
+    return ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= 'a' && ch <= 'z' ? ch - 'a' + 26 : ch >= '0' && ch <= '9' ? ch - '0' + 52
+         : ch == '+' ? 62 : ch == '/' ? 63 : -1;
+}
+
+// a 32-byte key: 64 hex digits (AXIS key files) or 44 base64 characters (WireGuard's form)
+static int parse_key(const char *k, uint8_t out[32]) {
+    size_t n = strlen(k), o = 0;
+    if (n == 64) return parse_hex(k, out, 32);
+    if (n != 44 || k[43] != '=') return -1;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (size_t i = 0; i < 43; i++) {
+        int v = b64val(k[i]);
+        if (v < 0) return -1;
+        acc = acc << 6 | (uint32_t)v, bits += 6;
+        if (bits >= 8 && o < 32) bits -= 8, out[o++] = (uint8_t)(acc >> bits);
+    }
+    return o == 32 ? 0 : -1;
+}
+
+static char *trim(char *t) {
+    while (*t == ' ' || *t == '\t') t++;
+    char *e = t + strlen(t);
+    while (e > t && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) *--e = 0;
+    return t;
+}
+
+static void append(char *dst, size_t cap, const char *v) {
+    size_t n = strlen(dst);
+    snprintf(dst + n, cap - n, "%s%s", n ? "," : "", v);
+}
+
+// wg-quick's format. [Interface] PrivateKey, ListenPort, Address (comma lists, repeatable),
+// Table (off = add no routes); AXIS's own Lanes, Workers, Duplicate (off = no small-packet
+// copies). [Peer] PublicKey, PresharedKey, Endpoint (several = paths, D008), AllowedIPs,
+// PersistentKeepalive. DNS, MTU, Pre/Post hooks belong to whoever brings the interface up.
+static int load_conf(const char *path, conf *cf) {
+    FILE *f = fopen(path, "r");
+    if (!f) { perror(path); return -1; }
+    struct stat st;
+    if (!fstat(fileno(f), &st) && (st.st_mode & 077)) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
+    char line[1024];
+    int sec = 0, ln = 0;
+    peer_cfg *p = NULL;
+    memset(cf, 0, sizeof *cf);
+    cf->dup = 1, cf->workers = -1;
+    while (fgets(line, sizeof line, f)) {
+        ln++;
+        if (strchr(line, '#')) *strchr(line, '#') = 0;
+        char *t = trim(line), *eq, *k, *v, *sv;
+        if (!*t) continue;
+        if (!strcasecmp(t, "[Interface]")) { sec = 1; continue; }
+        if (!strcasecmp(t, "[Peer]")) { if (cf->npeers == 16) goto bad; p = &cf->peer[cf->npeers++], sec = 2; continue; }
+        if (!sec || !(eq = strchr(t, '='))) goto bad;
+        *eq = 0, k = trim(t), v = trim(eq + 1);
+        if (sec == 1 && !strcasecmp(k, "PrivateKey")) { if (parse_key(v, cf->priv)) goto bad; cf->has_priv = 1; }
+        else if (sec == 1 && !strcasecmp(k, "ListenPort")) cf->port = atoi(v);
+        else if (sec == 1 && !strcasecmp(k, "Address"))
+            for (char *a = strtok_r(v, ", ", &sv); a; a = strtok_r(NULL, ", ", &sv)) { if (cf->naddr < 8) snprintf(cf->addr[cf->naddr++], 64, "%s", a); }
+        else if (sec == 1 && !strcasecmp(k, "Table")) cf->table_off = !strcasecmp(v, "off");
+        else if (sec == 1 && !strcasecmp(k, "Lanes")) cf->lanes = atoi(v);
+        else if (sec == 1 && !strcasecmp(k, "Workers")) cf->workers = atoi(v);
+        else if (sec == 1 && !strcasecmp(k, "Duplicate")) cf->dup = strcasecmp(v, "off") != 0;
+        else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
+            fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
+        else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (parse_key(v, p->pub)) goto bad; }
+        else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
+        else if (sec == 2 && !strcasecmp(k, "Endpoint")) append(p->eps, sizeof p->eps, v);
+        else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) append(p->aips, sizeof p->aips, v);
+        else if (sec == 2 && !strcasecmp(k, "PersistentKeepalive")) p->keepalive = strcasecmp(v, "off") ? atoi(v) : 0;
+        else goto bad;
+    }
+    fclose(f);
+    if (cf->has_priv && cf->npeers) return 0;
+    fprintf(stderr, "%s: needs [Interface] PrivateKey and at least one [Peer]\n", path);
+    return -1;
+bad:
+    fprintf(stderr, "%s:%d: cannot parse\n", path, ln);
+    fclose(f);
+    return -1;
+}
+
+static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 as a.b.c.d:port, IPv6 as [x]:port
+    char a[INET6_ADDRSTRLEN];
+    if (IN6_IS_ADDR_V4MAPPED(&sa->sin6_addr)) inet_ntop(AF_INET, (const uint8_t *)&sa->sin6_addr + 12, a, sizeof a), snprintf(o, n, "%s:%d", a, ntohs(sa->sin6_port));
+    else inet_ntop(AF_INET6, &sa->sin6_addr, a, sizeof a), snprintf(o, n, "[%s]:%d", a, ntohs(sa->sin6_port));
+}
+
+// WireGuard's UAPI "get" (wireguard.com/xplatform), read-only: the same keys without the
+// private key, protocol_version=2, and the paths (D008) as path_endpoint / _state / _rtt_usec
+static void uapi_get(tun_ctx *c, FILE *o) {
+    static const char *st[] = {"none", "new", "up", "down"};
+    char ep[96], tmp[512], *sv;
+    fprintf(o, "listen_port=%d\n", c->port);
+    pthread_mutex_lock(&c->smu);
+    for (int i = 0; i < c->npeers; i++) {
+        axis_dpeer *p = &c->dev.peers[i];
+        uint64_t hs = p->cur ? p->cur->born_ns : 0; // CLOCK_REALTIME, as now_ns()
+        fprintf(o, "public_key=");
+        for (int k = 0; k < 32; k++) fprintf(o, "%02x", p->hs.pub[k]);
+        fprintf(o, "\nprotocol_version=%d\n", AXIS_PROTOCOL_VERSION);
+        if (p->have_ep) fmt_ep((const void *)p->ep.b, ep, sizeof ep), fprintf(o, "endpoint=%s\n", ep);
+        fprintf(o, "last_handshake_time_sec=%llu\nlast_handshake_time_nsec=%llu\ntx_bytes=%llu\nrx_bytes=%llu\npersistent_keepalive_interval=%llu\n",
+                (unsigned long long)(hs / 1000000000ULL), (unsigned long long)(hs % 1000000000ULL), (unsigned long long)c->ptx[i],
+                (unsigned long long)c->prx[i], (unsigned long long)(p->keepalive_ns / 1000000000ULL));
+        snprintf(tmp, sizeof tmp, "%s", c->aips[i] ? c->aips[i] : "");
+        for (char *a = strtok_r(tmp, ", ", &sv); a; a = strtok_r(NULL, ", ", &sv)) fprintf(o, "allowed_ip=%s\n", a);
+        for (int k = 0; k < AXIS_PATHS; k++) {
+            axis_path *q = &p->path[k];
+            if (!q->state) continue;
+            fmt_ep((const void *)q->ep.b, ep, sizeof ep);
+            fprintf(o, "path_endpoint=%s\npath_state=%s\npath_rtt_usec=%llu\n", ep, st[q->state], (unsigned long long)(q->srtt_ns / 1000));
+        }
+    }
+    pthread_mutex_unlock(&c->smu);
+}
+
+static void uapi_path(const char *ifn, struct sockaddr_un *a) {
+    memset(a, 0, sizeof *a);
+    a->sun_family = AF_UNIX;
+    snprintf(a->sun_path, sizeof a->sun_path, UAPI_DIR "/%s.sock", ifn);
+}
+
+// as wireguard-go: the socket is created with umask 077 (root only); a stale one is replaced,
+// a live one means the interface is already served
+static int uapi_open(const char *ifn) {
+    struct sockaddr_un a;
+    uapi_path(ifn, &a);
+    mkdir(UAPI_DIR, 0755);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (s >= 0 && !connect(s, (struct sockaddr *)&a, sizeof a)) { fprintf(stderr, "axis-tun: %s in use\n", a.sun_path); close(s); return -1; }
+    if (s >= 0) close(s);
+    unlink(a.sun_path);
+    s = socket(AF_UNIX, SOCK_STREAM, 0);
+    mode_t old = umask(077);
+    int bad = s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 4);
+    umask(old);
+    if (bad) { perror(a.sun_path); if (s >= 0) close(s); return -1; }
+    return s;
+}
+
+static void *uapi_serve(void *arg) {
+    tun_ctx *c = ((void **)arg)[0];
+    int ls = (int)(intptr_t)((void **)arg)[1];
+    pipe_setname("uapi");
+    while (!g_stop) {
+        if (!wait_in(ls, 500)) continue;
+        int fd = accept(ls, NULL, NULL), fd2 = fd >= 0 ? dup(fd) : -1;
+        FILE *in = fd >= 0 ? fdopen(fd, "r") : NULL, *out = fd2 >= 0 ? fdopen(fd2, "w") : NULL;
+        char op[16];
+        while (in && out && fgets(op, sizeof op, in)) {
+            int get = !strcmp(op, "get=1\n") && fgetc(in) == '\n';
+            if (get) uapi_get(c, out);
+            fprintf(out, "errno=%d\n\n", get ? 0 : !strcmp(op, "set=1\n") ? EOPNOTSUPP : EINVAL); // no runtime changes yet
+            fflush(out);
+            if (!get) break;
+        }
+        if (in) fclose(in); else if (fd >= 0) close(fd);
+        if (out) fclose(out); else if (fd2 >= 0) close(fd2);
+    }
+    return NULL;
+}
+
+static void bytes(uint64_t b, char *o, size_t n) {
+    const char *u[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+    double v = (double)b;
+    int i = 0;
+    while (v >= 1024 && i < 4) v /= 1024, i++;
+    snprintf(o, n, i ? "%.2f %s" : "%.0f %s", v, u[i]);
+}
+
+// like `wg show IFACE`: one UAPI get, printed for people
+static int show(const char *ifn) {
+    struct sockaddr_un a;
+    uapi_path(ifn, &a);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) || write(s, "get=1\n\n", 7) != 7) { perror(a.sun_path); return 1; }
+    FILE *in = fdopen(s, "r");
+    char l[256], b[32];
+    uint64_t now = (uint64_t)time(NULL), tx = 0;
+    printf("interface: %s\n", ifn);
+    while (fgets(l, sizeof l, in)) {
+        l[strcspn(l, "\n")] = 0;
+        char *v = strchr(l, '=');
+        if (!v) break;
+        *v++ = 0;
+        if (!strcmp(l, "errno")) return atoi(v) != 0;
+        if (!strcmp(l, "listen_port")) printf("  listening port: %s\n", v);
+        else if (!strcmp(l, "public_key")) printf("\npeer: %s\n", v);
+        else if (!strcmp(l, "endpoint")) printf("  endpoint: %s\n", v);
+        else if (!strcmp(l, "allowed_ip")) printf("  allowed ip: %s\n", v);
+        else if (!strcmp(l, "last_handshake_time_sec") && strcmp(v, "0")) printf("  latest handshake: %llu seconds ago\n", (unsigned long long)(now - strtoull(v, NULL, 10)));
+        else if (!strcmp(l, "tx_bytes")) tx = strtoull(v, NULL, 10);
+        else if (!strcmp(l, "rx_bytes")) { bytes(strtoull(v, NULL, 10), b, sizeof b); printf("  transfer: %s received, ", b); bytes(tx, b, sizeof b); printf("%s sent\n", b); }
+        else if (!strcmp(l, "persistent_keepalive_interval") && strcmp(v, "0")) printf("  persistent keepalive: every %s seconds\n", v);
+        else if (!strcmp(l, "path_endpoint")) printf("  path: %s", v);
+        else if (!strcmp(l, "path_state")) printf(" %s", v);
+        else if (!strcmp(l, "path_rtt_usec")) atof(v) > 0 ? printf(", rtt %.2f ms\n", atof(v) / 1000) : printf("\n");
+    }
+    return 1;
 }
 
 static void send_out(void *ctx, const axis_out *o) {
@@ -721,6 +973,7 @@ static void tx_deliver(pjob *h) {
         uint64_t by = 0;
         for (size_t i = 0; i < u->n; i++) by += j->bufs[u->off + i].len;
         udp_send(c, j, c->ss[j->lane], &u->to, j->bufs + u->off, u->n);
+        ADD(c->ptx[u->dp - c->dev.peers], by);
         if (u->has_dup) { // small packets once more on a second live path; the receiver's replay window drops the later copy
             axis_buf small[TXSEGS];
             size_t k = 0;
@@ -767,6 +1020,7 @@ static void *tx_source(void *arg) {
             if (m == off) continue;
             run_t *u = &j->run[j->nruns];
             u->kp = peer_tx(c, pi, u);
+            u->dp = &c->dev.peers[pi];
             if (!u->kp) { ADD(c->tx_nokey, m - off); m = off; continue; }
             u->off = off, u->n = m - off;
             j->nruns++;
@@ -815,6 +1069,7 @@ static void rx_deliver(pjob *h) {
                 continue;
             }
             last = i, data |= j->bufs[i].len > 0;
+            ADD(c->prx[u->dp - c->dev.peers], j->bufs[i].len + AXIS_OVERHEAD);
         }
         if (any) {
             axis_endpoint e;
@@ -940,84 +1195,100 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "genkey")) return genkey(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     static tun_ctx c;
-    const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *peers[16];
+    static conf cf;
+    const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *conff = NULL, *peers[16];
     char *routes[64];
-    int nr = 0;
-    int lport = 0, opt, np = 0, lanes = 0, pool = -1, keepalive = 0;
-    c.dup = 1;
-    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Ldj:c:A:")) != -1) {
-        if (opt == 'k') keyf = optarg;
+    int nr = 0, opt, np = 0, keepalive = 0, dup = 1;
+    while ((opt = getopt(argc, argv, "f:k:K:s:l:a:P:Ldj:c:A:")) != -1) {
+        if (opt == 'f') conff = optarg;
+        else if (opt == 'k') keyf = optarg;
         else if (opt == 'K' && np < 16) peers[np++] = optarg;
         else if (opt == 's') pskf = optarg;
-        else if (opt == 'l') lport = atoi(optarg);
+        else if (opt == 'l') cf.port = atoi(optarg);
         else if (opt == 'a') addr = optarg;
         else if (opt == 'P') paddr = optarg;
         else if (opt == 'L') c.force_load = 1;
-        else if (opt == 'd') c.dup = 0;
-        else if (opt == 'j') lanes = atoi(optarg);
-        else if (opt == 'c') pool = atoi(optarg);
+        else if (opt == 'd') dup = 0;
+        else if (opt == 'j') cf.lanes = atoi(optarg);
+        else if (opt == 'c') cf.workers = atoi(optarg) + 1; // + 1: 0 means "not given" until below
         else if (opt == 'A') keepalive = atoi(optarg);
     }
-    if (!keyf || !np || !addr || !paddr) {
-        fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE |\n"
+    if (conff) {
+        if (load_conf(conff, &cf)) return 2;
+    } else if (keyf && np && addr && paddr) { // the flags, turned into the same configuration
+        cf.workers--, cf.dup = dup, cf.npeers = np;
+        load_hex(keyf, cf.priv, 32);
+        uint8_t psk[32];
+        if (pskf) load_hex(pskf, psk, 32);
+        for (int i = 0; i < np; i++) { // PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX,...]
+            peer_cfg *pc = &cf.peer[i];
+            char spec[256];
+            snprintf(spec, sizeof spec, "%s", peers[i]);
+            char *eq = strchr(spec, '='), *at = strchr(spec, '@');
+            if (eq) *eq++ = 0;
+            if (at) *at++ = 0;
+            if (strlen(spec) != 64 || parse_hex(spec, pc->pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
+            if (pskf) memcpy(pc->psk, psk, 32), pc->has_psk = 1;
+            snprintf(pc->eps, sizeof pc->eps, "%s", at ? at : "");
+            snprintf(pc->aips, sizeof pc->aips, "%s", eq ? eq : np == 1 ? "0.0.0.0/0,::/0" : ""); // the only peer: everything
+            pc->keepalive = keepalive;
+        }
+        axis_wipe(psk, 32);
+    } else {
+        fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE | show IFACE | -f CONF |\n"
                         "       -k KEYFILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT]\n"
                         "       [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n");
         return 2;
     }
     pthread_mutex_init(&c.smu, NULL);
-    uint8_t priv[32], psk[32];
-    load_hex(keyf, priv, 32);
-    if (pskf) load_hex(pskf, psk, 32);
-    if (axis_device_init(&c.dev, priv, (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
-    axis_wipe(priv, 32);
-    for (int i = 0; i < np; i++) { // PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX,...]
-        char spec[256], all[] = "0.0.0.0/0,::/0";
-        snprintf(spec, sizeof spec, "%s", peers[i]);
-        char *eq = strchr(spec, '='), *at = strchr(spec, '@');
-        if (eq) *eq++ = 0;
-        if (at) *at++ = 0;
-        uint8_t pub[32];
-        struct sockaddr_in6 sa;
-        axis_endpoint e;
-        if (strlen(spec) != 64 || parse_hex(spec, pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
-        char *more = at ? strchr(at, ',') : NULL; // further paths (D008)
-        if (more) *more++ = 0;
-        if (at && resolve(at, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, at); return 2; }
-        if (at) ep_of(&e, &sa), c.host[i] = strdup(at), c.resolved_ns[i] = now_ns();
-        axis_dpeer *dp = axis_device_add_peer(&c.dev, pub, pskf ? psk : NULL, at ? &e : NULL);
+    np = cf.npeers, c.dup = cf.dup;
+    if (axis_device_init(&c.dev, cf.priv, (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
+    axis_wipe(cf.priv, 32);
+    for (int i = 0; i < np; i++) {
+        peer_cfg *pc = &cf.peer[i];
+        char eps[256], aips[512], *sv;
+        snprintf(eps, sizeof eps, "%s", pc->eps), snprintf(aips, sizeof aips, "%s", pc->aips);
+        axis_dpeer *dp = axis_device_add_peer(&c.dev, pc->pub, pc->has_psk ? pc->psk : NULL, NULL);
+        axis_wipe(pc->psk, 32);
         if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
-        if (more) axis_device_add_path(&c.dev, dp, &e);
-        for (char *h = more ? strtok(more, ",") : NULL; h; h = strtok(NULL, ",")) {
-            struct sockaddr_in6 sb;
-            axis_endpoint eb;
-            if (resolve(h, &sb)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
-            ep_of(&eb, &sb);
-            if (axis_device_add_path(&c.dev, dp, &eb)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }
+        int first = 1;
+        for (char *h = strtok_r(eps, ", ", &sv); h; h = strtok_r(NULL, ", ", &sv), first = 0) { // every endpoint is a path (D008)
+            struct sockaddr_in6 sa;
+            axis_endpoint e;
+            if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
+            ep_of(&e, &sa);
+            if (first) dp->ep = e, dp->have_ep = 1, c.host[i] = strdup(h), c.resolved_ns[i] = now_ns();
+            if (strchr(pc->eps, ',') && axis_device_add_path(&c.dev, dp, &e)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }
         }
-        dp->keepalive_ns = (uint64_t)keepalive * 1000000000ULL;
-        if (!eq && np == 1) eq = all; // the only peer: everything
-        for (char *tok = eq ? strtok(eq, ",") : NULL; tok; tok = strtok(NULL, ",")) {
+        dp->keepalive_ns = (uint64_t)pc->keepalive * 1000000000ULL;
+        c.aips[i] = strdup(pc->aips);
+        for (char *tok = strtok_r(aips, ", ", &sv); tok; tok = strtok_r(NULL, ", ", &sv)) {
             if (axis_aip_add(&c.aip, tok, dp)) { fprintf(stderr, "peer %d: bad allowed prefix %s\n", i, tok); return 2; }
-            if (nr < 64 && strcmp(tok, "0.0.0.0/0") && strcmp(tok, "::/0")) routes[nr++] = strdup(tok); // never take the default route
+            if (!cf.table_off && nr < 64 && strcmp(tok, "0.0.0.0/0") && strcmp(tok, "::/0")) routes[nr++] = strdup(tok); // never take the default route
         }
-        if (!eq) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
+        if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
-    axis_wipe(psk, 32);
 
     // the one derived quantity: how many lanes this machine can drive at full rate
     long hw = sysconf(_SC_NPROCESSORS_ONLN), u = hw / THREADS_PER_LANE;
-    c.L = lanes > 0 ? lanes : (int)u;
+    c.L = cf.lanes > 0 ? cf.lanes : (int)u;
     c.L = c.L < 1 ? 1 : c.L > TUN_QUEUES ? TUN_QUEUES : c.L;
-    c.C = pool >= 0 ? pool : u >= 2 ? (int)u : 0; // a hand-off needs >= 2 workers per saturated source (D007)
+    c.C = cf.workers >= 0 ? cf.workers : u >= 2 ? (int)u : 0; // a hand-off needs >= 2 workers per saturated source (D007)
     if (c.C > 64) c.C = 64;
     c.load_limit = handshake_capacity() / 2;
-    int port = udp_open(&c, lport);
-    char ifn[64] = {0};
-    tun_open(&c, ifn, sizeof ifn);
-    configure(ifn, addr, paddr);
+    int port = c.port = udp_open(&c, cf.port);
+    char *ifn = c.ifn;
+    tun_open(&c, ifn, sizeof c.ifn);
+    if (paddr) configure(ifn, addr, paddr); // the flags: a point-to-point address pair
+    else {                                  // wg-quick: each Address on the interface, then up
+        for (int i = 0; i < cf.naddr; i++) configure_addr(ifn, cf.addr[i]);
+        link_up(ifn);
+    }
     for (int i = 0; i < nr; i++) route_add(ifn, routes[i]); // a prefix that already has a route (say, the LAN we are on) keeps it
+    int uapi = uapi_open(ifn);
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
@@ -1035,7 +1306,7 @@ int main(int argc, char **argv) {
 #endif
     ppool_start(&g_pool, c.C, &g_pool_stop);
     static void *args[2 * MAXL][2];
-    pthread_t th[2 * MAXL];
+    pthread_t th[2 * MAXL + 1]; // + the UAPI server
     int nth = 0;
     for (int l = 0; l < c.L; l++) {
         for (int k = 0; k < RJ; k++) {
@@ -1051,7 +1322,15 @@ int main(int argc, char **argv) {
         args[l][1] = args[MAXL + l][1] = (void *)(intptr_t)l;
         if (pthread_create(&th[nth++], NULL, tx_source, args[l]) || pthread_create(&th[nth++], NULL, rx_source, args[MAXL + l])) die("pthread_create");
     }
+    static void *uargs[2];
+    uargs[0] = &c, uargs[1] = (void *)(intptr_t)uapi;
+    if (uapi >= 0 && pthread_create(&th[nth++], NULL, uapi_serve, uargs)) die("pthread_create");
     for (int i = 0; i < nth; i++) pthread_join(th[i], NULL);
+    if (uapi >= 0) {
+        struct sockaddr_un ua;
+        uapi_path(ifn, &ua);
+        unlink(ua.sun_path), close(uapi);
+    }
     g_pool_stop = 1;
     for (int i = 0; i < g_pool.n; i++) pthread_join(g_pool.th[i], NULL);
 
