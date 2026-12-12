@@ -50,6 +50,7 @@ static UCHAR FlowLane(const UCHAR *Ip, ULONG Len)
 
 static KDEFERRED_ROUTINE TxDpc;
 static IO_COMPLETION_ROUTINE TxSent;
+static VOID TxDrain(AXIS_TXR *R);
 
 static AXIS_TXR *TxRing(AXIS_ADAPTER *A, UCHAR Lane) // allocated on first use
 {
