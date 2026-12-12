@@ -147,21 +147,16 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
         TxBatch(A, Nb, N);
 }
 
-#define AXIS_RX_BATCH 64 // datagrams opened per extended-state section and indicated together
 
 
 // One indicated NBL: its MDL chain points into these receive buffers (one for a single packet,
 // several for a coalesced TCP run).
 typedef struct { ULONG N; UCHAR *W[1]; } RX_CTX;
 
-// Opens N datagrams in one extended-state section, coalesces consecutive TCP segments of a flow
-// with the core's axis_gro (GRO rules, E011) into RSC indications without copying (an MDL chain
-// over the segments' payloads), and indicates everything in one call.
-static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
+// Opens N datagrams of one lane in one extended-state section. Authenticated IPv4 packets the
+// peer may send go to Out (in input order) with their sequence; the rest are freed.
+static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
 {
-    uint8_t *Pk[AXIS_RX_BATCH];
-    uint32_t Pl[AXIS_RX_BATCH];
-    UCHAR *Wb[AXIS_RX_BATCH];
     ULONG Ok = 0;
     SOCKADDR_IN Roam = { 0 };
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
@@ -175,6 +170,7 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
         AXIS_KP *K = P->Cur && P->Cur->Kp.local_index == Idx ? P->Cur : P->Prev && P->Prev->Kp.local_index == Idx ? P->Prev : NULL;
         axis_buf Buf = { .data = W, .len = It[i].Len, .cap = It[i].Len };
         uint8_t St = AXIS_EINDEX;
+        uint64_t Seq = *(uint64_t UNALIGNED *)(W + 8) & AXIS_SEQ_MASK; // read before the open (header stays)
         if (!K || !Simd || !axis_open_batch_on(&K->Kp, &K->Rx[AXIS_KP_CPU()], &Buf, 1, &St)) {
             InterlockedIncrement64(St == AXIS_EAUTH ? &A->RxAuthFail : &A->RxDrops);
             goto drop;
@@ -190,7 +186,7 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
             InterlockedIncrement64(&A->RxDrops);
             goto drop;
         }
-        Pk[Ok] = W + AXIS_HDR_LEN, Pl[Ok] = IpLen, Wb[Ok++] = W;
+        Out[Ok].W = W, Out[Ok].Pk = W + AXIS_HDR_LEN, Out[Ok].Pl = IpLen, Out[Ok++].Seq = Seq;
         InterlockedAdd64(&A->RxBytes, It[i].Len);
         continue;
     drop:
@@ -204,78 +200,135 @@ static VOID RxBatch(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
         P->Ep.sin_addr = Roam.sin_addr, P->Ep.sin_port = Roam.sin_port;
         ExReleaseSpinLockExclusive(&A->Lock, Irql);
     }
-    if (!Ok)
-        return;
-    InterlockedAdd64(&A->RxPackets, Ok);
-
-    axis_gro_group G[AXIS_RX_BATCH];
-    uint16_t Next[AXIS_RX_BATCH];
-    size_t Ng = axis_gro(Pk, Pl, Ok, 0, G, Next); // TCP runs; headers of each run rewritten in its first packet
-    NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
-    ULONG Up = 0;
-    for (size_t g = 0; g < Ng; g++) {
-        RX_CTX *C = ExAllocatePool2(POOL_FLAG_NON_PAGED, FIELD_OFFSET(RX_CTX, W) + G[g].count * sizeof(UCHAR *), AXIS_TAG);
-        PMDL First = NULL, *Link = &First;
-        ULONG Total = 0, Bad = !C;
-        for (uint16_t x = G[g].head, k = 0; x != AXIS_GRO_END; x = Next[x], k++) {
-            ULONG Skip = x == G[g].head ? 0 : G[g].hdrlen; // followers contribute their payload only
-            if (C)
-                C->W[k] = Wb[x], C->N = k + 1;
-            PMDL M = Bad ? NULL : IoAllocateMdl(Pk[x] + Skip, Pl[x] - Skip, FALSE, FALSE, NULL);
-            if (!M) {
-                Bad = 1;
-                if (!C)
-                    ExFreePoolWithTag(Wb[x], AXIS_TAG);
-                continue;
-            }
-            MmBuildMdlForNonPagedPool(M);
-            *Link = M, Link = &M->Next;
-            Total += Pl[x] - Skip;
-        }
-        NET_BUFFER_LIST *L = Bad ? NULL : NdisAllocateNetBufferAndNetBufferList(A->NblPool, 0, 0, First, 0, Total);
-        if (!L) {
-            InterlockedAdd64(&A->RxDrops, G[g].count);
-            for (PMDL M = First, Nx; M; M = Nx)
-                Nx = M->Next, IoFreeMdl(M);
-            if (C) {
-                for (ULONG k = 0; k < C->N; k++)
-                    ExFreePoolWithTag(C->W[k], AXIS_TAG);
-                ExFreePoolWithTag(C, AXIS_TAG);
-            }
-            continue;
-        }
-        L->MiniportReserved[0] = C;
-        NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
-        NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
-        NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
-            (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
-        Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
-        Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
-        if (G[g].count > 1) {
-            NDIS_RSC_NBL_INFO *R = (NDIS_RSC_NBL_INFO *)&NET_BUFFER_LIST_INFO(L, TcpRecvSegCoalesceInfo);
-            R->Value = 0;
-            R->Info.CoalescedSegCount = G[g].count;
-            InterlockedIncrement64(&A->RxCoalesced);
-        }
-        *Tail = L, Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
-        Up++;
-    }
-    if (!Up)
-        return;
-    InterlockedAdd(&A->RxOutstanding, (LONG)Up);
-    NdisMIndicateReceiveNetBufferLists(A->MiniportAdapterHandle, Head, NDIS_DEFAULT_PORT_NUMBER, Up,
-                                       KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+    return Ok;
 }
 
-static __forceinline uint64_t SeqOf(const RX_ITEM *I) { return *(uint64_t UNALIGNED *)(I->W + 8) & AXIS_SEQ_MASK; }
+// Indicates opened packets in the given order: consecutive TCP segments of a flow coalesced with
+// the core's axis_gro (GRO rules, E011) into RSC indications without copying (an MDL chain over
+// the segments' payloads); one indication call per chunk.
+static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
+{
+    for (ULONG Base = 0; Base < N; Base += AXIS_RX_BATCH) {
+        ULONG Ok = min(N - Base, AXIS_RX_BATCH);
+        uint8_t *Pk[AXIS_RX_BATCH];
+        uint32_t Pl[AXIS_RX_BATCH];
+        for (ULONG i = 0; i < Ok; i++)
+            Pk[i] = O[Base + i].Pk, Pl[i] = O[Base + i].Pl;
+        InterlockedAdd64(&A->RxPackets, Ok);
+        axis_gro_group G[AXIS_RX_BATCH];
+        uint16_t Next[AXIS_RX_BATCH];
+        size_t Ng = axis_gro(Pk, Pl, Ok, 0, G, Next); // TCP runs; headers of each run rewritten in its first packet
+        NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
+        ULONG Up = 0;
+        for (size_t g = 0; g < Ng; g++) {
+            RX_CTX *C = ExAllocatePool2(POOL_FLAG_NON_PAGED, FIELD_OFFSET(RX_CTX, W) + G[g].count * sizeof(UCHAR *), AXIS_TAG);
+            PMDL First = NULL, *Link = &First;
+            ULONG Total = 0, Bad = !C;
+            for (uint16_t x = G[g].head, k = 0; x != AXIS_GRO_END; x = Next[x], k++) {
+                ULONG Skip = x == G[g].head ? 0 : G[g].hdrlen; // followers contribute their payload only
+                if (C)
+                    C->W[k] = O[Base + x].W, C->N = k + 1;
+                PMDL M = Bad ? NULL : IoAllocateMdl(Pk[x] + Skip, Pl[x] - Skip, FALSE, FALSE, NULL);
+                if (!M) {
+                    Bad = 1;
+                    if (!C)
+                        ExFreePoolWithTag(O[Base + x].W, AXIS_TAG);
+                    continue;
+                }
+                MmBuildMdlForNonPagedPool(M);
+                *Link = M, Link = &M->Next;
+                Total += Pl[x] - Skip;
+            }
+            NET_BUFFER_LIST *L = Bad ? NULL : NdisAllocateNetBufferAndNetBufferList(A->NblPool, 0, 0, First, 0, Total);
+            if (!L) {
+                InterlockedAdd64(&A->RxDrops, G[g].count);
+                for (PMDL M = First, Nx; M; M = Nx)
+                    Nx = M->Next, IoFreeMdl(M);
+                if (C) {
+                    for (ULONG k = 0; k < C->N; k++)
+                        ExFreePoolWithTag(C->W[k], AXIS_TAG);
+                    ExFreePoolWithTag(C, AXIS_TAG);
+                }
+                continue;
+            }
+            L->MiniportReserved[0] = C;
+            NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
+            NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
+            NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
+                (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
+            Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
+            Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
+            if (G[g].count > 1) {
+                NDIS_RSC_NBL_INFO *R = (NDIS_RSC_NBL_INFO *)&NET_BUFFER_LIST_INFO(L, TcpRecvSegCoalesceInfo);
+                R->Value = 0;
+                R->Info.CoalescedSegCount = G[g].count;
+                InterlockedIncrement64(&A->RxCoalesced);
+            }
+            *Tail = L, Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
+            Up++;
+        }
+        if (!Up)
+            continue;
+        InterlockedAdd(&A->RxOutstanding, (LONG)Up);
+        NdisMIndicateReceiveNetBufferLists(A->MiniportAdapterHandle, Head, NDIS_DEFAULT_PORT_NUMBER, Up,
+                                           KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+    }
+}
 
-// One lane's receive queue is drained by one CPU at a time, each snapshot sorted by sequence: a
-// virtual switch (or RSS spreading) hands one flow's datagrams to several CPUs at once, and
-// indicating them in parallel reorders TCP (spurious retransmissions). After WireGuard's
-// per-peer serial receive queue.
+// Resequencing per lane, after authentication (only authenticated sequences are trusted): packets
+// go up in sequence order; a gap waits at most AXIS_GAP_WAIT, or until it spans the hold window,
+// then is skipped (a lost packet). A virtual switch or RSS spreading hands one flow to several
+// CPUs at once and the datagrams arrive interleaved; TCP takes that for loss (measured: every
+// retransmission a DSACKed duplicate). Only the lane's drainer touches this state.
+#define AXIS_GAP_WAIT 10000 // 1 ms in 100 ns units
+
+static VOID HoldFlush(AXIS_RXQ *Q, RX_OPEN *Out, ULONG *No) // everything held, in sequence order
+{
+    for (ULONG k = 0; Q->Held && k < AXIS_REORDER; k++, Q->Next++) {
+        RX_OPEN *H = &Q->Hold[Q->Next % AXIS_REORDER];
+        if (H->W)
+            Out[(*No)++] = *H, H->W = NULL, Q->Held--;
+    }
+    Q->GapSince = 0;
+}
+
+static VOID Reseq(AXIS_RXQ *Q, RX_OPEN *In, ULONG N, RX_OPEN *Out, ULONG *No)
+{
+    for (ULONG i = 0; i < N; i++) {
+        uint64_t s = In[i].Seq;
+        if (!Q->Init)
+            Q->Next = s, Q->Init = TRUE;
+        if (s < Q->Next) { // later than a gap already skipped: up at once
+            Out[(*No)++] = In[i];
+            continue;
+        }
+        if (s - Q->Next >= AXIS_REORDER) // beyond the window: give up on the gap
+            HoldFlush(Q, Out, No), Q->Next = s;
+        if (s == Q->Next) {
+            Out[(*No)++] = In[i], Q->Next++;
+            while (Q->Held && Q->Hold[Q->Next % AXIS_REORDER].W) {
+                RX_OPEN *H = &Q->Hold[Q->Next % AXIS_REORDER];
+                Out[(*No)++] = *H, H->W = NULL, Q->Held--, Q->Next++;
+            }
+            if (!Q->Held)
+                Q->GapSince = 0;
+            continue;
+        }
+        RX_OPEN *H = &Q->Hold[s % AXIS_REORDER];
+        if (H->W) { // the same sequence twice cannot pass the replay window; keep the first
+            ExFreePoolWithTag(In[i].W, AXIS_TAG);
+            continue;
+        }
+        *H = In[i], Q->Held++;
+        if (!Q->GapSince)
+            Q->GapSince = KeQueryInterruptTime();
+    }
+}
+
 static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
 {
     RX_ITEM It[AXIS_RX_BATCH];
+    RX_OPEN Op[AXIS_RX_BATCH];
     KIRQL Irql;
     KeAcquireSpinLock(&Q->Lock, &Irql);
     if (Q->Busy) { // the CPU draining it will take ours too
@@ -283,27 +336,67 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
         return;
     }
     Q->Busy = TRUE;
-    while (Q->Tail != Q->Head) {
-        ULONG N = 0;
+    for (;;) {
+        ULONG N = 0, No = 0;
         while (N < AXIS_RX_BATCH && Q->Tail != Q->Head)
             It[N++] = Q->Ring[Q->Tail++ % AXIS_RXQ_LEN];
         KeReleaseSpinLock(&Q->Lock, Irql);
-        for (ULONG i = 1; i < N; i++) { // insertion sort: snapshots are short and nearly in order
-            RX_ITEM X = It[i];
-            ULONG j = i;
-            for (; j && SeqOf(&It[j - 1]) > SeqOf(&X); j--)
-                It[j] = It[j - 1];
-            It[j] = X;
-        }
-        RxBatch(A, It, N);
+        ULONG Ok = N ? RxOpen(A, It, N, Op) : 0;
+        Reseq(Q, Op, Ok, Q->Out, &No);
+        if (Q->Held && KeQueryInterruptTime() - Q->GapSince >= AXIS_GAP_WAIT)
+            HoldFlush(Q, Q->Out, &No);
+        if (No)
+            RxDeliver(A, Q->Out, No);
         KeAcquireSpinLock(&Q->Lock, &Irql);
+        if (Q->Tail == Q->Head)
+            break;
     }
+    if (Q->Held) // come back when the gap has waited long enough, even if nothing else arrives
+        KeSetTimer(&Q->Timer, RtlConvertLongToLargeInteger(-AXIS_GAP_WAIT), &Q->Dpc);
     Q->Busy = FALSE;
     KeReleaseSpinLock(&Q->Lock, Irql);
 }
 
+static KDEFERRED_ROUTINE GapDpc;
+_Use_decl_annotations_
+static VOID GapDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+{
+    UNREFERENCED_PARAMETER(Dpc);
+    UNREFERENCED_PARAMETER(A1);
+    UNREFERENCED_PARAMETER(A2);
+    AXIS_RXQ *Q = Ctx;
+    RxDrain(Q->Adapter, Q);
+}
+
+VOID AxisRxQueuesInit(AXIS_ADAPTER *A)
+{
+    for (ULONG l = 0; l < AXIS_LANES; l++) {
+        AXIS_RXQ *Q = &A->RxQ[l];
+        KeInitializeSpinLock(&Q->Lock);
+        KeInitializeTimer(&Q->Timer);
+        KeInitializeDpc(&Q->Dpc, GapDpc, Q);
+        Q->Adapter = A;
+    }
+}
+
+VOID AxisRxQueuesFree(AXIS_ADAPTER *A) // the socket is closed: nothing adds to the queues now
+{
+    for (ULONG l = 0; l < AXIS_LANES; l++)
+        KeCancelTimer(&A->RxQ[l].Timer);
+    KeFlushQueuedDpcs();
+    for (ULONG l = 0; l < AXIS_LANES; l++) {
+        AXIS_RXQ *Q = &A->RxQ[l];
+        while (Q->Tail != Q->Head)
+            ExFreePoolWithTag(Q->Ring[Q->Tail++ % AXIS_RXQ_LEN].W, AXIS_TAG);
+        for (ULONG k = 0; k < AXIS_REORDER; k++)
+            if (Q->Hold[k].W)
+                ExFreePoolWithTag(Q->Hold[k].W, AXIS_TAG), Q->Hold[k].W = NULL;
+        Q->Held = 0, Q->Init = FALSE;
+    }
+}
+
 // The datagrams of one WSK receive event: copied out and queued on their lane (the lane is the
-// counter's top byte, in the clear), then drained in order.
+// counter's top byte, in the clear), then drained.
 VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
 {
     USHORT Touched = 0;

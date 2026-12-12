@@ -28,13 +28,25 @@ typedef struct _AXIS_PEER {
     struct { ULONG Addr; ULONG Mask; } Aip[AXIS_IOC_AIPS]; // host order
 } AXIS_PEER;
 
-typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM;
+typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM; // a received datagram
+typedef struct { UCHAR *W; uint8_t *Pk; uint32_t Pl; uint64_t Seq; } RX_OPEN; // opened: IP packet Pk of Pl bytes in W
+#define AXIS_RX_BATCH 64 // datagrams opened per extended-state section
 #define AXIS_RXQ_LEN 512
-typedef struct { // one lane's receive queue (data.c RxDrain)
+#define AXIS_REORDER 256 // per-lane resequencing window (data.c Reseq)
+struct _AXIS_ADAPTER;
+typedef struct { // one lane's receive queue and resequencer (data.c)
     KSPIN_LOCK Lock;
     ULONG Head, Tail;
-    BOOLEAN Busy;
+    BOOLEAN Busy, Init;
     RX_ITEM Ring[AXIS_RXQ_LEN];
+    uint64_t Next;        // next sequence to indicate
+    ULONG Held;
+    LONGLONG GapSince;    // interrupt time the oldest gap opened
+    RX_OPEN Hold[AXIS_REORDER];
+    RX_OPEN Out[AXIS_RX_BATCH + AXIS_REORDER];
+    KTIMER Timer;
+    KDPC Dpc;
+    struct _AXIS_ADAPTER *Adapter;
 } AXIS_RXQ;
 
 typedef struct _AXIS_ADAPTER {
@@ -87,6 +99,8 @@ BOOLEAN AxisSockSendRange(AXIS_ADAPTER *A, AXIS_TX *T, ULONG First, ULONG Count,
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind);
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
+VOID AxisRxQueuesInit(AXIS_ADAPTER *A);
+VOID AxisRxQueuesFree(AXIS_ADAPTER *A);
 VOID AxisPeerReset(AXIS_ADAPTER *A);
 NTSTATUS AxisIoctlInit(NDIS_HANDLE MiniportDriverHandle);
 VOID AxisIoctlExit(VOID);
