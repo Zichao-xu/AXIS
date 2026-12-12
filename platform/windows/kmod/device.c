@@ -95,8 +95,6 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
     for (int l = 0; l < AXIS_LANES; l++)
         KeInitializeSpinLock(&A->LaneLock[l]);
     AxisRxQueuesInit(A);
-    A->Cpus = KeQueryMaximumProcessorCountEx(ALL_PROCESSOR_GROUPS);
-    A->Defer = ExAllocatePool2(POOL_FLAG_NON_PAGED, A->Cpus * sizeof(AXIS_DEFER), AXIS_TAG); // NULL: no deferral
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,
                                                          .Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1,
                                                          .Size = NDIS_SIZEOF_NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1 },
@@ -184,8 +182,6 @@ static VOID HaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION HaltActi
     AxisPeerReset(A);
     if (InterlockedDecrement(&Adapters) == 0)
         AxisIoctlExit();
-    if (A->Defer)
-        ExFreePoolWithTag(A->Defer, AXIS_TAG);
     NdisFreeNetBufferListPool(A->NblPool);
     ExFreePoolWithTag(A, AXIS_TAG);
 }
@@ -341,16 +337,6 @@ static VOID CancelOidRequest(NDIS_HANDLE MiniportAdapterContext, PVOID RequestId
     UNREFERENCED_PARAMETER(RequestId);
 }
 
-VOID AxisSendNbls(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls, BOOLEAN AtDispatch)
-{
-    if (ReadAcquire(&A->Running))
-        AxisTx(A, Nbls); // copies each packet out: the lists complete now
-    else
-        for (NET_BUFFER_LIST *L = Nbls; L; L = NET_BUFFER_LIST_NEXT_NBL(L))
-            NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_PAUSED;
-    NdisMSendNetBufferListsComplete(A->MiniportAdapterHandle, Nbls, AtDispatch ? NDIS_SEND_COMPLETE_FLAGS_DISPATCH_LEVEL : 0);
-}
-
 static MINIPORT_SEND_NET_BUFFER_LISTS SendNetBufferLists;
 _Use_decl_annotations_
 static VOID SendNetBufferLists(NDIS_HANDLE MiniportAdapterContext, PNET_BUFFER_LIST NetBufferLists, NDIS_PORT_NUMBER PortNumber,
@@ -358,18 +344,13 @@ static VOID SendNetBufferLists(NDIS_HANDLE MiniportAdapterContext, PNET_BUFFER_L
 {
     UNREFERENCED_PARAMETER(PortNumber);
     AXIS_ADAPTER *A = MiniportAdapterContext;
-    if (KeGetCurrentIrql() == DISPATCH_LEVEL && A->Defer) { // inside our own indication on this processor?
-        AXIS_DEFER *D = &A->Defer[KeGetCurrentProcessorNumberEx(NULL)];
-        if (D->On) {
-            *D->Tail = NetBufferLists;
-            NET_BUFFER_LIST *L = NetBufferLists;
-            while (NET_BUFFER_LIST_NEXT_NBL(L))
-                L = NET_BUFFER_LIST_NEXT_NBL(L);
-            D->Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
-            return; // sent when the indication returns (data.c)
-        }
-    }
-    AxisSendNbls(A, NetBufferLists, NDIS_TEST_SEND_AT_DISPATCH_LEVEL(SendFlags));
+    if (ReadAcquire(&A->Running))
+        AxisTx(A, NetBufferLists); // copies each packet out: the lists complete now
+    else
+        for (NET_BUFFER_LIST *L = NetBufferLists; L; L = NET_BUFFER_LIST_NEXT_NBL(L))
+            NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_PAUSED;
+    NdisMSendNetBufferListsComplete(A->MiniportAdapterHandle, NetBufferLists,
+                                    NDIS_TEST_SEND_AT_DISPATCH_LEVEL(SendFlags) ? NDIS_SEND_COMPLETE_FLAGS_DISPATCH_LEVEL : 0);
 }
 
 static MINIPORT_RETURN_NET_BUFFER_LISTS ReturnNetBufferLists;

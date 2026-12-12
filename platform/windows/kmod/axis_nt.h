@@ -49,11 +49,6 @@ typedef struct { // one lane's receive queue and resequencer (data.c)
     struct _AXIS_ADAPTER *Adapter;
 } AXIS_RXQ;
 
-// Sends that TCP/IP makes while we indicate received packets (ACKs, mostly) are held on the
-// processor and sent together when the indication returns: one WskSendMessages costs ~10 us
-// whatever it carries, and one per ACK was most of the receive path's time (measured).
-typedef struct { BOOLEAN On; NET_BUFFER_LIST *Head, **Tail; } AXIS_DEFER;
-
 typedef struct _AXIS_ADAPTER {
     NDIS_HANDLE MiniportAdapterHandle;
     NDIS_HANDLE NblPool;
@@ -64,8 +59,6 @@ typedef struct _AXIS_ADAPTER {
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
     AXIS_RXQ RxQ[AXIS_LANES];
-    AXIS_DEFER *Defer; // one per processor
-    ULONG Cpus;
     LONG64 ProfTicks[AXIS_P_N], ProfPackets[AXIS_P_N], ProfCalls[AXIS_P_N];
     LONG64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
 } AXIS_ADAPTER;
@@ -110,7 +103,6 @@ AXIS_TX *AxisTxAlloc(ULONG N, ULONG DataBytes);
 VOID AxisTxPut(AXIS_TX *T); // drops a reference; the last frees
 BOOLEAN AxisSockSendRange(AXIS_ADAPTER *A, AXIS_TX *T, ULONG First, ULONG Count, ULONG Slot); // takes a reference on success
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
-VOID AxisSendNbls(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls, BOOLEAN AtDispatch); // send and complete
 VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind);
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxQueuesInit(AXIS_ADAPTER *A);
