@@ -60,3 +60,17 @@ Real handshakes from `genkey` identities, no session keys given by hand.
 | kernel-mode side restarted | 480 ms (device recreated under its fixed name, new handshake) |
 
 The interface takes a fixed name (FILE.conf -> FILE, flags -> axis0, as wg-quick); a device of that name left by an earlier run is replaced; SIGINT / SIGTERM and fatal errors remove it. Not yet: UAPI in kernel mode, IPv6, duplicated small packets, cookie load signal (under_load is 0), several peers tested, hardware.
+
+## Results, Windows (2026-12-13, the D010 test machine; peer: userspace `axis-tun` in WSL2, real handshakes)
+
+The driver carries the same interface over IOCTL on `\\.\AxisCtl`: commands `AXIS_IOC_KIF(c)` with the `axis_kif.h` structs; events by inverted call (the service keeps one `GET_EVENT` read pended; the driver completes it with the next event, or queues up to 256). Up to 16 peers with 3 keypairs each; the peer of a packet is found by longest prefix when it is queued, and a send round takes one peer's run (one destination per WskSendMessages). `SET_DEV` with a port forgets every peer: a new service holds no keys. The service is `core/tools/axis-tun-win.c` (`axis-tun -f CONF`, administrator): the same configuration file and the same kernel-mode loop as Linux (`kmode_core.h`; the transport is one function), addresses and routes through the IP Helper API; it builds with zig for x86_64-windows-gnu and the Win64 NASM AEAD.
+
+| Check | Result |
+|---|---|
+| Windows service + driver <-> userspace axis-tun | ping 4/5 (the first during the handshake), counters agree, no authentication failure |
+| 230 pings at 1 Hz (rekey at 120 s) | 230/230, tx_nokey 0 |
+| Windows service killed and restarted during 10 Hz ping | no ping lost (the new service handshakes at once) |
+| userspace peer restarted | 2 lost, ~0.7 s (RESET through a RAW event) |
+| throughput, same static peer (axis-static), 3 x 8 s, against the driver before D011 | send 1 flow 6.3-6.8 vs 5.7-6.6 Gb/s, receive 1.12-1.15 vs 0.89-1.03 Gb/s: no regression |
+
+Windows OpenSSH ends every process a session started when the session closes: a service started over ssh dies with it, and the driver keeps sealing with the last keys until the peer drops them. A Windows service (SCM) wrapper, as wireguard-nt's tunnel service, is the deployment form. Not yet on Windows: that wrapper, UAPI / show, IPv6, duplicated small packets, cookie load signal, several peers tested.
