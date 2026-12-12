@@ -55,7 +55,7 @@ typedef struct _AXIS_ADAPTER {
     USHORT Port;
     volatile LONG Running, RxOutstanding, PausePending;
     AXIS_RXQ RxQ[AXIS_LANES];
-    AXIS_TXR *volatile TxR[AXIS_LANES]; // allocated on first use
+    struct _AXIS_TXR *volatile TxR[AXIS_LANES]; // send rings, allocated on first use
     volatile LONG RscOn;           // TCP/IP keeps RSC enabled on this interface
     LONG64 RscPkts, RscOctets;     // OID_TCP_RSC_STATISTICS
     LONG64 ProfTicks[AXIS_P_N], ProfPackets[AXIS_P_N], ProfCalls[AXIS_P_N];
