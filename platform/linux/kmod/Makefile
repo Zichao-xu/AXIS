@@ -10,9 +10,11 @@ all: axis-kctl
 	cp $(CORE)/arch/aarch64/*-linux64.S $(CORE)/arch/aarch64/arm_arch.h $(B)/
 	mkdir -p $(B)/x86 && cp -r $(CORE)/arch/x86_64/openssl $(B)/x86/
 	# objtool (mandatory for modules) wants calls into another function's body annotated;
-	# the generated files stay as they are in core/, the copies get the annotation
+	# the generated files stay as they are in core/, the copies get the kernel's own macro
+	# (its encoding changed in 6.15)
 	for f in $(CORE)/arch/x86_64/*-elf.S; do \
-		sed 's/^\(\t*\)call\t\(\.L[A-Za-z0-9_]*\)$$/\1.pushsection .discard.intra_function_calls; .long 999f; .popsection\n999:\tcall\t\2/' $$f > $(B)/$$(basename $$f); \
+		{ echo '#include <linux/objtool.h>'; \
+		  sed 's/^\(\t*\)call\t\(\.L[A-Za-z0-9_]*\)$$/\1ANNOTATE_INTRA_FUNCTION_CALL\n\1call\t\2/' $$f; } > $(B)/$$(basename $$f); \
 	done
 	$(MAKE) -C $(KDIR) M=$(B) modules
 
