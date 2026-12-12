@@ -2,7 +2,6 @@
 // UDP through Winsock Kernel (D010 step 2), after wireguard-nt driver/socket.c in shape:
 // one datagram socket per adapter, receive by event callback, send by asynchronous IRP.
 #include <ndis.h>
-#include <initguid.h> // instantiates NPI_WSK_INTERFACE_ID here
 #include <wsk.h>
 #include "axis_nt.h"
 
