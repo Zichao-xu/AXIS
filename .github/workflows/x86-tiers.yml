@@ -25,8 +25,6 @@ jobs:
       - name: throughput (one check, not a benchmark suite)
         run: |
           cd core
-          SRC="src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/aead_evp.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c src/pq_asm.S"
+          SRC="src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c src/pq_asm.S"
           cc -O2 -Iinclude -Isrc -Iarch/x86_64 -o /tmp/bench-direct $SRC arch/x86_64/*-elf.S ../lab/x86aead/bench.c -lpthread
-          cc -O2 -Iinclude -Isrc -Iarch/x86_64 -DAXIS_AEAD_EVP -o /tmp/bench-evp $SRC ../lab/x86aead/bench.c -lcrypto -lpthread
-          /tmp/bench-evp
           for t in 1 2 3 4; do AXIS_X86_TIER=$t /tmp/bench-direct; done
