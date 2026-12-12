@@ -44,8 +44,7 @@ typedef struct { // one lane's receive queue and resequencer (data.c)
     LONGLONG GapSince;    // interrupt time the oldest gap opened
     RX_OPEN Hold[AXIS_REORDER];
     RX_OPEN Out[AXIS_RX_BATCH + AXIS_REORDER];
-    KTIMER Timer;
-    KDPC Dpc;
+    PEX_TIMER Timer;      // high resolution: tick-based timers wait up to 15.6 ms
     struct _AXIS_ADAPTER *Adapter;
 } AXIS_RXQ;
 

@@ -280,7 +280,13 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
 // then is skipped (a lost packet). A virtual switch or RSS spreading hands one flow to several
 // CPUs at once and the datagrams arrive interleaved; TCP takes that for loss (measured: every
 // retransmission a DSACKed duplicate). Only the lane's drainer touches this state.
-#define AXIS_GAP_WAIT 10000 // 1 ms in 100 ns units
+#define AXIS_GAP_WAIT 2000 // 200 us in 100 ns units (precise interrupt time, high-resolution timer)
+
+static __forceinline LONGLONG Now(VOID)
+{
+    ULONG64 Qpc;
+    return (LONGLONG)KeQueryInterruptTimePrecise(&Qpc);
+}
 
 static VOID HoldFlush(AXIS_RXQ *Q, RX_OPEN *Out, ULONG *No) // everything held, in sequence order
 {
@@ -321,7 +327,7 @@ static VOID Reseq(AXIS_RXQ *Q, RX_OPEN *In, ULONG N, RX_OPEN *Out, ULONG *No)
         }
         *H = In[i], Q->Held++;
         if (!Q->GapSince)
-            Q->GapSince = KeQueryInterruptTime();
+            Q->GapSince = Now();
     }
 }
 
@@ -343,7 +349,7 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
         KeReleaseSpinLock(&Q->Lock, Irql);
         ULONG Ok = N ? RxOpen(A, It, N, Op) : 0;
         Reseq(Q, Op, Ok, Q->Out, &No);
-        if (Q->Held && KeQueryInterruptTime() - Q->GapSince >= AXIS_GAP_WAIT)
+        if (Q->Held && Now() - Q->GapSince >= AXIS_GAP_WAIT)
             HoldFlush(Q, Q->Out, &No);
         if (No)
             RxDeliver(A, Q->Out, No);
@@ -351,19 +357,17 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
         if (Q->Tail == Q->Head)
             break;
     }
-    if (Q->Held) // come back when the gap has waited long enough, even if nothing else arrives
-        KeSetTimer(&Q->Timer, RtlConvertLongToLargeInteger(-AXIS_GAP_WAIT), &Q->Dpc);
+    if (Q->Held && Q->Timer) // come back when the gap has waited long enough, even if nothing else arrives
+        ExSetTimer(Q->Timer, -AXIS_GAP_WAIT, 0, NULL);
     Q->Busy = FALSE;
     KeReleaseSpinLock(&Q->Lock, Irql);
 }
 
-static KDEFERRED_ROUTINE GapDpc;
+static EXT_CALLBACK GapTimer;
 _Use_decl_annotations_
-static VOID GapDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+static VOID GapTimer(PEX_TIMER Timer, PVOID Ctx)
 {
-    UNREFERENCED_PARAMETER(Dpc);
-    UNREFERENCED_PARAMETER(A1);
-    UNREFERENCED_PARAMETER(A2);
+    UNREFERENCED_PARAMETER(Timer);
     AXIS_RXQ *Q = Ctx;
     RxDrain(Q->Adapter, Q);
 }
@@ -373,17 +377,16 @@ VOID AxisRxQueuesInit(AXIS_ADAPTER *A)
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         AXIS_RXQ *Q = &A->RxQ[l];
         KeInitializeSpinLock(&Q->Lock);
-        KeInitializeTimer(&Q->Timer);
-        KeInitializeDpc(&Q->Dpc, GapDpc, Q);
         Q->Adapter = A;
+        Q->Timer = ExAllocateTimer(GapTimer, Q, EX_TIMER_HIGH_RESOLUTION); // NULL: gaps end with the next arrival
     }
 }
 
 VOID AxisRxQueuesFree(AXIS_ADAPTER *A) // the socket is closed: nothing adds to the queues now
 {
     for (ULONG l = 0; l < AXIS_LANES; l++)
-        KeCancelTimer(&A->RxQ[l].Timer);
-    KeFlushQueuedDpcs();
+        if (A->RxQ[l].Timer)
+            ExDeleteTimer(A->RxQ[l].Timer, TRUE, TRUE, NULL), A->RxQ[l].Timer = NULL;
     for (ULONG l = 0; l < AXIS_LANES; l++) {
         AXIS_RXQ *Q = &A->RxQ[l];
         while (Q->Tail != Q->Head)
