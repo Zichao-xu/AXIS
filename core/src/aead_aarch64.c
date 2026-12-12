@@ -6,10 +6,15 @@
 //          iteration, so it pays from two (M3 Pro: 128 B 37 vs 43 ns, 256 B equal, 1420 B +13%).
 // AXIS_ARM_TIER=1 keeps the 4-way kernel, for tests.
 #if defined(__aarch64__)
+#if defined(__KERNEL__) // D009: compiled into the Linux module; the caller holds a SIMD section
+#include <linux/string.h>
+#include <asm/cpufeature.h>
+#else
 #include <stdlib.h>
 #include <string.h>
-#include <arm_neon.h>
-#if defined(__APPLE__)
+#endif
+#if defined(__KERNEL__)
+#elif defined(__APPLE__)
 #include <sys/sysctl.h>
 #elif defined(__linux__)
 #include <sys/auxv.h>
@@ -31,6 +36,9 @@ size_t unroll8_eor3_aes_gcm_dec_256_kernel(const uint8_t *in, uint64_t bits, uin
 #define EOR3_MIN 256 // bytes of whole blocks from which the 8-way kernel is faster (see top)
 static int g_eor3;
 
+#if defined(__KERNEL__)
+void axis_aead_setup(void) { g_eor3 = cpu_have_named_feature(SHA3); }
+#else
 __attribute__((constructor)) static void detect(void) {
     int sha3 = 0;
 #if defined(__APPLE__)
@@ -42,8 +50,9 @@ __attribute__((constructor)) static void detect(void) {
     const char *cap = getenv("AXIS_ARM_TIER");
     g_eor3 = sha3 && !(cap && *cap == '1');
 }
+#endif
 
-#if !defined(__ARM_FEATURE_AES)
+#if !defined(__ARM_FEATURE_AES) && !defined(__KERNEL__)
 #if defined(__clang__)
 #pragma clang attribute push(__attribute__((target("aes"))), apply_to = function)
 #else
@@ -161,7 +170,7 @@ int axis_aead_open(axis_aead *a, uint64_t counter, const uint8_t *ad, size_t adl
     }
     return 0;
 }
-#if !defined(__ARM_FEATURE_AES) && defined(__clang__)
+#if !defined(__ARM_FEATURE_AES) && !defined(__KERNEL__) && defined(__clang__)
 #pragma clang attribute pop
 #endif
 #endif

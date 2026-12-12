@@ -4,7 +4,7 @@
 
 AXIS is the connection core; products are built around it. The first use is replacing WireGuard on the owner's own devices with static peer configuration, as WireGuard is used today. Daily use on real devices is the acceptance AXIS still lacks, and it produces the roaming data the path set will be designed from.
 
-The userspace implementation is the only implementation and stays the main line on every platform. A kernel data path is deferred until the protocol is frozen and a measurement shows userspace limiting a real deployment; if built, it is a second implementation of the frozen specification and interoperates with userspace. Mesh (discovery, traversal, relays) and App come after.
+The userspace implementation stays the main line on every platform. On 2026-12-12 the owner decided to explore a Linux kernel data path now ([D009](kb/decisions/D009-linux-kernel-data-path.md)): data plane in a kernel module built from the same core sources, handshake in userspace. Linux first; other platforms later. Mesh (discovery, traversal, relays) and App come after.
 
 ## Current milestone
 
@@ -43,6 +43,10 @@ Per link: a week of daily use with no manual restart; rekeying, sleep and wake, 
 - **Per-stage cost, router / Mac / N150 (E015, LAN).** AEAD is ≤ 7.5 % of a thread at 64–256 B on every platform (router 4.5 % / 2.5 % at 64 B) and 11–18 % at 1420 B on the small cores; the cost is one system call per packet at the TUN and socket boundaries (router TUN write 14–15 µs, Mac `sendto` 11–35 µs). H-DP-10 (batch AEAD on the router) is shelved: its premise failed.
 - **TUN UDP segmentation offload (E016, H-DP-11 supported; v0.1.3, deployed on op and Mac).** Inner UDP flows are coalesced into one GSO write per run (TUN write 2.73 → 0.96 µs per packet on the N150) and USO reads from GSO senders are split (32 packets per read). One lane delivers 1.6–1.9× more inner UDP on the N150 (the sender is now the limit) and 4–6× more at 64–256 B on op receiving (2.6–2.9× at 1420 B). TCP unchanged, no checksum errors. +26 lines. Falls back to TSO only on kernels before 6.2; op runs 7.3.
 - **Next:** Send side for ordinary UDP is still one TUN read per packet (no batched TUN read); levers there are lanes and GSO-forwarded traffic. macOS (H-DP-12): a bare `sendto` loop on loopback costs 4.3 µs per packet on the M3 Pro, against 11–35 µs in the tunnel over the USB 2.5G adapter (Tailscale's network extension is also active); measure on the built-in interface before designing batched calls.
+
+## Linux kernel data path (D009, released in v2 as an experimental prototype)
+
+`platform/linux/kmod`: `axis.ko` (arm64) with static session keys from `axis-kctl`; no handshake integration yet. VM results (Ubuntu 26.04, kernel 7.0, 4 vCPU, two namespaces): wire format checked with an independent AES-GCM; against kernel WireGuard lower latency (18–25 vs 95 µs), about half the CPU, single flow up to 19–23 Gb/s against 11. Split of the lead (D009): bulk per byte 80–90 % from AES-GCM, short packets and latency mostly the data path. Open: throughput is bimodal in one VM (sender's lane worker and receiver's softirq share CPUs), measure on two VMs or two machines; receive-side GRO; phase 2 (axis-tun drives the module: handshake, rekey, frames, path set); x86-64; replace the Apache-2.0 assembly before any binary is distributed. Principle 11: module about 700 lines plus test tool, outside the 3500-line budget pending the owner's decision on a separate platform budget.
 
 ## Later
 

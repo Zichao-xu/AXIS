@@ -1,0 +1,5 @@
+obj-m := axis_cbench.o
+axis_cbench-y := cbench.o aead_aarch64.o aesv8-armx-linux64.o ghashv8-armx-linux64.o \
+	aes-gcm-armv8_64-linux64.o aes-gcm-armv8-unroll8_64-linux64.o
+ccflags-y := -I$(src)/compat -I$(src)/include -Wno-declaration-after-statement -mno-outline-atomics
+asflags-y := -I$(src)

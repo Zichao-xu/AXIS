@@ -1,0 +1,19 @@
+# Builds axis.ko against the running kernel: make [KDIR=...]; tool: make axis-kctl
+KDIR ?= /lib/modules/$(shell uname -r)/build
+CORE := $(abspath ../../../core)
+B := $(CURDIR)/build
+
+all: axis-kctl
+	rm -rf $(B) && mkdir -p $(B)/include
+	cp Kbuild *.c *.h $(B)/ && cp -r compat $(B)/ && cp -r $(CORE)/include/axis $(B)/include/
+	cp $(CORE)/src/dataplane.c $(CORE)/src/aead_aarch64.c $(B)/
+	cp $(CORE)/arch/aarch64/*-linux64.S $(CORE)/arch/aarch64/arm_arch.h $(B)/
+	$(MAKE) -C $(KDIR) M=$(B) modules
+
+axis-kctl: kctl/axis-kctl.c axis_uapi.h
+	$(CC) -O2 -Wall -I. -o $@ kctl/axis-kctl.c
+
+clean:
+	rm -rf $(B) axis-kctl
+
+.PHONY: all clean
