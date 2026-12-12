@@ -3,6 +3,7 @@
 #                     OpenSSL's assembly directly (arch/); OpenSSL itself is linked only by the
 #                     tests that compare against it. test_hs checks ML-KEM against OpenSSL >= 3.5 only
 #   make op           op (BPI-R4, aarch64-linux-musl via zig, static)
+#   make win          build/axis-tun.exe: the Windows service over the kernel driver (D011; zig + nasm)
 #   make linux-x86    x86_64 Linux tunnel binary into build/x86 (CI release, lab scripts)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 INC := -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod
@@ -83,3 +84,14 @@ test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(O
 clean:
 	rm -rf $(OUT)
 .PHONY: all op linux-x86 test clean
+
+# Windows service (D011): zig for x86_64-windows-gnu, the Win64 NASM AEAD as the driver uses it
+WIN_ASM := $(wildcard arch/x86_64/*-win.asm)
+WIN_OBJ := $(patsubst arch/x86_64/%.asm,build/win/%.obj,$(WIN_ASM))
+build/win/%.obj: arch/x86_64/%.asm
+	@mkdir -p build/win
+	nasm -f win64 -Iarch/x86_64/ -o $@ $<
+build/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h $(SRC) $(WIN_OBJ)
+	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+win: build/axis-tun.exe
+.PHONY: win
