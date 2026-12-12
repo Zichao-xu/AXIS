@@ -8,7 +8,12 @@ all: axis-kctl
 	cp Kbuild *.c *.h $(B)/ && cp -r compat $(B)/ && cp -r $(CORE)/include/axis $(B)/include/
 	cp $(CORE)/src/dataplane.c $(CORE)/src/aead_aarch64.c $(CORE)/src/aead_x86_64.c $(B)/
 	cp $(CORE)/arch/aarch64/*-linux64.S $(CORE)/arch/aarch64/arm_arch.h $(B)/
-	cp $(CORE)/arch/x86_64/*-elf.S $(B)/ && mkdir -p $(B)/x86 && cp -r $(CORE)/arch/x86_64/openssl $(B)/x86/
+	mkdir -p $(B)/x86 && cp -r $(CORE)/arch/x86_64/openssl $(B)/x86/
+	# objtool (mandatory for modules) wants calls into another function's body annotated;
+	# the generated files stay as they are in core/, the copies get the annotation
+	for f in $(CORE)/arch/x86_64/*-elf.S; do \
+		sed 's/^\(\t*\)call\t\(\.L[A-Za-z0-9_]*\)$$/\1.pushsection .discard.intra_function_calls; .long 999f; .popsection\n999:\tcall\t\2/' $$f > $(B)/$$(basename $$f); \
+	done
 	$(MAKE) -C $(KDIR) M=$(B) modules
 
 axis-kctl: kctl/axis-kctl.c axis_uapi.h
