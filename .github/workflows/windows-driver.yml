@@ -19,8 +19,8 @@ jobs:
       - name: INF check (the WDK's MSBuild InfVerif step cannot load its x86 DLL on this runner)
         shell: pwsh
         run: |
-          $v = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Directory | Sort-Object Name | Select-Object -Last 1
-          & "$($v.FullName)\x64\infverif.exe" /w /v platform\windows\kmod\x64\Release\axis\axis.inf
+          $iv = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Recurse -Filter infverif.exe | Where-Object FullName -like "*\x64\*" | Select-Object -Last 1
+          & $iv.FullName /w /v platform\windows\kmod\x64\Release\axis\axis.inf
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
