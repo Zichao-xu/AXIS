@@ -65,8 +65,28 @@ static void *tx_loop(void *arg) {
             int k = axis_gso_split(&vh, big + AXIS_VNET_HDR_LEN, (size_t)r - AXIS_VNET_HDR_LEN, outs + n, lens + n, SEGS - n, MTU + 64);
             if (k > 0) n += (size_t)k;
         }
-        for (size_t i = 0; i < n; i++) b[i].data = seg[i], b[i].len = lens[i], b[i].cap = lens[i] + AXIS_OVERHEAD;
-        size_t s = axis_seal_batch_on(&kp, &aead, 1, b, n);
+        // lanes follow the inner flow, as the AXIS peers do (Linux module, axis-tun): group by lane,
+        // keeping each flow's order, and seal each group on its lane
+        size_t cnt[AXIS_LANES] = { 0 }, pos[AXIS_LANES], start[AXIS_LANES];
+        uint8_t ln[SEGS];
+        for (size_t i = 0; i < n; i++) {
+            const uint8_t *ip = outs[i];
+            uint32_t h = (uint32_t)(ip[12] | ip[13] << 8 | ip[14] << 16 | (uint32_t)ip[15] << 24) * 0x9E3779B1u ^
+                         (uint32_t)(ip[16] | ip[17] << 8 | ip[18] << 16 | (uint32_t)ip[19] << 24) * 0x85EBCA77u ^ ip[9];
+            size_t hl = (size_t)(ip[0] & 15) * 4;
+            if ((ip[9] == 6 || ip[9] == 17) && lens[i] >= hl + 4)
+                h ^= (uint32_t)(ip[hl] | ip[hl + 1] << 8 | ip[hl + 2] << 16 | (uint32_t)ip[hl + 3] << 24) * 0xC2B2AE3Du;
+            h ^= h >> 15;
+            ln[i] = (uint8_t)(h % AXIS_LANES), cnt[ln[i]]++;
+        }
+        for (size_t l = 0, a = 0; l < AXIS_LANES; l++) start[l] = pos[l] = a, a += cnt[l];
+        for (size_t i = 0; i < n; i++) {
+            size_t d = pos[ln[i]]++;
+            b[d].data = seg[i], b[d].len = lens[i], b[d].cap = lens[i] + AXIS_OVERHEAD;
+        }
+        size_t s = 0;
+        for (size_t l = 0; l < AXIS_LANES; l++)
+            if (cnt[l]) s += axis_seal_batch_on(&kp, &aead, (unsigned)l, b + start[l], cnt[l]);
         for (size_t i = 0; i < s; i++) {
             iov[i].iov_base = b[i].data, iov[i].iov_len = b[i].len;
             memset(&m[i], 0, sizeof m[i]);
