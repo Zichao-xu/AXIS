@@ -44,11 +44,22 @@ VOID AxisAeadExit(VOID);
 VOID AxisWskExit(VOID);
 NTSTATUS AxisSockOpen(AXIS_ADAPTER *A, USHORT Port);
 VOID AxisSockClose(AXIS_ADAPTER *A);
-VOID AxisSockSend(AXIS_ADAPTER *A, UCHAR *Wire, ULONG Len, const SOCKADDR_IN *To); // Wire from AxisSendAlloc
-UCHAR *AxisSendAlloc(ULONG Len);
-VOID AxisSendFree(UCHAR *Wire); // a buffer from AxisSendAlloc that was not sent
+// One send batch: N packets sealed in Data, sent by one WskSendMessages; freed on completion.
+typedef struct _AXIS_TX {
+    PIRP Irp;
+    PMDL Mdl;
+    SOCKADDR_IN To;
+    ULONG N, Size;
+    axis_buf *Buf;      // N entries
+    ULONG *Off;         // offset of each packet in Data
+    WSK_BUF_LIST *List; // N entries
+    UCHAR *Data;
+} AXIS_TX;
+AXIS_TX *AxisTxAlloc(ULONG N, ULONG DataBytes);
+VOID AxisTxFree(AXIS_TX *T);
+VOID AxisSockSendBatch(AXIS_ADAPTER *A, AXIS_TX *T, ULONG Count); // takes T
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
-VOID AxisRx(AXIS_ADAPTER *A, const MDL *Mdl, ULONG Offset, ULONG Len, const SOCKADDR_IN *From);
+VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind);
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisPeerReset(AXIS_ADAPTER *A);
 NTSTATUS AxisIoctlInit(NDIS_HANDLE MiniportDriverHandle);

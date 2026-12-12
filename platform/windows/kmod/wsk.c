@@ -56,14 +56,12 @@ static NTSTATUS Wait(PIRP Irp, KEVENT *Ev, NTSTATUS St)
     return St;
 }
 
-// A datagram arrived (or the socket is closing: Ind == NULL). DISPATCH_LEVEL possible.
+// Datagrams arrived (or the socket is closing: Ind == NULL). DISPATCH_LEVEL possible.
 static NTSTATUS WSKAPI ReceiveFrom(PVOID SocketContext, ULONG Flags, PWSK_DATAGRAM_INDICATION Ind)
 {
     UNREFERENCED_PARAMETER(Flags);
-    AXIS_ADAPTER *A = SocketContext;
-    for (; Ind; Ind = Ind->Next)
-        if (Ind->Buffer.Mdl && Ind->RemoteAddress && Ind->RemoteAddress->sa_family == AF_INET)
-            AxisRx(A, Ind->Buffer.Mdl, (ULONG)Ind->Buffer.Offset, (ULONG)Ind->Buffer.Length, (SOCKADDR_IN *)Ind->RemoteAddress);
+    if (Ind)
+        AxisRxIndications(SocketContext, Ind);
     return STATUS_SUCCESS;
 }
 
@@ -123,34 +121,27 @@ VOID AxisSockClose(AXIS_ADAPTER *A) // PASSIVE_LEVEL
     IoFreeIrp(Irp);
 }
 
-typedef struct {
-    WSK_BUF Buf;
-    SOCKADDR_IN To;
-    PMDL Mdl;
-    PIRP Irp;
-    __declspec(align(16)) UCHAR Data[1];
-} SEND_CTX;
-
-UCHAR *AxisSendAlloc(ULONG Len)
+AXIS_TX *AxisTxAlloc(ULONG N, ULONG DataBytes)
 {
-    SEND_CTX *C = ExAllocatePool2(POOL_FLAG_NON_PAGED, FIELD_OFFSET(SEND_CTX, Data) + Len, AXIS_TAG);
-    return C ? C->Data : NULL;
+    ULONG Head = ALIGN_UP_BY(sizeof(AXIS_TX) + N * (sizeof(axis_buf) + sizeof(ULONG) + sizeof(WSK_BUF_LIST)), 64);
+    AXIS_TX *T = ExAllocatePool2(POOL_FLAG_NON_PAGED, Head + DataBytes, AXIS_TAG);
+    if (!T)
+        return NULL;
+    T->N = N, T->Size = DataBytes;
+    T->Buf = (axis_buf *)(T + 1);
+    T->Off = (ULONG *)(T->Buf + N);
+    T->List = (WSK_BUF_LIST *)ALIGN_UP_POINTER_BY(T->Off + N, sizeof(PVOID));
+    T->Data = (UCHAR *)T + Head;
+    return T;
 }
 
-static VOID SendFree(SEND_CTX *C)
+VOID AxisTxFree(AXIS_TX *T)
 {
-    if (C->Mdl)
-        IoFreeMdl(C->Mdl);
-    if (C->Irp)
-        IoFreeIrp(C->Irp);
-    ExFreePoolWithTag(C, AXIS_TAG);
-}
-
-VOID AxisSendFree(UCHAR *Wire)
-{
-    SEND_CTX *C = CONTAINING_RECORD(Wire, SEND_CTX, Data);
-    C->Mdl = NULL, C->Irp = NULL;
-    SendFree(C);
+    if (T->Mdl)
+        IoFreeMdl(T->Mdl);
+    if (T->Irp)
+        IoFreeIrp(T->Irp);
+    ExFreePoolWithTag(T, AXIS_TAG);
 }
 
 static IO_COMPLETION_ROUTINE SendDone;
@@ -159,28 +150,31 @@ static NTSTATUS SendDone(PDEVICE_OBJECT Dev, PIRP Irp, PVOID Ctx)
 {
     UNREFERENCED_PARAMETER(Dev);
     UNREFERENCED_PARAMETER(Irp);
-    SendFree(Ctx);
+    AxisTxFree(Ctx);
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
 
-VOID AxisSockSend(AXIS_ADAPTER *A, UCHAR *Wire, ULONG Len, const SOCKADDR_IN *To)
+VOID AxisSockSendBatch(AXIS_ADAPTER *A, AXIS_TX *T, ULONG Count)
 {
-    SEND_CTX *C = CONTAINING_RECORD(Wire, SEND_CTX, Data);
     PWSK_SOCKET S = A->Sock;
-    C->Mdl = NULL, C->Irp = NULL;
-    if (!S)
+    const WSK_PROVIDER_DATAGRAM_DISPATCH *D = S ? S->Dispatch : NULL;
+    if (!D || !D->WskSendMessages)
         goto drop;
-    C->Mdl = IoAllocateMdl(C->Data, Len, FALSE, FALSE, NULL);
-    C->Irp = IoAllocateIrp(1, FALSE);
-    if (!C->Mdl || !C->Irp)
+    T->Mdl = IoAllocateMdl(T->Data, T->Size, FALSE, FALSE, NULL);
+    T->Irp = IoAllocateIrp(1, FALSE);
+    if (!T->Mdl || !T->Irp)
         goto drop;
-    MmBuildMdlForNonPagedPool(C->Mdl);
-    C->Buf.Mdl = C->Mdl, C->Buf.Offset = 0, C->Buf.Length = Len;
-    C->To = *To;
-    IoSetCompletionRoutine(C->Irp, SendDone, C, TRUE, TRUE, TRUE);
-    ((const WSK_PROVIDER_DATAGRAM_DISPATCH *)S->Dispatch)->WskSendTo(S, &C->Buf, 0, (PSOCKADDR)&C->To, 0, NULL, C->Irp);
+    MmBuildMdlForNonPagedPool(T->Mdl);
+    for (ULONG i = 0; i < Count; i++) {
+        T->List[i].Next = i + 1 < Count ? &T->List[i + 1] : NULL;
+        T->List[i].Buffer.Mdl = T->Mdl;
+        T->List[i].Buffer.Offset = T->Off[i];
+        T->List[i].Buffer.Length = T->Buf[i].len;
+    }
+    IoSetCompletionRoutine(T->Irp, SendDone, T, TRUE, TRUE, TRUE);
+    D->WskSendMessages(S, T->List, 0, (PSOCKADDR)&T->To, 0, NULL, T->Irp);
     return;
 drop:
-    InterlockedIncrement64(&A->TxDrops);
-    SendFree(C);
+    InterlockedAdd64(&A->TxDrops, Count);
+    AxisTxFree(T);
 }
