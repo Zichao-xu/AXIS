@@ -5,6 +5,8 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag: { description: "existing release to add the assets to (built from the chosen ref)", required: false }
 
 permissions:
   contents: write
@@ -60,16 +62,41 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: linux-amd64, path: "axis-tun-linux-amd64*" }
 
+  windows-driver: # test-signed driver package: the same job as every driver CI build
+    uses: ./.github/workflows/windows-driver.yml
+
+  windows-amd64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+      - run: sudo apt-get install -y nasm >/dev/null
+      - run: make -C core win
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-amd64, path: core/build/axis-tun.exe }
+
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [darwin-arm64, linux-arm64, linux-amd64]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    needs: [darwin-arm64, linux-arm64, linux-amd64, windows-driver, windows-amd64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
+      - name: Windows package (test-signed driver, service, scripts)
+        run: |
+          W=axis-tun-windows-amd64
+          mkdir $W && cp axis-tun.exe x64/Release/axis/axis.sys x64/Release/axis/axis.inf x64/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
+          zip -qr $W.zip $W && unzip -l $W.zip
       - run: chmod 755 axis-tun-darwin-arm64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
+        if: inputs.tag != ''
+        run: | # the release's other assets stay as published: only the package's line is added
+          mkdir old && gh release download "${{ inputs.tag }}" -p SHA256SUMS -D old --repo "$GITHUB_REPOSITORY"
+          { grep -v ' axis-tun-windows-amd64.zip$' old/SHA256SUMS; sha256sum axis-tun-windows-amd64.zip; } > SHA256SUMS && cat SHA256SUMS
+          gh release upload "${{ inputs.tag }}" axis-tun-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        if: inputs.tag == ''
         run: >
           gh release create "$GITHUB_REF_NAME" axis-tun-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "$GITHUB_REF_NAME" --prerelease
-          --notes "Experimental. Wire protocol version 2 (docs/spec/axis-v2.md; not compatible with v0.1.x). Not interoperable with WireGuard. Kernel data paths, experimental and source only: Linux module (platform/linux/kmod, D009), Windows NDIS driver (platform/windows/kmod, D010; test-signed builds only), both driven by axis-tun in kernel mode through one control interface (DataPath = kernel on Linux; on Windows core/tools/axis-tun-win.c, make win, run as a service with /installtunnelservice; D011). Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
+          --notes "Experimental. Wire protocol version 2 (docs/spec/axis-v2.md; not compatible with v0.1.x). Not interoperable with WireGuard. Kernel data paths, experimental: Linux module (platform/linux/kmod, D009), Windows NDIS driver (platform/windows/kmod, D010; axis-tun-windows-amd64.zip holds a test-signed build, the service and install scripts: test-signing mode only, see its README), both driven by axis-tun in kernel mode through one control interface (DataPath = kernel on Linux; on Windows core/tools/axis-tun-win.c, make win, run as a service with /installtunnelservice; D011). Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."

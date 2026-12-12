@@ -5,6 +5,7 @@ on:
   push:
     paths: ["platform/windows/**", "platform/kernel/**", "core/src/**", "core/include/**", ".github/workflows/windows-driver.yml"]
   workflow_dispatch:
+  workflow_call: # the release builds the driver with this same job
 jobs:
   build:
     runs-on: windows-2022
@@ -36,3 +37,6 @@ jobs:
           path: |
             platform/windows/kmod/x64/Release/axis/*
             platform/windows/kmod/x64/Release/axis.pdb
+            platform/windows/kmod/install.ps1
+            platform/windows/kmod/uninstall.ps1
+            platform/windows/kmod/README.md
