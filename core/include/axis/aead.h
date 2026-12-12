@@ -29,3 +29,6 @@ int axis_aead_open(axis_aead *a, uint64_t counter, const uint8_t *ad, size_t adl
                    const uint8_t *in, size_t len, const uint8_t tag[AXIS_TAG_LEN]);
 
 const char *axis_aead_impl(void); // e.g. "aarch64-pmull", "openssl-evp"
+#ifdef __KERNEL__
+void axis_aead_setup(void); // CPU feature detection; userspace runs it as a constructor (D009)
+#endif

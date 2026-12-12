@@ -8,7 +8,7 @@ AXIS Platform targets four kernels. Hosts that share a kernel can still require 
 
 | Kernel | Target systems | Integration path |
 | --- | --- | --- |
-| Linux | Linux distributions, OpenWrt, Android | Use TUN on Linux and OpenWrt. Use `VpnService` for standard Android apps. |
+| Linux | Linux distributions, OpenWrt, Android | Use TUN on Linux and OpenWrt. Use `VpnService` for standard Android apps. Experimental kernel data path: [`linux/kmod`](linux/kmod/README.md) (D009). |
 | NT | Windows | Run the userspace tunnel in a Windows service with Wintun. |
 | XNU | macOS, iOS, iPadOS | Use `utun` for the reference tool and Network Extension for app deployments. |
 | FreeBSD | FreeBSD hosts and gateways such as OPNsense | Deferred. A userspace node using [`tun(4)`](https://man.freebsd.org/cgi/man.cgi?query=tun&sektion=4) when a deployment needs it. |

@@ -1,0 +1,8 @@
+# AXIS kernel data path (D009 phase 1). The core sources are copied in by the Makefile.
+obj-m := axis.o
+axis-y := main.o nl.o dataplane.o
+axis-$(CONFIG_ARM64) += aead_aarch64.o aesv8-armx-linux64.o ghashv8-armx-linux64.o \
+	aes-gcm-armv8_64-linux64.o aes-gcm-armv8-unroll8_64-linux64.o
+ccflags-y := -I$(src)/compat -I$(src)/include -Wno-declaration-after-statement
+ccflags-$(CONFIG_ARM64) += -mno-outline-atomics # C11 atomics inline, not libgcc calls
+asflags-y := -I$(src)
