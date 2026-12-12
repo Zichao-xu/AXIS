@@ -8,6 +8,11 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <stdint.h>
+#ifdef _WIN32
+#define AXIS_CONF_NOMODE 1 // no POSIX modes: the file's ACL is the administrator's to set
+#else
+#define AXIS_CONF_NOMODE 0
+#endif
 
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
@@ -16,6 +21,17 @@ typedef struct {
     char addr[8][64];
     peer_cfg peer[16];
 } conf;
+
+static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+
+static int parse_hex(const char *h, uint8_t *out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        int hi = hexval(h[2 * i]), lo = hi < 0 ? -1 : hexval(h[2 * i + 1]);
+        if (hi < 0 || lo < 0) return -1;
+        out[i] = (uint8_t)(hi << 4 | lo);
+    }
+    return 0;
+}
 
 static int b64val(int ch) {
     return ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= 'a' && ch <= 'z' ? ch - 'a' + 26 : ch >= '0' && ch <= '9' ? ch - '0' + 52
@@ -58,7 +74,7 @@ static int load_conf(const char *path, conf *cf) {
     FILE *f = fopen(path, "r");
     if (!f) { perror(path); return -1; }
     struct stat st;
-    if (!fstat(fileno(f), &st) && (st.st_mode & 077)) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
+    if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
     char line[1024];
     int sec = 0, ln = 0;
     peer_cfg *p = NULL;

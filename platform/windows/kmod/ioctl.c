@@ -82,7 +82,8 @@ static VOID EvCancel(PDEVICE_OBJECT Dev, PIRP Irp)
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
 }
 
-static NTSTATUS GetEvent(AXIS_ADAPTER *A, PIRP Irp)
+// STATUS_PENDING: the IRP is pended (and completed later, or cancelled); else the caller completes it
+static NTSTATUS GetEvent(AXIS_ADAPTER *A, PIRP Irp, ULONG_PTR *Info)
 {
     KIRQL Irql;
     KeAcquireSpinLock(&A->EvLock, &Irql);
@@ -92,7 +93,7 @@ static NTSTATUS GetEvent(AXIS_ADAPTER *A, PIRP Irp)
         KeReleaseSpinLock(&A->EvLock, Irql);
         ULONG N = EvCopy(Irp, &Ev->E, Ev->Size);
         ExFreePoolWithTag(Ev, AXIS_TAG);
-        Irp->IoStatus.Information = N;
+        *Info = N;
         return N ? STATUS_SUCCESS : STATUS_BUFFER_TOO_SMALL;
     }
     IoMarkIrpPending(Irp);
@@ -251,9 +252,11 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
 #define NEED(T) if (InLen < sizeof(T)) { St = STATUS_BUFFER_TOO_SMALL; break; }
         if (!A)
             St = STATUS_DEVICE_NOT_READY;
-        else if (Code == AXIS_IOC_GET_EVENT)
-            return GetEvent(A, Irp); // completes it, or pends it
-        else
+        else if (Code == AXIS_IOC_GET_EVENT) {
+            St = GetEvent(A, Irp, &Info);
+            if (St == STATUS_PENDING)
+                return St; // completed by AxisEvent, the cancel routine, or AxisEventsFree
+        } else
             switch (Code) {
             case AXIS_IOC_KIF(AXIS_KIF_SET_DEV):
                 NEED(axis_kif_dev);

@@ -5,10 +5,18 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+static int getentropy(void *out, size_t n) { // BCryptGenRandom: the system's preferred generator
+    return BCRYPT_SUCCESS(BCryptGenRandom(NULL, out, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG)) ? 0 : -1;
+}
+#else
 #if defined(__APPLE__)
 #include <sys/random.h>
 #endif
 #include <unistd.h>
+#endif
 
 #include "axis/crypto.h"
 

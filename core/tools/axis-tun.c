@@ -493,16 +493,7 @@ static void udp_send(tun_ctx *c, txjob *j, int s, const struct sockaddr_in6 *to,
 // ---------------------------------------------------------------------------------------
 // keys and control (shared)
 // ---------------------------------------------------------------------------------------
-static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-
-static int parse_hex(const char *h, uint8_t *out, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        int hi = hexval(h[2 * i]), lo = hi < 0 ? -1 : hexval(h[2 * i + 1]);
-        if (hi < 0 || lo < 0) return -1;
-        out[i] = (uint8_t)(hi << 4 | lo);
-    }
-    return 0;
-}
+#include "conf.h"
 
 static void load_hex(const char *path, uint8_t *out, size_t n) {
     FILE *f = fopen(path, "r");
@@ -562,8 +553,6 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
 // configuration file (wg-quick's format) and the status socket (WireGuard's UAPI "get")
 // ---------------------------------------------------------------------------------------
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
-#include "conf.h"
-
 static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 as a.b.c.d:port, IPv6 as [x]:port
     char a[INET6_ADDRSTRLEN];
     if (IN6_IS_ADDR_V4MAPPED(&sa->sin6_addr)) inet_ntop(AF_INET, (const uint8_t *)&sa->sin6_addr + 12, a, sizeof a), snprintf(o, n, "%s:%d", a, ntohs(sa->sin6_port));
