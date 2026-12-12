@@ -210,6 +210,40 @@ static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
     return Ok;
 }
 
+// Deferred sends (axis_nt.h AXIS_DEFER): a lane's drain holds the sends TCP/IP makes while it
+// indicates (ACKs) and sends them together, at AXIS_DEFER_MAX held and when the drain ends.
+#define AXIS_DEFER_MAX 16
+
+static AXIS_DEFER *DeferOf(AXIS_ADAPTER *A) // DISPATCH_LEVEL
+{
+    return A->Defer ? &A->Defer[KeGetCurrentProcessorNumberEx(NULL)] : NULL;
+}
+
+static VOID DeferBegin(AXIS_ADAPTER *A)
+{
+    AXIS_DEFER *D = DeferOf(A);
+    if (D)
+        D->On = TRUE, D->Head = NULL, D->Tail = &D->Head, D->Held = 0;
+}
+
+static VOID DeferFlush(AXIS_ADAPTER *A, ULONG AtLeast)
+{
+    AXIS_DEFER *D = DeferOf(A);
+    if (!D || !D->Head || D->Held < AtLeast)
+        return;
+    NET_BUFFER_LIST *L = D->Head;
+    D->Head = NULL, D->Tail = &D->Head, D->Held = 0;
+    AxisSendNbls(A, L, TRUE);
+}
+
+static VOID DeferEnd(AXIS_ADAPTER *A)
+{
+    DeferFlush(A, 0);
+    AXIS_DEFER *D = DeferOf(A);
+    if (D)
+        D->On = FALSE;
+}
+
 // Indicates opened packets in the given order: consecutive TCP segments of a flow coalesced with
 // the core's axis_gro (GRO rules, E011) into RSC indications without copying (an MDL chain over
 // the segments' payloads); one indication call per chunk.
@@ -280,18 +314,10 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
         InterlockedAdd(&A->RxOutstanding, (LONG)Up);
         AxisProf(A, AXIS_P_RX_BUILD, Tb, Ok);
         LONG64 Ti = AxisNow();
-        BOOLEAN AtDpc = KeGetCurrentIrql() == DISPATCH_LEVEL;
-        AXIS_DEFER *D = AtDpc && A->Defer ? &A->Defer[KeGetCurrentProcessorNumberEx(NULL)] : NULL;
-        if (D)
-            D->On = TRUE, D->Head = NULL, D->Tail = &D->Head;
         NdisMIndicateReceiveNetBufferLists(A->MiniportAdapterHandle, Head, NDIS_DEFAULT_PORT_NUMBER, Up,
-                                           AtDpc ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+                                           KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
         AxisProf(A, AXIS_P_RX_INDICATE, Ti, Ok); // TCP/IP runs inside the indication
-        if (D) { // the sends TCP/IP made meanwhile (ACKs), together
-            D->On = FALSE;
-            if (D->Head)
-                AxisSendNbls(A, D->Head, TRUE);
-        }
+        DeferFlush(A, AXIS_DEFER_MAX); // sends TCP/IP made meanwhile (ACKs), once enough are held
     }
 }
 
@@ -361,6 +387,7 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
         return;
     }
     Q->Busy = TRUE;
+    DeferBegin(A);
     for (;;) {
         ULONG N = 0, No = 0;
         while (N < AXIS_RX_BATCH && Q->Tail != Q->Head)
@@ -377,6 +404,9 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
         if (Q->Tail == Q->Head)
             break;
     }
+    KeReleaseSpinLock(&Q->Lock, Irql);
+    DeferEnd(A); // the rest of the held sends
+    KeAcquireSpinLock(&Q->Lock, &Irql);
     if (Q->Held && Q->Timer) // come back when the gap has waited long enough, even if nothing else arrives
         ExSetTimer(Q->Timer, -AXIS_GAP_WAIT, 0, NULL);
     Q->Busy = FALSE;

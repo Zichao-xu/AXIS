@@ -366,7 +366,8 @@ static VOID SendNetBufferLists(NDIS_HANDLE MiniportAdapterContext, PNET_BUFFER_L
             while (NET_BUFFER_LIST_NEXT_NBL(L))
                 L = NET_BUFFER_LIST_NEXT_NBL(L);
             D->Tail = &NET_BUFFER_LIST_NEXT_NBL(L);
-            return; // sent when the indication returns (data.c)
+            D->Held++;
+            return; // sent with the drain's held sends (data.c)
         }
     }
     AxisSendNbls(A, NetBufferLists, NDIS_TEST_SEND_AT_DISPATCH_LEVEL(SendFlags));

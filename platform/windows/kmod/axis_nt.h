@@ -52,7 +52,7 @@ typedef struct { // one lane's receive queue and resequencer (data.c)
 // Sends that TCP/IP makes while we indicate received packets (ACKs, mostly) are held on the
 // processor and sent together when the indication returns: one WskSendMessages costs ~10 us
 // whatever it carries, and one per ACK was most of the receive path's time (measured).
-typedef struct { BOOLEAN On; NET_BUFFER_LIST *Head, **Tail; } AXIS_DEFER;
+typedef struct { BOOLEAN On; ULONG Held; NET_BUFFER_LIST *Head, **Tail; } AXIS_DEFER;
 
 typedef struct _AXIS_ADAPTER {
     NDIS_HANDLE MiniportAdapterHandle;
