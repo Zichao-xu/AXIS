@@ -21,7 +21,13 @@ static NTSTATUS SetPeer(AXIS_ADAPTER *A, const AXIS_IOC_PEER_IN *In)
         K = ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(*K), AXIS_TAG);
         if (!K)
             return STATUS_INSUFFICIENT_RESOURCES;
-        if (axis_keypair_init(K, In->TxKey, In->RxKey, In->LocalIndex, In->RemoteIndex, 0)) {
+        AXIS_SIMD S;
+        int Bad = 1;
+        if (AxisSimdBegin(&S)) {
+            Bad = axis_keypair_init(K, In->TxKey, In->RxKey, In->LocalIndex, In->RemoteIndex, 0);
+            AxisSimdEnd(&S);
+        }
+        if (Bad) {
             ExFreePoolWithTag(K, AXIS_TAG);
             return STATUS_UNSUCCESSFUL;
         }

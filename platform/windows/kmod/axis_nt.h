@@ -31,7 +31,15 @@ extern AXIS_ADAPTER *volatile AxisAdapter; // step 2: the adapter IOCTLs address
 
 NTSTATUS AxisDeviceDriverEntry(DRIVER_OBJECT *DriverObject, UNICODE_STRING *RegistryPath, MINIPORT_UNLOAD *Unload);
 VOID AxisDeviceUnload(VOID);
-NTSTATUS AxisAeadSetup(VOID);
+// AVX / AVX-512 state around every use of the AEAD (kernel mode saves only the legacy XMM state)
+typedef XSTATE_SAVE AXIS_SIMD;
+static __forceinline BOOLEAN AxisSimdBegin(AXIS_SIMD *S)
+{
+    return NT_SUCCESS(KeSaveExtendedProcessorState(XSTATE_MASK_AVX | XSTATE_MASK_AVX512, S));
+}
+static __forceinline VOID AxisSimdEnd(AXIS_SIMD *S) { KeRestoreExtendedProcessorState(S); }
+
+NTSTATUS AxisAeadSetup(VOID); // CPU tier and known-answer test
 VOID AxisAeadExit(VOID);
 VOID AxisWskExit(VOID);
 NTSTATUS AxisSockOpen(AXIS_ADAPTER *A, USHORT Port);

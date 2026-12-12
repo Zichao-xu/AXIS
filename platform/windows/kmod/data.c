@@ -56,8 +56,11 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
             axis_buf Buf = { .data = W, .len = Len, .cap = Len + AXIS_OVERHEAD };
             size_t Sealed = 0;
             SOCKADDR_IN To = P->Ep;
-            if (P->Cur && To.sin_addr.s_addr && AipMatch(P, Dst))
+            AXIS_SIMD S;
+            if (P->Cur && To.sin_addr.s_addr && AipMatch(P, Dst) && AxisSimdBegin(&S)) {
                 Sealed = axis_seal_batch_on(P->Cur, &P->Cur->tx, KeGetCurrentProcessorNumberEx(NULL) % AXIS_LANES, &Buf, 1);
+                AxisSimdEnd(&S);
+            }
             ExReleaseSpinLockShared(&A->Lock, Irql);
             if (!Sealed) {
                 InterlockedIncrement64(&A->TxDrops);
@@ -96,8 +99,11 @@ VOID AxisRx(AXIS_ADAPTER *A, const MDL *Mdl, ULONG Offset, ULONG Len, const SOCK
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
     AXIS_PEER *P = &A->Peer;
     axis_keypair *K = P->Cur && P->Cur->local_index == Idx ? P->Cur : P->Prev && P->Prev->local_index == Idx ? P->Prev : NULL;
-    if (K)
+    AXIS_SIMD S;
+    if (K && AxisSimdBegin(&S)) {
         Ok = axis_open_batch_on(K, &K->rx, &Buf, 1, &St);
+        AxisSimdEnd(&S);
+    }
     BOOLEAN Allowed = Ok && Buf.len >= 20 && (W[AXIS_HDR_LEN] >> 4) == 4 && AipMatch(P, *(ULONG UNALIGNED *)(W + AXIS_HDR_LEN + 12));
     Roam = Ok && W[15] == 0 && (P->Ep.sin_addr.s_addr != From->sin_addr.s_addr || P->Ep.sin_port != From->sin_port);
     ExReleaseSpinLockShared(&A->Lock, Irql);

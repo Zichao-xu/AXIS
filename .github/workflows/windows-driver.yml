@@ -11,6 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: microsoft/setup-msbuild@v2
+      - name: NASM
+        shell: pwsh
+        run: |
+          choco install nasm -y --no-progress | Out-Null
+          "C:\Program Files\NASM" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: WDK present
         shell: pwsh
         run: Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object -ExpandProperty Name; Test-Path "C:\Program Files (x86)\Windows Kits\10\build"

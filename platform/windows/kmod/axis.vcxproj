@@ -30,13 +30,13 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>NDIS_MINIPORT_DRIVER=1;NDIS630_MINIPORT=1;NDIS_WDM=1;POOL_NX_OPTIN=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDIS_MINIPORT_DRIVER=1;NDIS630_MINIPORT=1;NDIS_WDM=1;POOL_NX_OPTIN=1;AXIS_NT_KERNEL=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalIncludeDirectories>$(ProjectDir)compat;$(ProjectDir)..\..\..\core\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <TreatWarningAsError>true</TreatWarningAsError>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>ndis.lib;netio.lib;cng.lib;wdmsec.lib;uuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ndis.lib;netio.lib;wdmsec.lib;uuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Inf>
       <TimeStamp>0.1.0.0</TimeStamp>
@@ -51,8 +51,18 @@
     <ClCompile Include="data.c" />
     <ClCompile Include="wsk.c" />
     <ClCompile Include="ioctl.c" />
-    <ClCompile Include="aead_cng.c" />
+    <ClCompile Include="crypto.c" />
+    <ClCompile Include="..\..\..\core\src\aead_x86_64.c" />
     <ClCompile Include="..\..\..\core\src\dataplane.c" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Platform)'=='x64'">
+    <!-- the core's AES-GCM assembly, Win64 form (core/arch/x86_64/README.md), assembled by NASM -->
+    <CustomBuild Include="..\..\..\core\arch\x86_64\aesni-x86_64-win.asm;..\..\..\core\arch\x86_64\ghash-x86_64-win.asm;..\..\..\core\arch\x86_64\aesni-gcm-x86_64-win.asm;..\..\..\core\arch\x86_64\aes-gcm-avx2-x86_64-bssl-win.asm;..\..\..\core\arch\x86_64\aes-gcm-avx512-x86_64-bssl-win.asm">
+      <Command>nasm -f win64 -o "$(IntDir)%(Filename).obj" "%(FullPath)"</Command>
+      <Outputs>$(IntDir)%(Filename).obj</Outputs>
+      <LinkObjects>true</LinkObjects>
+      <Message>NASM %(Filename)%(Extension)</Message>
+    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="axis_nt.h" />

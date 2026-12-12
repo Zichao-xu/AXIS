@@ -9,14 +9,24 @@
 // AXIS_X86_TIER=1|2|3 lowers the tier, for tests; it never raises it.
 #if defined(__x86_64__)
 #include <immintrin.h>
-#include <stdlib.h>
 #include <string.h>
+#if defined(_MSC_VER) // D010: the Windows driver (MSVC, kernel mode)
+#include <intrin.h>
+#define AXIS_HIDDEN
+#define bswap32(x) _byteswap_ulong(x)
+#define bswap64(x) _byteswap_uint64(x)
+#else
+#include <stdlib.h>
+#define AXIS_HIDDEN __attribute__((visibility("hidden")))
+#define bswap32(x) __builtin_bswap32(x)
+#define bswap64(x) __builtin_bswap64(x)
+#endif
 
 #include "axis/aead.h"
 
 // read by OpenSSL's assembly (symbols prefixed axis_, see arch/x86_64/README.md):
 // [0] CPUID.1:EDX, [1] CPUID.1:ECX, [2] CPUID.7.0:EBX, [3] CPUID.7.0:ECX
-__attribute__((visibility("hidden"))) unsigned int axis_OPENSSL_ia32cap_P[10];
+AXIS_HIDDEN unsigned int axis_OPENSSL_ia32cap_P[10];
 
 int axis_aesni_set_encrypt_key(const unsigned char *user_key, int bits, void *key);
 void axis_aesni_encrypt(const unsigned char *in, unsigned char *out, const void *key);
@@ -40,12 +50,12 @@ BSSL(avx512)
 
 #if defined(__clang__)
 #pragma clang attribute push(__attribute__((target("aes,pclmul,sse4.1"))), apply_to = function)
-#else
+#elif defined(__GNUC__)
 #pragma GCC target("aes,pclmul,sse4.1")
 #endif
 
 static inline __m128i v_load(const uint8_t *p) { return _mm_loadu_si128((const __m128i *)(const void *)p); }
-static inline __m128i v_ctr(__m128i base, uint32_t c) { return _mm_insert_epi32(base, (int)__builtin_bswap32(c), 3); }
+static inline __m128i v_ctr(__m128i base, uint32_t c) { return _mm_insert_epi32(base, (int)bswap32(c), 3); }
 static inline void ctr_bytes(uint8_t b[16], uint64_t counter, uint32_t c) {
     memset(b, 0, 4);
     memcpy(b + 4, &counter, 8); // little-endian host
@@ -72,10 +82,18 @@ static ghash_fn *g_ghash;
 static update_fn *g_enc, *g_dec; // tiers 3-4
 
 static void cpuid(unsigned leaf, unsigned sub, unsigned r[4]) {
+#if defined(_MSC_VER)
+    __cpuidex((int *)r, (int)leaf, (int)sub);
+#else
     __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
+#endif
 }
 
+#if defined(AXIS_NT_KERNEL) // the driver calls it once at load (D010)
+void axis_aead_setup(void) {
+#else
 __attribute__((constructor)) static void detect(void) {
+#endif
     unsigned r[4], max;
     cpuid(0, 0, r);
     max = r[0];
@@ -86,9 +104,13 @@ __attribute__((constructor)) static void detect(void) {
     // register state the OS saves (XCR0): AVX needs XMM|YMM, AVX-512 also opmask|ZMM
     uint64_t xcr0 = 0;
     if (ecx1 & (1u << 27)) { // OSXSAVE
+#if defined(_MSC_VER)
+        xcr0 = _xgetbv(0);
+#else
         unsigned lo, hi;
         __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
         xcr0 = ((uint64_t)hi << 32) | lo;
+#endif
     }
     if ((xcr0 & 0x6) != 0x6) ecx1 &= ~(1u << 28), ebx7 &= ~(1u << 5), ecx7 &= ~((1u << 9) | (1u << 10)); // no AVX state
     if ((xcr0 & 0xe6) != 0xe6) ebx7 &= ~0xdc230000u, ecx7 &= ~((1u << 1) | (1u << 6) | (1u << 11) | (1u << 12) | (1u << 14)); // no AVX-512 state
@@ -107,8 +129,10 @@ __attribute__((constructor)) static void detect(void) {
              : vaes && avx2                          ? 3
              : avx && movbe                          ? 2
                                                      : 1;
+#if !defined(AXIS_NT_KERNEL)
     const char *cap = getenv("AXIS_X86_TIER");
     if (cap && *cap >= '1' && *cap <= '3' && *cap - '0' < tier) tier = *cap - '0';
+#endif
     g_tier = tier;
     g_ghash = tier == 4 ? axis_gcm_ghash_vpclmulqdq_avx512 : tier == 3 ? axis_gcm_ghash_vpclmulqdq_avx2
             : tier == 2 ? axis_gcm_ghash_avx : axis_gcm_ghash_clmul;
@@ -132,8 +156,8 @@ int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]) {
     uint64_t hu[2];
     axis_aesni_encrypt(z, hb, &k->aes);
     memcpy(hu, hb, 16);
-    k->h[0] = __builtin_bswap64(hu[0]);
-    k->h[1] = __builtin_bswap64(hu[1]);
+    k->h[0] = bswap64(hu[0]);
+    k->h[1] = bswap64(hu[1]);
     if (g_tier == 4) axis_gcm_init_vpclmulqdq_avx512(k->htable, k->h);
     else if (g_tier == 3) axis_gcm_init_vpclmulqdq_avx2(k->htable, k->h);
     else if (g_tier == 2) axis_gcm_init_avx(k->htable, k->h);
