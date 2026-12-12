@@ -392,7 +392,12 @@ int axis_kdev_bind(struct axis_kdev *ad, u16 port) {
         udp_tunnel_sock_release(ad->sock);
         synchronize_net();
     }
-    setup_udp_tunnel_sock(dev_net(ad->dev), sock, &tc);
+    // the second parameter became struct sock * in later 7.0 builds: pick by the function's type
+    setup_udp_tunnel_sock(dev_net(ad->dev),
+                          _Generic(&setup_udp_tunnel_sock,
+                                   void (*)(struct net *, struct socket *, struct udp_tunnel_sock_cfg *): sock,
+                                   default: sock->sk),
+                          &tc);
     ad->sock = sock;
     ad->port = port;
     return 0;
