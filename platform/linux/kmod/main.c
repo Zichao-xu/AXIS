@@ -255,41 +255,11 @@ static struct sk_buff *gather(struct net_device *dev, struct sk_buff *segs, unsi
     return big;
 }
 
-static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
-    struct axis_kdev *ad = netdev_priv(dev);
-    struct sk_buff *segs = NULL, *s, *next;
-    struct axis_peer *p;
-    struct axis_txq *q;
-    unsigned lane, w, n;
-
-    if (skb->protocol != htons(ETH_P_IP) || !pskb_network_may_pull(skb, sizeof(struct iphdr)) || !ad->sock)
-        goto drop;
-    p = aip_lookup(ad, ip_hdr(skb)->daddr);
-    if (!p || !READ_ONCE(p->ep_addr) || !rcu_access_pointer(p->cur)) goto drop;
-    // one inner flow, one lane, on both ends: no reordering inside a flow, and the lanes'
-    // outer ports spread flows over the receiver's queues (D007)
-    lane = skb_get_hash(skb) % AXIS_LANES;
-    q = &ad->txq[lane];
-
-    if (skb_is_gso(skb)) {
-        segs = skb_gso_segment(skb, 0);
-        if (IS_ERR_OR_NULL(segs)) goto drop;
-        consume_skb(skb);
-        skb = gather(dev, segs, &w, &n);
-        if (skb) {
-            *ACB(skb) = (struct axis_cb){ .segs = segs, .w = w, .n = n, .peer = p - ad->peer };
-            if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
-                skb_queue_tail(&q->q, skb);
-                lane_kick(q);
-            } else seal_send(ad, skb, lane); // the worker is behind: the sender does the work
-            return NETDEV_TX_OK;
-        }
-    } else {
-        skb_mark_not_on_list(skb);
-        segs = skb;
-    }
-    // single packets (and GSO that does not fit one UDP GSO packet): inline on this CPU unless
-    // the lane has queued work, which they must not overtake
+// single packets (and runs that do not fit one UDP GSO packet): inline on this CPU unless the
+// lane has queued work, which they must not overtake
+static void xmit_list(struct axis_kdev *ad, struct axis_peer *p, struct axis_txq *q, unsigned lane, struct sk_buff *segs) {
+    struct net_device *dev = ad->dev;
+    struct sk_buff *s, *next;
     skb_list_walk_safe(segs, s, next) {
         skb_mark_not_on_list(s);
         if ((s->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(s)) || make_room(s, dev)) {
@@ -304,6 +274,48 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
             skb_queue_tail(&q->q, s);
             lane_kick(q);
         } else seal_send(ad, s, lane);
+    }
+}
+
+static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
+    struct axis_kdev *ad = netdev_priv(dev);
+    struct sk_buff *segs;
+    struct axis_peer *p;
+    struct axis_txq *q;
+    unsigned lane, w, n;
+
+    if (skb->protocol != htons(ETH_P_IP) || !pskb_network_may_pull(skb, sizeof(struct iphdr)) || !ad->sock)
+        goto drop;
+    p = aip_lookup(ad, ip_hdr(skb)->daddr);
+    if (!p || !READ_ONCE(p->ep_addr) || !rcu_access_pointer(p->cur)) goto drop;
+    // one inner flow, one lane, on both ends: no reordering inside a flow, and the lanes'
+    // outer ports spread flows over the receiver's queues (D007)
+    lane = skb_get_hash(skb) % AXIS_LANES;
+    q = &ad->txq[lane];
+
+    if (!skb_is_gso(skb)) {
+        skb_mark_not_on_list(skb);
+        xmit_list(ad, p, q, lane, skb);
+        return NETDEV_TX_OK;
+    }
+    segs = skb_gso_segment(skb, 0);
+    if (IS_ERR_OR_NULL(segs)) goto drop;
+    consume_skb(skb);
+    while (segs) { // runs of at most AXIS_GSO_MAX segments, each one UDP GSO packet
+        struct sk_buff *run = segs, *last = segs, *big;
+        unsigned k = 1;
+        while (k < AXIS_GSO_MAX && last->next) last = last->next, k++;
+        segs = last->next, last->next = NULL;
+        big = gather(dev, run, &w, &n);
+        if (!big) {
+            xmit_list(ad, p, q, lane, run);
+            continue;
+        }
+        *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = p - ad->peer };
+        if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
+            skb_queue_tail(&q->q, big);
+            lane_kick(q);
+        } else seal_send(ad, big, lane); // the worker is behind: the sender does the work
     }
     return NETDEV_TX_OK;
 drop:
