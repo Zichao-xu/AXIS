@@ -83,29 +83,18 @@ static NDIS_STATUS SetOffload(NDIS_HANDLE H)
     return NdisMSetMiniportAttributes(H, (PNDIS_MINIPORT_ADAPTER_ATTRIBUTES)&A);
 }
 
-// TCP/IP turns RSC on and off (OID_TCP_OFFLOAD_PARAMETERS); the new configuration is reported back
-// with NDIS_STATUS_TASK_OFFLOAD_CURRENT_CONFIG, as the offload rules require.
+// TCP/IP turns RSC on and off (OID_TCP_OFFLOAD_PARAMETERS). Reporting the configuration back from
+// inside this request (NDIS_STATUS_TASK_OFFLOAD_CURRENT_CONFIG) made TCP/IP fail to bind (event
+// 4207); left out until done from a work item.
 static NDIS_STATUS SetOffloadParameters(AXIS_ADAPTER *A, NDIS_OID_REQUEST *R)
 {
     NDIS_OFFLOAD_PARAMETERS *P = R->DATA.SET_INFORMATION.InformationBuffer;
-    if (R->DATA.SET_INFORMATION.InformationBufferLength < NDIS_SIZEOF_OFFLOAD_PARAMETERS_REVISION_1)
-        return NDIS_STATUS_INVALID_LENGTH;
     R->DATA.SET_INFORMATION.BytesRead = R->DATA.SET_INFORMATION.InformationBufferLength;
     if (P->Header.Revision < NDIS_OFFLOAD_PARAMETERS_REVISION_3 ||
         R->DATA.SET_INFORMATION.InformationBufferLength < NDIS_SIZEOF_OFFLOAD_PARAMETERS_REVISION_3 ||
         P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_NO_CHANGE)
         return NDIS_STATUS_SUCCESS;
     WriteNoFence(&A->RscOn, P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_RSC_ENABLED);
-    NDIS_OFFLOAD O;
-    BuildOffload(&O, (BOOLEAN)A->RscOn);
-    NDIS_STATUS_INDICATION Ind = { .Header = { .Type = NDIS_OBJECT_TYPE_STATUS_INDICATION,
-                                               .Revision = NDIS_STATUS_INDICATION_REVISION_1,
-                                               .Size = NDIS_SIZEOF_STATUS_INDICATION_REVISION_1 },
-                                   .SourceHandle = A->MiniportAdapterHandle,
-                                   .StatusCode = NDIS_STATUS_TASK_OFFLOAD_CURRENT_CONFIG,
-                                   .StatusBuffer = &O,
-                                   .StatusBufferSize = sizeof(O) };
-    NdisMIndicateStatusEx(A->MiniportAdapterHandle, &Ind);
     return NDIS_STATUS_SUCCESS;
 }
 
