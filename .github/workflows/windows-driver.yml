@@ -14,13 +14,14 @@ jobs:
       - name: WDK present
         shell: pwsh
         run: Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object -ExpandProperty Name; Test-Path "C:\Program Files (x86)\Windows Kits\10\build"
-      - name: InfVerif switch in the WDK targets
-        shell: pwsh
-        run: |
-          $t = "C:\Program Files (x86)\Windows Kits\10\build\10.0.26100.0\WindowsDriver.common.targets"
-          Select-String -Path $t -Pattern "InfVerif" | Select-Object -First 25 | ForEach-Object { "$($_.LineNumber) $($_.Line.Trim())" }
       - name: Build
         run: msbuild platform\windows\kmod\axis.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+      - name: INF check (the WDK's MSBuild InfVerif step cannot load its x86 DLL on this runner)
+        shell: pwsh
+        run: |
+          $v = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Directory | Sort-Object Name | Select-Object -Last 1
+          & "$($v.FullName)\x64\infverif.exe" /w /v platform\windows\kmod\x64\Release\axis\axis.inf
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: axis-driver-windows-amd64
