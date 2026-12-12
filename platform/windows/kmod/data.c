@@ -333,7 +333,6 @@ static VOID Reseq(AXIS_RXQ *Q, RX_OPEN *In, ULONG N, RX_OPEN *Out, ULONG *No)
 
 static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
 {
-    RX_ITEM It[AXIS_RX_BATCH];
     RX_OPEN Op[AXIS_RX_BATCH];
     KIRQL Irql;
     KeAcquireSpinLock(&Q->Lock, &Irql);
@@ -345,10 +344,9 @@ static VOID RxDrain(AXIS_ADAPTER *A, AXIS_RXQ *Q)
     for (;;) {
         ULONG N = 0, No = 0;
         while (N < AXIS_RX_BATCH && Q->Tail != Q->Head)
-            It[N++] = Q->Ring[Q->Tail++ % AXIS_RXQ_LEN];
+            Op[N++] = Q->Ring[Q->Tail++ % AXIS_RXQ_LEN];
         KeReleaseSpinLock(&Q->Lock, Irql);
-        ULONG Ok = N ? RxOpen(A, It, N, Op) : 0;
-        Reseq(Q, Op, Ok, Q->Out, &No);
+        Reseq(Q, Op, N, Q->Out, &No);
         if (Q->Held && Now() - Q->GapSince >= AXIS_GAP_WAIT)
             HoldFlush(Q, Q->Out, &No);
         if (No)
@@ -419,10 +417,38 @@ VOID AxisRxQueuesFree(AXIS_ADAPTER *A) // the socket is closed: nothing adds to 
     }
 }
 
-// The datagrams of one WSK receive event: copied out and queued on their lane (the lane is the
-// counter's top byte, in the clear), then drained.
+// Opened packets to their lanes' queues (the lane is the counter's top byte), then the lanes'
+// DPCs deliver them in order.
+static USHORT RxQueue(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N)
+{
+    RX_OPEN Op[AXIS_RX_BATCH];
+    USHORT Touched = 0;
+    ULONG Ok = RxOpen(A, It, N, Op);
+    for (ULONG i = 0; i < Ok; i++) {
+        AXIS_RXQ *Q = &A->RxQ[Op[i].W[15]];
+        KIRQL Irql;
+        BOOLEAN In = FALSE;
+        KeAcquireSpinLock(&Q->Lock, &Irql);
+        if (Q->Head - Q->Tail < AXIS_RXQ_LEN)
+            Q->Ring[Q->Head++ % AXIS_RXQ_LEN] = Op[i], In = TRUE;
+        KeReleaseSpinLock(&Q->Lock, Irql);
+        if (!In) {
+            InterlockedIncrement64(&A->RxDrops);
+            ExFreePoolWithTag(Op[i].W, AXIS_TAG);
+            continue;
+        }
+        Touched |= (USHORT)(1u << (Q - A->RxQ));
+    }
+    return Touched;
+}
+
+// The datagrams of one WSK receive event: copied out and opened here, on the receiving CPU (each
+// processor has its own AEAD copy; a lane's replay window has its own lock), so opening runs in
+// parallel; delivery stays serial per lane (as WireGuard: parallel decryption, ordered delivery).
 VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
 {
+    RX_ITEM It[AXIS_RX_BATCH];
+    ULONG N = 0;
     USHORT Touched = 0;
     for (; Ind; Ind = Ind->Next) {
         ULONG Len = (ULONG)Ind->Buffer.Length;
@@ -442,25 +468,15 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
             ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
-        AXIS_RXQ *Q = &A->RxQ[W[15]];
-        KIRQL Irql;
-        KeAcquireSpinLock(&Q->Lock, &Irql);
-        if (Q->Head - Q->Tail < AXIS_RXQ_LEN) {
-            RX_ITEM *I = &Q->Ring[Q->Head++ % AXIS_RXQ_LEN];
-            I->W = W, I->Len = Len, I->From = *(SOCKADDR_IN *)Ind->RemoteAddress;
-            W = NULL;
-        }
-        KeReleaseSpinLock(&Q->Lock, Irql);
-        if (W) {
-            InterlockedIncrement64(&A->RxDrops);
-            ExFreePoolWithTag(W, AXIS_TAG);
-            continue;
-        }
-        Touched |= (USHORT)(1u << (Q - A->RxQ));
+        It[N].W = W, It[N].Len = Len, It[N].From = *(SOCKADDR_IN *)Ind->RemoteAddress;
+        if (++N == AXIS_RX_BATCH)
+            Touched |= RxQueue(A, It, N), N = 0;
     }
+    if (N)
+        Touched |= RxQueue(A, It, N);
     for (ULONG l = 0; l < AXIS_LANES; l++)
         if (Touched & (1u << l))
-            KeInsertQueueDpc(&A->RxQ[l].Dpc, NULL, NULL); // drained on the lane's processor
+            KeInsertQueueDpc(&A->RxQ[l].Dpc, NULL, NULL); // delivered on the lane's processor
 }
 
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)

@@ -38,7 +38,7 @@ typedef struct { // one lane's receive queue and resequencer (data.c)
     KSPIN_LOCK Lock;
     ULONG Head, Tail;
     BOOLEAN Busy, Init;
-    RX_ITEM Ring[AXIS_RXQ_LEN];
+    RX_OPEN Ring[AXIS_RXQ_LEN]; // opened packets, in arrival order
     uint64_t Next;        // next sequence to indicate
     ULONG Held;
     LONGLONG GapSince;    // interrupt time the oldest gap opened
