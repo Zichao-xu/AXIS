@@ -6,24 +6,28 @@
 #include <net/dst_cache.h>
 #include "axis/dataplane.h"
 #include "axis_uapi.h"
+#include "axis_kif.h"
 
 #define AXIS_KPEERS 16
-#define AXIS_KAIPS 8
+#define AXIS_KAIPS AXIS_KIF_AIPS
+#define AXIS_KKEYS 3 // keypairs a peer holds: the sending one and the ones around a rekey
 
 struct axis_kp {               // one session's keypair and per-CPU AEAD copies
     struct axis_keypair kp;
+    atomic_t used;             // KEY_USED reported
     axis_aead __percpu *tx, *rx;
     struct rcu_head rcu;
 };
 
 struct axis_peer {
-    struct axis_kp __rcu *cur, *prev;
+    struct axis_kp __rcu *key[AXIS_KKEYS]; // received under any of them (D011)
+    struct axis_kp __rcu *tx;              // data is sealed under this one (SET_TX)
     __be32 ep_addr;
     __be16 ep_port;
     struct dst_cache dst;
     int naip;
     struct { __be32 addr; u8 cidr; } aip[AXIS_KAIPS];
-    atomic64_t tx_bytes, rx_bytes;
+    atomic64_t tx_bytes, rx_bytes, tx_packets, rx_packets, tx_nokey, rx_data;
 };
 
 struct axis_kdev;
@@ -47,6 +51,7 @@ struct axis_rxl {
 
 struct axis_kdev {
     struct axis_rxl *rxl; // AXIS_LANES
+    u32 listener;         // generic netlink port of the service (0: events dropped)
     struct net_device *dev;
     struct socket *sock;
     u16 port;
@@ -70,4 +75,7 @@ void axis_kp_put(struct axis_kp *k);
 struct axis_kdev *axis_kdev_get(struct net *net, int ifindex);
 int axis_kdev_bind(struct axis_kdev *ad, u16 port);
 int axis_nl_init(void);
+void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, __be32 src, __be16 sport, const void *data, u32 len);
+int axis_kdev_send(struct axis_kdev *ad, __be32 daddr, __be16 dport, const void *data, u32 len);
+struct axis_kp *axis_kp_find(struct axis_peer *p, u32 lidx); // under RTNL or RCU
 void axis_nl_exit(void);

@@ -51,6 +51,7 @@ typedef struct {
     uint64_t born_ns;
     int in_use, we_initiated, have_token;
     uint8_t peer_token[16]; // the peer's reset token for this session (D008)
+    uint8_t key_tx[32], key_rx[32]; // the session keys, kept only when the device exports them (D011)
 } axis_slot;
 
 struct axis_dpeer {
@@ -97,6 +98,7 @@ typedef struct {
     uint64_t stat_cookies_sent, stat_rejected;
     uint8_t reset_key[32];          // MAC key of our reset tokens, derived from the private key
     uint64_t start_ns, reset_ns, reset_n; // first clock seen; RESET rate limit
+    int export_keys; // kernel mode (D011): slots keep their session keys for the kernel data path
 } axis_device;
 
 // A message the core wants sent.

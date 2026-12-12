@@ -180,6 +180,7 @@ static int held(axis_slot *s) { return atomic_load_explicit(&s->refs, memory_ord
 static void slot_wipe(axis_device *d, axis_slot *s) {
     if (s->in_use) ix_del(d, s->kp.local_index), axis_aead_wipe(&s->ctl);
     axis_keypair_wipe(&s->kp);
+    axis_wipe(s->key_tx, 32), axis_wipe(s->key_rx, 32);
     s->in_use = 0;
 }
 
@@ -202,6 +203,7 @@ static axis_slot *install(axis_device *d, axis_dpeer *p, const axis_session_keys
     if (!s || axis_keypair_init(&s->kp, k->tx, k->rx, k->local_index, k->remote_index, 0)) return NULL;
     if (axis_aead_copy(&s->ctl, &s->kp.tx)) { axis_keypair_wipe(&s->kp); return NULL; }
     s->peer = p, s->born_ns = now, s->in_use = 1, s->we_initiated = we_initiated;
+    if (d->export_keys) memcpy(s->key_tx, k->tx, 32), memcpy(s->key_rx, k->rx, 32); // D011
     ix_put(d, k->local_index, IX_SLOT, s);
     p->handshakes++;
     return s;

@@ -5,7 +5,7 @@ B := $(CURDIR)/build
 
 all: axis-kctl
 	rm -rf $(B) && mkdir -p $(B)/include
-	cp Kbuild *.c *.h $(B)/ && cp -r compat $(B)/ && cp -r $(CORE)/include/axis $(B)/include/
+	cp Kbuild *.c *.h ../../kernel/axis_kif.h $(B)/ && cp -r compat $(B)/ && cp -r $(CORE)/include/axis $(B)/include/
 	cp $(CORE)/src/dataplane.c $(CORE)/src/aead_aarch64.c $(CORE)/src/aead_x86_64.c $(B)/
 	cp $(CORE)/arch/aarch64/*-linux64.S $(CORE)/arch/aarch64/arm_arch.h $(B)/
 	mkdir -p $(B)/x86 && cp -r $(CORE)/arch/x86_64/openssl $(B)/x86/
@@ -20,8 +20,8 @@ all: axis-kctl
 	done
 	$(MAKE) -C $(KDIR) M=$(B) modules
 
-axis-kctl: kctl/axis-kctl.c axis_uapi.h
-	$(CC) -O2 -Wall -I. -o $@ kctl/axis-kctl.c
+axis-kctl: kctl/axis-kctl.c axis_uapi.h ../../kernel/axis_kif.h
+	$(CC) -O2 -Wall -I. -I../../kernel -o $@ kctl/axis-kctl.c
 
 clean:
 	rm -rf $(B) axis-kctl

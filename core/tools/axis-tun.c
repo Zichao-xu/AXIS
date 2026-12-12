@@ -565,7 +565,7 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
     uint8_t priv[32];
-    int has_priv, port, table_off, lanes, workers, dup, naddr, npeers;
+    int has_priv, port, table_off, lanes, workers, dup, naddr, npeers, kernel; // kernel: DataPath = kernel (D011)
     char addr[8][64];
     peer_cfg peer[16];
 } conf;
@@ -634,6 +634,7 @@ static int load_conf(const char *path, conf *cf) {
         else if (sec == 1 && !strcasecmp(k, "Lanes")) cf->lanes = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Workers")) cf->workers = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Duplicate")) cf->dup = strcasecmp(v, "off") != 0;
+        else if (sec == 1 && !strcasecmp(k, "DataPath")) cf->kernel = !strcasecmp(v, "kernel");
         else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
             fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (parse_key(v, p->pub)) goto bad; }
@@ -1192,6 +1193,10 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
     return 0;
 }
 
+#if defined(__linux__)
+#include "kmode.h" // kernel data path (D011)
+#endif
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "genkey")) return genkey(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
@@ -1201,7 +1206,9 @@ int main(int argc, char **argv) {
     const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *conff = NULL, *peers[16];
     char *routes[64];
     int nr = 0, opt, np = 0, keepalive = 0, dup = 1;
-    while ((opt = getopt(argc, argv, "f:k:K:s:l:a:P:Ldj:c:A:")) != -1) {
+    int kernel_mode = 0;
+    while ((opt = getopt(argc, argv, "f:k:K:s:l:a:P:Ldj:c:A:M:")) != -1) {
+        if (opt == 'M') { kernel_mode = !strcmp(optarg, "kernel"); continue; }
         if (opt == 'f') conff = optarg;
         else if (opt == 'k') keyf = optarg;
         else if (opt == 'K' && np < 16) peers[np++] = optarg;
@@ -1244,7 +1251,9 @@ int main(int argc, char **argv) {
     }
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
+    cf.kernel |= kernel_mode;
     if (axis_device_init(&c.dev, cf.priv, (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
+    c.dev.export_keys = cf.kernel; // the kernel data path gets the session keys (D011)
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < np; i++) {
         peer_cfg *pc = &cf.peer[i];
@@ -1271,6 +1280,11 @@ int main(int argc, char **argv) {
         if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
+#if defined(__linux__)
+    if (cf.kernel) return kmode_run(&c, cf.port, addr, paddr, cf.naddr, cf.addr, routes, nr); // D011
+#else
+    if (cf.kernel) { fprintf(stderr, "axis-tun: the kernel data path is Linux-only so far\n"); return 2; }
+#endif
 
     // the one derived quantity: how many lanes this machine can drive at full rate
     long hw = sysconf(_SC_NPROCESSORS_ONLN), u = hw / THREADS_PER_LANE;
