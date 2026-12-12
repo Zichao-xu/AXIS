@@ -19,6 +19,14 @@
 #define AXIS_KEEPALIVE_NS (10ULL * 1000000000ULL) // passive keepalive; dead peer after this + REKEY_TIMEOUT
 #define AXIS_PEER_SLOTS 6
 #define AXIS_ENDPOINT_MAX 28
+// path set (D008): constants are starting points, to be set from testbed measurements (PRINCIPLES 10)
+#define AXIS_PATHS 4                              // per peer; RFC 10069: keep the number of paths small
+#define AXIS_PROBE_NS (250ULL * 1000000ULL)       // probe interval on each path while a peer has >= 2
+#define AXIS_PROBE_LOST 3                         // consecutive unanswered probes: path down
+#define AXIS_PROBE_TIMEOUT_MIN_NS (100ULL * 1000000ULL) // a probe is lost after max(3 x SRTT, this) ...
+#define AXIS_PROBE_TIMEOUT_NEW_NS (1000ULL * 1000000ULL) // ... or this before the path has an RTT
+#define AXIS_PATH_FORGET 20                       // unanswered probes after which a learned path is dropped
+#define AXIS_RESET_WINDOW_NS AXIS_REJECT_AFTER_TIME_NS // answer unknown indices with RESET only this long after start
 
 typedef struct {
     uint8_t len;
@@ -27,6 +35,13 @@ typedef struct {
 
 typedef struct axis_dpeer axis_dpeer;
 
+enum { AXIS_PATH_NONE = 0, AXIS_PATH_CAND = 1, AXIS_PATH_UP = 2, AXIS_PATH_DOWN = 3 };
+typedef struct {
+    axis_endpoint ep;
+    uint64_t probe_id, probe_ns, next_ns, srtt_ns, seen_ns; // probe_ns: outstanding probe sent at
+    uint8_t state, lost, cfg;                               // cfg: configured, never dropped
+} axis_path;
+
 typedef struct {
     axis_keypair kp;  // first member: a keypair pointer is its slot
     axis_aead ctl;    // the device's own sealing context (confirmations, keepalives): the
@@ -34,7 +49,8 @@ typedef struct {
     _Atomic int refs; // keypairs handed out and not yet released
     axis_dpeer *peer;
     uint64_t born_ns;
-    int in_use, we_initiated;
+    int in_use, we_initiated, have_token;
+    uint8_t peer_token[16]; // the peer's reset token for this session (D008)
 } axis_slot;
 
 struct axis_dpeer {
@@ -55,6 +71,9 @@ struct axis_dpeer {
     // liveness (WireGuard semantics): last data we received / anything we sent, first data
     // sent since we last heard from the peer, optional persistent keepalive (0 = off)
     uint64_t last_rx_data_ns, last_tx_ns, unanswered_ns, keepalive_ns;
+    axis_path path[AXIS_PATHS]; // D008: candidate and validated paths to this peer
+    int token_due;              // a new current key: send our reset token under it
+    uint64_t switches;          // times traffic moved off a path that went down
 };
 
 typedef struct {
@@ -76,6 +95,8 @@ typedef struct {
     axis_biscuits biscuits;
     axis_replay biscuit_seen; // replay window over biscuit numbers of accepted msg3
     uint64_t stat_cookies_sent, stat_rejected;
+    uint8_t reset_key[32];          // MAC key of our reset tokens, derived from the private key
+    uint64_t start_ns, reset_ns, reset_n; // first clock seen; RESET rate limit
 } axis_device;
 
 // A message the core wants sent.
@@ -115,5 +136,22 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now_ns, axi
 // dead-peer detection (new handshake after 15 s of unanswered data), passive and persistent
 // keepalives (a persistent keepalive with no usable key starts a handshake, like data would).
 // Each message to send is passed to emit (called with the device lock held).
+// Paths to probe are probed here too (D008): call it often enough for AXIS_PROBE_NS (10 Hz).
 typedef void (*axis_emit)(void *ctx, const axis_out *o);
 void axis_device_tick(axis_device *d, uint64_t now_ns, axis_emit emit, void *ctx);
+
+// ---- path set and reset (D008) ----
+// A configured address of p (validated by probes before data uses it).
+int axis_device_add_path(axis_device *d, axis_dpeer *p, const axis_endpoint *ep);
+// Where data to p goes: the peer's latest authenticated address unless probes found that path
+// down, then the best live path. With dup set, *sec gets a second live path for small packets.
+// Returns 0 (nowhere yet), 1, or 2 (*sec filled).
+int axis_device_paths(axis_device *d, axis_dpeer *p, int dup, axis_endpoint *pri, axis_endpoint *sec);
+// A control frame: an authenticated data payload whose first byte is 0 (an IP packet starts
+// with 4 or 6). Handles tokens, probes and probe answers; may fill *out with an answer.
+static inline int axis_is_frame(const uint8_t *payload, size_t len) { return len >= 2 && payload[0] == 0; }
+void axis_device_frame(axis_device *d, axis_dpeer *p, axis_keypair *kp, const uint8_t *f, size_t len, const axis_endpoint *from,
+                       uint64_t now_ns, axis_out *out);
+// A data packet for an index we do not know: after a restart the peer still uses its old
+// session; answer with a RESET it can verify, for AXIS_RESET_WINDOW_NS after start, rate-limited.
+void axis_device_unknown(axis_device *d, uint32_t receiver_index, const axis_endpoint *from, uint64_t now_ns, axis_out *out);

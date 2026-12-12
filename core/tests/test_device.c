@@ -2,6 +2,7 @@
 // clock, spoofable sources. Covers on-demand and concurrent handshakes, many peers, rekey,
 // takeover, expiry, cookies under load, unknown identities, retry and give-up.
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,10 +20,12 @@ static int fails;
 #define MAXN 4
 typedef struct {
     axis_device d;
-    axis_endpoint ep;
+    axis_endpoint ep, ep2; // ep2: the node's address on a second path (D008)
+    uint8_t priv[32];
     int under_load, drop_in, drop_type; // drop_type: drop the next incoming message of that type
-    uint64_t got_data, got_keepalive, got_from[MAXN];
+    uint64_t got_data, got_keepalive, got_from[MAXN], got_reset;
 } node;
+static int cut[2]; // drop everything on path 0 / 1
 
 typedef struct {
     int to;
@@ -41,16 +44,24 @@ static axis_endpoint ep_of(int i) {
     axis_endpoint e = {6, {10, 0, 0, (uint8_t)(i + 1), 0x13, 0x88}};
     return e;
 }
-static int node_of(const axis_endpoint *e) {
-    for (int i = 0; i < nn; i++)
-        if (e->len == N[i].ep.len && !memcmp(e->b, N[i].ep.b, e->len)) return i;
+static axis_endpoint ep2_of(int i) {
+    axis_endpoint e = {6, {10, 0, 1, (uint8_t)(i + 1), 0x13, 0x88}};
+    return e;
+}
+static int eq(const axis_endpoint *a, const axis_endpoint *b) { return a->len == b->len && !memcmp(a->b, b->b, a->len); }
+static int node_of(const axis_endpoint *e, int *path) {
+    for (int i = 0; i < nn; i++) {
+        if (eq(e, &N[i].ep)) return *path = 0, i;
+        if (eq(e, &N[i].ep2)) return *path = 1, i;
+    }
     return -1;
 }
+// a datagram to `to` leaves by the path that address belongs to, from the sender's address on it
 static void enqueue(int from, const axis_endpoint *to, const uint8_t *m, size_t len) {
-    int dst = node_of(to);
-    if (dst < 0 || len > sizeof Q[0].m) return;
+    int path, dst = node_of(to, &path);
+    if (dst < 0 || len > sizeof Q[0].m || cut[path]) return;
     pkt *p = &Q[qt++ % 256];
-    p->to = dst, p->from = N[from].ep, p->len = len;
+    p->to = dst, p->from = path ? N[from].ep2 : N[from].ep, p->len = len;
     memcpy(p->m, m, len);
 }
 static void emit(int from, const axis_out *o) {
@@ -58,11 +69,10 @@ static void emit(int from, const axis_out *o) {
 }
 
 static void add_node(void) {
-    uint8_t k[32];
-    axis_randombytes(k, 32);
     memset(&N[nn], 0, sizeof N[nn]);
-    axis_device_init(&N[nn].d, k, 8);
-    N[nn].ep = ep_of(nn);
+    axis_randombytes(N[nn].priv, 32);
+    axis_device_init(&N[nn].d, N[nn].priv, 8);
+    N[nn].ep = ep_of(nn), N[nn].ep2 = ep2_of(nn);
     nn++;
 }
 // a knows b (with b's endpoint if with_ep)
@@ -82,14 +92,16 @@ static int send_data(int a, int b) {
     axis_out o;
     axis_keypair *kp = axis_device_tx(&N[a].d, p, T, &o);
     emit(a, &o);
-    if (kp && !p->have_ep) axis_keypair_put(kp);
-    if (!kp || !p->have_ep) return 0;
+    axis_endpoint to, sec;
+    int where = axis_device_paths(&N[a].d, p, 0, &to, &sec);
+    if (kp && !where) axis_keypair_put(kp);
+    if (!kp || !where) return 0;
     uint8_t m[64] = {0};
     axis_buf bf = {m, 4, sizeof m};
     memcpy(m + AXIS_HDR_LEN, "data", 4);
     axis_seal_batch(kp, &bf, 1);
     axis_keypair_put(kp);
-    enqueue(a, &p->ep, m, bf.len);
+    enqueue(a, &to, m, bf.len);
     return 1;
 }
 
@@ -108,20 +120,32 @@ static void deliver(void) {
             uint8_t st;
             axis_buf bf = {p.m, (uint32_t)p.len, sizeof p.m};
             int ok = kp && axis_open_batch(kp, &bf, 1, &st) == 1;
-            if (kp) axis_keypair_put(kp);
+            if (!kp) { // unknown index: maybe a RESET
+                axis_out o;
+                axis_device_unknown(&n->d, idx, &p.from, T, &o);
+                emit(p.to, &o);
+            }
             if (ok) {
-                axis_device_rx_ok(&n->d, peer, kp, &p.from, T, bf.len > 0);
-                if (!bf.len) n->got_keepalive++;
-                if (bf.len) {
+                int frame = axis_is_frame(p.m + AXIS_HDR_LEN, bf.len);
+                axis_device_rx_ok(&n->d, peer, kp, frame ? NULL : &p.from, T, bf.len > 0 && !frame); // frames do not roam
+                if (frame) {
+                    axis_out o;
+                    axis_device_frame(&n->d, peer, kp, p.m + AXIS_HDR_LEN, bf.len, &p.from, T, &o);
+                    emit(p.to, &o);
+                }
+                if (!bf.len || frame) n->got_keepalive++;
+                if (bf.len && !frame) {
                     n->got_data++;
                     for (int i = 0; i < nn; i++)
                         if (!memcmp(peer->hs.pub, N[i].d.id.pub, 32)) n->got_from[i]++;
                 }
             }
+            if (kp) axis_keypair_put(kp);
             continue;
         }
         axis_out o;
         int rc;
+        if (t == AXIS_MSG_RESET) n->got_reset++;
         axis_device_control(&n->d, T, n->under_load, p.m, p.len, &p.from, &o, &rc);
         emit(p.to, &o); // msg2, msg3, cookie, or the responder's confirmation
     }
@@ -129,16 +153,31 @@ static void deliver(void) {
 
 // one device tick; o = the last message it wants sent (every test node has one peer here)
 static axis_out cap_o, spare;
-static void cap(void *ctx, const axis_out *o) { (void)ctx; cap_o = *o; }
+static int cap_q; // also queue every message the tick emits
+static void cap(void *ctx, const axis_out *o) {
+    if (cap_q && o->len) emit((int)(intptr_t)ctx, o);
+    if (o->len) cap_o = *o;
+}
 static void tick(int a, axis_out *o) {
     cap_o.len = 0;
-    axis_device_tick(&N[a].d, T, cap, NULL);
+    axis_device_tick(&N[a].d, T, cap, (void *)(intptr_t)a);
     *o = cap_o;
+}
+
+// every node ticks once at the current time and the network settles (new keys send their
+// reset tokens, D008)
+static void tick(int a, axis_out *o);
+static void settle(void) {
+    axis_out o;
+    cap_q = 1;
+    for (int i = 0; i < nn; i++) tick(i, &o);
+    cap_q = 0;
+    deliver();
 }
 
 static void reset(int nodes) {
     for (int i = 0; i < nn; i++) axis_device_free(&N[i].d);
-    nn = 0, qh = qt = 0;
+    nn = 0, qh = qt = 0, cut[0] = cut[1] = 0, cap_q = 0;
     T = 1765000000ULL * S;
     for (int i = 0; i < nodes; i++) add_node();
 }
@@ -146,21 +185,21 @@ static void reset(int nodes) {
 // review fix #3: a caller thread sealing with kp->tx while the device seals confirmations and
 // keepalives must not share one AEAD context
 #define RACE_N 20000
-static uint8_t race_pk[2][RACE_N][48];
+static uint8_t race_pk[2][RACE_N][64];
 static axis_keypair *race_kp;
 static void *race_sealer(void *arg) {
     (void)arg;
     for (int i = 0; i < RACE_N; i++) {
-        axis_buf b = {race_pk[0][i], 0, 48};
+        axis_buf b = {race_pk[0][i], 18, 64};
         axis_seal_batch(race_kp, &b, 1);
     }
     return NULL;
 }
-static int opens(axis_keypair *rx, const uint8_t *pk) {
+static int opens(axis_keypair *rx, const uint8_t *pk) { // an 18-byte payload (a token frame)
     uint64_t c = 0;
     for (int b = 7; b >= 0; b--) c = c << 8 | pk[8 + b];
-    uint8_t out[1];
-    return axis_aead_open(&rx->rx, c, pk, AXIS_HDR_LEN, out, pk + AXIS_HDR_LEN, 0, pk + AXIS_HDR_LEN) == 0;
+    uint8_t out[18];
+    return axis_aead_open(&rx->rx, c, pk, AXIS_HDR_LEN, out, pk + AXIS_HDR_LEN, 18, pk + AXIS_HDR_LEN + 18) == 0;
 }
 
 int main(void) {
@@ -315,6 +354,8 @@ int main(void) {
     send_data(0, 1), deliver();
     CHECK(send_data(0, 1));
     deliver(); // keyed data
+    settle();  // tokens exchanged (a packet from B, so no keepalive is owed yet)
+    T += S, send_data(0, 1), deliver();
     {
         axis_out o;
         uint64_t ka0 = N[0].got_keepalive;
@@ -338,6 +379,7 @@ int main(void) {
     send_data(0, 1), deliver();
     CHECK(send_data(0, 1));
     deliver();
+    settle();
     {
         axis_out o;
         uint64_t hs = N[1].d.peers[0].handshakes;
@@ -363,6 +405,7 @@ int main(void) {
     send_data(0, 1), deliver();
     CHECK(send_data(0, 1));
     deliver();
+    settle();
     peer_of(0, 1)->keepalive_ns = 25 * S;
     {
         axis_out o;
@@ -424,6 +467,7 @@ int main(void) {
     send_data(0, 1), deliver();
     CHECK(send_data(0, 1));
     deliver();
+    settle();
     peer_of(0, 1)->keepalive_ns = 25 * S;
     {
         axis_out o;
@@ -459,7 +503,7 @@ int main(void) {
         for (int i = 0; i < RACE_N; i++) {
             T += 1;
             tick(0, &o);
-            if (o.len == AXIS_OVERHEAD) memcpy(race_pk[1][n++], o.msg, AXIS_OVERHEAD);
+            if (o.len == AXIS_OVERHEAD + 18) memcpy(race_pk[1][n++], o.msg, o.len); // keepalives carry the token
         }
         pthread_join(th, NULL);
         int bad = 0;
@@ -468,6 +512,80 @@ int main(void) {
         CHECK(n > RACE_N / 2 && bad == 0);
         if (bad) fprintf(stderr, "  19: %d of %d packets fail authentication\n", bad, RACE_N + n);
         axis_keypair_put(race_kp), axis_keypair_put(rx);
+    }
+
+    // 20. restart (D008): B loses all state. A's next packet under the old key draws a RESET with
+    // the token B gave under that session; A starts over at once instead of after 15 s
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    settle();
+    CHECK(peer_of(0, 1)->cur && peer_of(0, 1)->cur->have_token);
+    {
+        uint8_t forged[AXIS_RESET_LEN] = {AXIS_MSG_RESET, AXIS_PROTOCOL_VERSION};
+        uint32_t ri = peer_of(0, 1)->cur->kp.remote_index;
+        memcpy(forged + 4, &ri, 4);
+        axis_out o;
+        int rc;
+        axis_endpoint from = ep_of(1);
+        axis_device_control(&N[0].d, T, 0, forged, sizeof forged, &from, &o, &rc);
+        CHECK(rc == AXIS_HS_ESTATE && o.len == 0 && peer_of(0, 1)->cur); // a wrong token changes nothing
+
+        axis_device_free(&N[1].d);
+        axis_device_init(&N[1].d, N[1].priv, 8);
+        know(1, 0, 0);
+        uint64_t hs = peer_of(0, 1)->handshakes, got = N[1].got_data;
+        T += S;
+        send_data(0, 1), deliver(); // RESET, msg1, msg2, msg3, confirmation
+        CHECK(N[0].got_reset == 1 && peer_of(0, 1)->handshakes == hs + 1);
+        CHECK(send_data(0, 1));
+        deliver();
+        CHECK(N[1].got_data == got + 1); // the same second
+        axis_endpoint a = ep_of(0);
+        axis_device_unknown(&N[1].d, 12345, &a, T + 179 * S, &o);
+        CHECK(o.len == AXIS_RESET_LEN);
+        axis_device_unknown(&N[1].d, 12345, &a, T + 181 * S, &o);
+        CHECK(o.len == 0); // later than any old session can live: silent again
+    }
+
+    // 21. path set (D008): B has two addresses. Probes validate both; with path 0 cut A moves
+    // to path 1 within about 1 s, with no handshake; both ends follow; path 0 comes back
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    {
+        axis_endpoint e2 = ep2_of(1);
+        CHECK(axis_device_add_path(&N[0].d, peer_of(0, 1), &e2) == 0);
+    }
+    send_data(0, 1), deliver();
+    CHECK(send_data(0, 1));
+    deliver();
+    for (int k = 0; k < 20; k++) T += S / 10, settle();
+    {
+        axis_dpeer *p = peer_of(0, 1);
+        axis_endpoint pri, sec, e1 = ep_of(1), e2 = ep2_of(1);
+        CHECK(axis_device_paths(&N[0].d, p, 1, &pri, &sec) == 2 && eq(&pri, &e1) && eq(&sec, &e2));
+        uint64_t hs = p->handshakes;
+        cut[0] = 1;
+        int k = 0;
+        for (; k < 20; k++) {
+            T += S / 10, settle();
+            if (axis_device_paths(&N[0].d, p, 0, &pri, &sec) && eq(&pri, &e2)) break;
+        }
+        CHECK(k < 12); // moved within 1.2 s
+        CHECK(p->handshakes == hs && p->switches == 1);
+        uint64_t got = N[1].got_data;
+        CHECK(send_data(0, 1));
+        deliver();
+        CHECK(N[1].got_data == got + 1);
+        got = N[0].got_data;
+        CHECK(send_data(1, 0)); // B answers by path 1 too: it heard A from there
+        deliver();
+        CHECK(N[0].got_data == got + 1);
+        cut[0] = 0;
+        for (int i = 0; i < 10; i++) T += S / 10, settle();
+        CHECK(axis_device_paths(&N[0].d, p, 1, &pri, &sec) == 2); // probes revived path 0
     }
 
     // 8. unknown identity: a node B never heard of is refused

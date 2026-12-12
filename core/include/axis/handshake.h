@@ -18,10 +18,12 @@
 #define AXIS_MSG_RESP 2
 #define AXIS_MSG_COOKIE 3
 #define AXIS_MSG_CONF 5
+#define AXIS_MSG_RESET 6 // D008: type || version || 0 0 || receiver index || token (16)
 #define AXIS_HS1_LEN 1224
 #define AXIS_HS2_LEN 1220
 #define AXIS_HS3_LEN 196
 #define AXIS_COOKIE_LEN 48
+#define AXIS_RESET_LEN 24
 #define AXIS_BISCUIT_LEN 56
 #define AXIS_HS1_MAC1 1192 // mac1 / mac2 offsets (each 16 bytes; mac2 = mac1 + 16)
 #define AXIS_HS2_MAC1 1188

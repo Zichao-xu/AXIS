@@ -56,6 +56,76 @@ static void set_ep(axis_dpeer *p, const axis_endpoint *from) {
     if (from && from->len <= AXIS_ENDPOINT_MAX) p->ep = *from, p->have_ep = 1;
 }
 
+// ---------------- paths (D008) ----------------
+
+static int ep_eq(const axis_endpoint *a, const axis_endpoint *b) { return a->len == b->len && !memcmp(a->b, b->b, a->len); }
+
+static axis_path *path_find(axis_dpeer *p, const axis_endpoint *e) {
+    for (int i = 0; i < AXIS_PATHS; i++)
+        if (p->path[i].state && ep_eq(&p->path[i].ep, e)) return &p->path[i];
+    return NULL;
+}
+
+// e as a path of p: found, else a free entry, else the least recently heard learned path that is
+// not up. NULL if every entry is configured or up.
+static axis_path *path_add(axis_dpeer *p, const axis_endpoint *e, int cfg, uint64_t now) {
+    axis_path *v = path_find(p, e);
+    if (v || e->len > AXIS_ENDPOINT_MAX) return v;
+    for (int i = 0; i < AXIS_PATHS; i++) {
+        axis_path *q = &p->path[i];
+        if (!q->state) { v = q; break; }
+        if (!q->cfg && q->state != AXIS_PATH_UP && (!v || q->seen_ns < v->seen_ns)) v = q;
+    }
+    if (!v) return NULL;
+    memset(v, 0, sizeof *v);
+    v->ep = *e, v->state = AXIS_PATH_CAND, v->cfg = (uint8_t)cfg, v->seen_ns = now;
+    return v;
+}
+
+// the best live path other than `not` (lowest smoothed RTT)
+static axis_path *path_best(axis_dpeer *p, const axis_endpoint *not) {
+    axis_path *b = NULL;
+    for (int i = 0; i < AXIS_PATHS; i++) {
+        axis_path *q = &p->path[i];
+        if (q->state == AXIS_PATH_UP && !(not && ep_eq(&q->ep, not)) && (!b || q->srtt_ns < b->srtt_ns)) b = q;
+    }
+    return b;
+}
+
+// where the device's own messages go: the peer's latest address unless that path is down
+static const axis_endpoint *dest(axis_dpeer *p) {
+    axis_path *q = path_find(p, &p->ep), *b;
+    if (q && q->state == AXIS_PATH_DOWN && (b = path_best(p, NULL))) return &b->ep;
+    return &p->ep;
+}
+
+static axis_slot *slot_of(axis_keypair *kp) { return (axis_slot *)((char *)kp - offsetof(axis_slot, kp)); }
+
+static void token_of(const axis_device *d, uint32_t idx, uint8_t t[16]) {
+    uint8_t m[4] = {(uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)(idx >> 16), (uint8_t)(idx >> 24)};
+    uint8_t full[32];
+    axis_hmac(full, d->reset_key, 32, m, 4, NULL, 0);
+    memcpy(t, full, 16);
+}
+
+// a control frame sealed under s on lane 0: payload = 0 || kind || body
+static void frame_out(axis_slot *s, const axis_endpoint *to, uint8_t kind, const uint8_t *body, size_t n, axis_out *out) {
+    uint8_t *pl = out->msg + AXIS_HDR_LEN;
+    pl[0] = 0, pl[1] = kind;
+    memcpy(pl + 2, body, n);
+    axis_buf b = {out->msg, (uint32_t)(n + 2), sizeof out->msg};
+    out->len = axis_seal_batch_on(&s->kp, &s->ctl, 0, &b, 1) ? b.len : 0;
+    out->to = *to, out->peer = s->peer;
+}
+
+enum { FR_TOKEN = 1, FR_PROBE = 2, FR_PROBE_ACK = 3 };
+
+static void token_out(axis_device *d, axis_slot *s, const axis_endpoint *to, axis_out *out) {
+    uint8_t t[16];
+    token_of(d, s->kp.local_index, t);
+    frame_out(s, to, FR_TOKEN, t, 16, out);
+}
+
 static void rotate_cookie_secret(axis_device *d, uint64_t now) {
     if (d->cookie_secret_ns && now - d->cookie_secret_ns < AXIS_COOKIE_SECRET_LIFE_NS) return;
     axis_randombytes(d->cookie_secret, 32);
@@ -152,7 +222,7 @@ static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1, u
 static void resend(axis_dpeer *p, uint64_t now, axis_out *out) { // last msg1 / msg3, mac2 refreshed
     put_mac2(p, p->last_msg, p->last_mac1 + 16, now);
     memcpy(out->msg, p->last_msg, p->last_len);
-    out->to = p->ep, out->len = p->last_len, out->peer = p;
+    out->to = *dest(p), out->len = p->last_len, out->peer = p;
     p->last_sent_ns = now;
 }
 
@@ -169,7 +239,7 @@ static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out)
     remember(p, m, AXIS_HS1_LEN, AXIS_HS1_MAC1, now);
     if (!p->attempt_start_ns) p->attempt_start_ns = now ? now : 1;
     memcpy(out->msg, m, AXIS_HS1_LEN);
-    out->to = p->ep, out->len = AXIS_HS1_LEN, out->peer = p;
+    out->to = *dest(p), out->len = AXIS_HS1_LEN, out->peer = p;
 }
 
 // the responder's confirmation: an empty data packet under the new key
@@ -187,6 +257,7 @@ int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers) {
     if (axis_identity_init(&d->id, priv)) return -1;
     axis_hash(d->cookie_key, "cookie--", 8, d->id.pub, 32);
     axis_randombytes((uint8_t *)&d->cookie_nonce, sizeof d->cookie_nonce);
+    axis_hmac(d->reset_key, d->id.priv, 32, (const uint8_t *)"AXIS reset token", 16, NULL, 0); // clamped key
     d->maxpeers = max_peers;
     d->peers = calloc(max_peers ? max_peers : 1, sizeof *d->peers);
     size_t need = (max_peers + 1) * (AXIS_PEER_SLOTS + 1) * 2, cap = 64;
@@ -255,7 +326,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         put_mac2(p, m3, AXIS_HS3_MAC1 + 16, now);
         remember(p, m3, AXIS_HS3_LEN, AXIS_HS3_MAC1, now);
         memcpy(out->msg, m3, AXIS_HS3_LEN);
-        out->to = p->ep, out->len = AXIS_HS3_LEN, out->peer = p;
+        out->to = *dest(p), out->len = AXIS_HS3_LEN, out->peer = p;
         return NULL; // msg2 is not authenticated: nothing about the peer is confirmed yet
     }
     if (t == AXIS_MSG_CONF) {
@@ -279,10 +350,30 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         axis_slot *s = install(d, p, &k, now, 0);
         axis_wipe(&k, sizeof k);
         if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
-        p->prev = p->cur, p->cur = s; // the initiator proved it holds the key
-        set_ep(p, from);              // authenticated
+        p->prev = p->cur, p->cur = s, p->token_due = 1; // the initiator proved it holds the key
+        set_ep(p, from);                                // authenticated
         confirm(s, from, out);
         return p;
+    }
+    if (t == AXIS_MSG_RESET) { // the peer lost the session we address with this index (D008)
+        uint32_t idx = le32(msg + 4);
+        for (size_t i = 0; i < d->npeers; i++) {
+            axis_dpeer *p = &d->peers[i];
+            for (int k = 0; k < AXIS_PEER_SLOTS; k++) {
+                axis_slot *s = &p->slots[k];
+                if (!s->in_use || !s->have_token || s->kp.remote_index != idx || axis_ct_compare(s->peer_token, msg + 8, 16)) continue;
+                // proven by the token it gave us under the session key: forget its keys, start over now
+                p->cur = p->prev = p->next = NULL;
+                for (int j = 0; j < AXIS_PEER_SLOTS; j++)
+                    if (p->slots[j].in_use && !held(&p->slots[j])) slot_wipe(d, &p->slots[j]);
+                cancel_pending(d, p);
+                p->conf_pending = 0, p->attempt_start_ns = 0, p->unanswered_ns = 0;
+                initiate(d, p, now, out);
+                *rc = AXIS_HS_OK;
+                return p;
+            }
+        }
+        return *rc = AXIS_HS_ESTATE, NULL;
     }
     if (t == AXIS_MSG_COOKIE) { // unauthenticated by design: changes nothing but our next mac2
         axis_index_entry *e = ix_find(d, le32(msg + 4));
@@ -315,10 +406,7 @@ axis_keypair *axis_device_rx(axis_device *d, uint32_t idx, uint64_t now, axis_dp
     return &s->kp;
 }
 
-void axis_keypair_put(axis_keypair *kp) {
-    axis_slot *s = (axis_slot *)((char *)kp - offsetof(axis_slot, kp));
-    atomic_fetch_sub_explicit(&s->refs, 1, memory_order_release);
-}
+void axis_keypair_put(axis_keypair *kp) { atomic_fetch_sub_explicit(&slot_of(kp)->refs, 1, memory_order_release); }
 
 static void maintain(axis_device *d, uint64_t now) {
     if (d->biscuits.key_ns) axis_biscuits_rotate(&d->biscuits, now); // a biscuit key lives <= 2 x 120 s
@@ -337,12 +425,19 @@ static void maintain(axis_device *d, uint64_t now) {
 }
 
 void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const axis_endpoint *from, uint64_t now, int data) {
-    if (from) set_ep(p, from); // NULL: confirm only, the source address is not the peer's (D007 lanes >= 1)
-    p->unanswered_ns = 0;      // the peer is alive
+    if (from) { // NULL: confirm only, the source address is not the peer's (D007 lanes >= 1)
+        set_ep(p, from);
+        axis_path *q = path_add(p, from, 0, now); // an authenticated source is a live path, as in
+        if (q) {                                  // WireGuard's roaming; only probes revive a down one
+            if (q->state == AXIS_PATH_CAND) q->state = AXIS_PATH_UP;
+            q->seen_ns = now;
+        }
+    }
+    p->unanswered_ns = 0; // the peer is alive
     if (data) p->last_rx_data_ns = now ? now : 1;
     if (p->next && &p->next->kp == kp) { // the responder answered under the new key: confirmed
         p->prev = p->cur, p->cur = p->next, p->next = NULL;
-        p->conf_pending = 0, p->attempt_start_ns = 0;
+        p->conf_pending = 0, p->attempt_start_ns = 0, p->token_due = 1;
     }
 }
 
@@ -367,29 +462,61 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
     return c ? &c->kp : NULL;
 }
 
-static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
-    out->len = 0;
+// probes on every path while p has two or more (D008): RTT, validation, loss
+static void probe_paths(axis_dpeer *p, axis_slot *c, uint64_t now, axis_emit emit, void *ctx) {
+    int n = 0;
+    for (int i = 0; i < AXIS_PATHS; i++) n += p->path[i].state != AXIS_PATH_NONE;
+    if (n < 2) return;
+    for (int i = 0; i < AXIS_PATHS; i++) {
+        axis_path *q = &p->path[i];
+        if (!q->state) continue;
+        uint64_t to = q->srtt_ns ? 3 * q->srtt_ns : AXIS_PROBE_TIMEOUT_NEW_NS;
+        if (q->probe_ns && now - q->probe_ns >= (to > AXIS_PROBE_TIMEOUT_MIN_NS ? to : AXIS_PROBE_TIMEOUT_MIN_NS)) {
+            q->probe_ns = 0, q->lost++;
+            if (q->lost >= AXIS_PROBE_LOST && q->state == AXIS_PATH_UP) {
+                q->state = AXIS_PATH_DOWN;
+                if (ep_eq(&q->ep, &p->ep)) p->switches++;
+            }
+            if (q->lost >= AXIS_PATH_FORGET && !q->cfg) { q->state = AXIS_PATH_NONE; continue; }
+        }
+        if (!q->probe_ns && now >= q->next_ns) {
+            axis_out o;
+            axis_randombytes((uint8_t *)&q->probe_id, 8);
+            frame_out(c, &q->ep, FR_PROBE, (const uint8_t *)&q->probe_id, 8, &o);
+            q->probe_ns = now ? now : 1, q->next_ns = now + AXIS_PROBE_NS;
+            emit(ctx, &o);
+        }
+    }
+}
+
+static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_emit emit, void *ctx) {
+    axis_out o;
+    o.len = 0;
     if (!p->hs.stage && !p->conf_pending) { // no handshake in flight: liveness of the current key
         if (!p->have_ep) return;
         axis_slot *c = alive(p->cur, now) ? p->cur : NULL;
+        if (c) probe_paths(p, c, now, emit, ctx);
+        if (c && p->token_due) token_out(d, c, dest(p), &o), emit(ctx, &o), p->token_due = 0, p->last_tx_ns = now, o.len = 0;
         if (p->keepalive_ns && now - p->last_tx_ns >= p->keepalive_ns) {
             // persistent keepalive behaves like data: no key (or a key due for rekey) => handshake
             if (!c || (c->we_initiated && now - c->born_ns >= AXIS_REKEY_AFTER_TIME_NS) || now - c->born_ns >= AXIS_TAKEOVER_TIME_NS) {
-                initiate(d, p, now, out);
-                if (out->len) { p->last_tx_ns = now; return; }
+                initiate(d, p, now, &o);
+                if (o.len) { p->last_tx_ns = now; emit(ctx, &o); return; }
             }
-            if (c) { confirm(c, &p->ep, out), p->last_tx_ns = now; return; }
+            if (c) token_out(d, c, dest(p), &o), p->last_tx_ns = now, emit(ctx, &o);
             return;
         }
         if (!c) return;
         if (p->unanswered_ns && now - p->unanswered_ns >= AXIS_KEEPALIVE_NS + AXIS_REKEY_TIMEOUT_NS) {
             p->unanswered_ns = 0; // data went out for 15 s and nothing came back: new handshake
-            initiate(d, p, now, out);
+            initiate(d, p, now, &o);
+            emit(ctx, &o);
             return;
         }
         if (p->last_rx_data_ns > p->last_tx_ns && now - p->last_rx_data_ns >= AXIS_KEEPALIVE_NS) {
-            confirm(c, &p->ep, out); // passive keepalive: not data, so it arms no dead-peer timer
+            token_out(d, c, dest(p), &o); // passive keepalive (carrying our token): not data, arms no timer
             p->last_tx_ns = now;
+            emit(ctx, &o);
         }
         return;
     }
@@ -399,15 +526,61 @@ static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out
         p->conf_pending = 0, p->attempt_start_ns = 0;
         return;
     }
-    if (p->conf_pending) resend(p, now, out); // msg3 lost, or its confirmation lost
-    else initiate(d, p, now, out);           // no msg2: a fresh msg1
+    if (p->conf_pending) resend(p, now, &o); // msg3 lost, or its confirmation lost
+    else initiate(d, p, now, &o);           // no msg2: a fresh msg1
+    emit(ctx, &o);
 }
 
 void axis_device_tick(axis_device *d, uint64_t now, axis_emit emit, void *ctx) {
+    if (!d->start_ns) d->start_ns = now ? now : 1;
     maintain(d, now);
-    for (size_t i = 0; i < d->npeers; i++) {
-        axis_out o;
-        peer_tick(d, &d->peers[i], now, &o);
-        if (o.len) emit(ctx, &o);
-    }
+    for (size_t i = 0; i < d->npeers; i++) peer_tick(d, &d->peers[i], now, emit, ctx);
+}
+
+int axis_device_add_path(axis_device *d, axis_dpeer *p, const axis_endpoint *ep) {
+    (void)d;
+    return path_add(p, ep, 1, 0) ? 0 : -1;
+}
+
+int axis_device_paths(axis_device *d, axis_dpeer *p, int dup, axis_endpoint *pri, axis_endpoint *sec) {
+    (void)d;
+    if (!p->have_ep) return 0;
+    *pri = *dest(p);
+    axis_path *b = dup ? path_best(p, pri) : NULL;
+    if (b) *sec = b->ep;
+    return b ? 2 : 1;
+}
+
+void axis_device_frame(axis_device *d, axis_dpeer *p, axis_keypair *kp, const uint8_t *f, size_t len, const axis_endpoint *from,
+                       uint64_t now, axis_out *out) {
+    (void)d;
+    out->len = 0;
+    if (!axis_is_frame(f, len)) return;
+    axis_slot *s = slot_of(kp);
+    axis_path *q = from ? path_add(p, from, 0, now) : NULL; // probes travel every path: learn it, do not roam to it
+    if (q && q->state == AXIS_PATH_CAND) q->state = AXIS_PATH_UP;
+    if (q) q->seen_ns = now;
+    if (f[1] == FR_TOKEN && len == 18) memcpy(s->peer_token, f + 2, 16), s->have_token = 1;
+    else if (f[1] == FR_PROBE && len == 10 && from) frame_out(s, from, FR_PROBE_ACK, f + 2, 8, out); // answer on the path it came by
+    else if (f[1] == FR_PROBE_ACK && len == 10)
+        for (int i = 0; i < AXIS_PATHS; i++) {
+            q = &p->path[i];
+            if (!q->state || !q->probe_ns || memcmp(&q->probe_id, f + 2, 8)) continue;
+            uint64_t rtt = now - q->probe_ns ? now - q->probe_ns : 1;
+            q->srtt_ns = q->srtt_ns ? (7 * q->srtt_ns + rtt) / 8 : rtt;
+            q->probe_ns = 0, q->lost = 0, q->state = AXIS_PATH_UP, q->seen_ns = now;
+        }
+}
+
+void axis_device_unknown(axis_device *d, uint32_t idx, const axis_endpoint *from, uint64_t now, axis_out *out) {
+    out->len = 0;
+    if (!d->start_ns) d->start_ns = now ? now : 1;
+    if (now - d->start_ns >= AXIS_RESET_WINDOW_NS || !from) return; // after that no old session can exist: stay silent
+    if (now - d->reset_ns >= 1000000000ULL) d->reset_ns = now, d->reset_n = 0;
+    if (++d->reset_n > 100) return; // per second
+    uint8_t *r = out->msg;
+    r[0] = AXIS_MSG_RESET, r[1] = AXIS_PROTOCOL_VERSION, r[2] = r[3] = 0;
+    r[4] = (uint8_t)idx, r[5] = (uint8_t)(idx >> 8), r[6] = (uint8_t)(idx >> 16), r[7] = (uint8_t)(idx >> 24);
+    token_of(d, idx, r + 8);
+    out->len = AXIS_RESET_LEN, out->to = *from, out->peer = NULL;
 }

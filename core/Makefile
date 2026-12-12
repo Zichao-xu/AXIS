@@ -78,7 +78,7 @@ test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(O
 	$(OUT)/test_offload
 	$(OUT)/test_hs
 	$(OUT)/test_device
-	$(OUT)/test_vectors ../docs/spec/axis-v1-vectors.txt
+	$(OUT)/test_vectors ../docs/spec/axis-v2-vectors.txt
 
 clean:
 	rm -rf $(OUT)

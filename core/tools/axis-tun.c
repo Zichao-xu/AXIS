@@ -10,12 +10,14 @@
 //
 //   axis-tun genkey FILE      # new identity: private key to FILE (0600), prints the public key
 //   axis-tun pubkey FILE      # prints the public key of FILE
-//   axis-tun -k FILE -K PUB[@HOST:PORT][=PREFIX[,PREFIX...]] [-K ...] [-s PSK_FILE] [-l PORT]
-//            [-L] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP
+//   axis-tun -k FILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSK_FILE]
+//            [-l PORT] [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP
 //     HOST may be [IPv6]; sockets are dual-stack. -L: always "under load" (forces cookies).
 //     -j / -c: lanes / crypto workers (default from the core count). -A: persistent keepalive.
 //     Each PREFIX other than a default route gets a route into the tunnel unless one exists
-//     (the LAN we are on keeps its own). HOST is looked up again while handshakes stall.
+//     (the LAN we are on keeps its own). The first HOST is looked up again while handshakes
+//     stall. Several HOST:PORT are paths to the peer (D008): probed, and traffic moves off one
+//     that goes down; small packets also go on a second live path unless -d.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -58,6 +60,7 @@
 #define ADD(x, v) __atomic_fetch_add(&(x), (v), __ATOMIC_RELAXED) // stats shared by threads
 #define ST_CONTROL 200 // a handshake / cookie message, consumed
 #define ST_SPOOF 201   // authenticated, but the inner source belongs to another peer (spec 8.6)
+#define DUP_MAX (256 + AXIS_OVERHEAD) // D008: packets up to this wire size also go on a second path
 
 static volatile sig_atomic_t g_stop;
 static volatile int g_pool_stop;
@@ -68,18 +71,18 @@ typedef struct {
     axis_device dev;
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
-    int npeers, force_load, offload, gso, gro;
+    int npeers, force_load, offload, gso, gro, dup;
     int L, C;            // lanes, crypto workers
     int tfq[MAXL], rs[MAXL], ss[MAXL]; // per lane: TUN queue, receiving socket, sending socket
     int us;              // handshakes, cookies, keepalives and lane 0 leave from here
     uint64_t load_t0, load_n, load_limit, last_tick;
     const char *host[16]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
-    uint64_t resolved_ns[16];
+    uint64_t resolved_ns[16], switches[16];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
-        ck_sent, ck_rx, rx_spoof;
+        ck_sent, ck_rx, rx_spoof, tx_dup, rx_dup, resets;
 } tun_ctx;
 
-typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to; size_t off, n; } run_t;
+typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to, dup; int has_dup; size_t off, n; } run_t;
 
 // ---------------------------------------------------------------------------------------
 // platform: TUN, interface, sockets, and the four I/O calls. Nothing else differs.
@@ -158,9 +161,9 @@ typedef struct {
     rxio io;
 } rxjob;
 
-static int wait_in(int fd) {
+static int wait_in(int fd, int ms) {
     struct pollfd p = {.fd = fd, .events = POLLIN};
-    int r = poll(&p, 1, 500);
+    int r = poll(&p, 1, ms);
     if (r < 0 && errno != EINTR) die("poll");
     return r > 0;
 }
@@ -523,6 +526,7 @@ static void send_out(void *ctx, const axis_out *o) {
     if (!o->len) return;
     if (sendto(c->us, o->msg, o->len, 0, (const struct sockaddr *)o->to.b, o->to.len) < 0) ADD(c->tx_drop, 1);
     if (o->len == AXIS_HS1_LEN) ADD(c->hs_sent, 1);
+    if (o->len == AXIS_RESET_LEN) ADD(c->resets, 1);
 }
 
 // inner destination -> peer index by longest prefix (-1: no route)
@@ -535,19 +539,22 @@ static int route(tun_ctx *c, const uint8_t *ip, uint32_t len) {
 // the authenticating peer owns
 static void source_check(tun_ctx *c, axis_dpeer *p, axis_buf *b, uint8_t *st, size_t n) {
     for (size_t i = 0; i < n; i++)
-        if (st[i] == AXIS_OK && b[i].len && axis_aip_lookup(&c->aip, b[i].data + AXIS_HDR_LEN, b[i].len, 1) != p)
+        if (st[i] == AXIS_OK && b[i].len && !axis_is_frame(b[i].data + AXIS_HDR_LEN, b[i].len) &&
+            axis_aip_lookup(&c->aip, b[i].data + AXIS_HDR_LEN, b[i].len, 1) != p)
             st[i] = ST_SPOOF, ADD(c->rx_spoof, 1);
 }
 
-// keypair (holding a reference) and endpoint for sending to peer i; may start a handshake
-static axis_keypair *peer_tx(tun_ctx *c, int i, struct sockaddr_in6 *to) {
+// keypair (holding a reference) and paths for sending to peer i; may start a handshake
+static axis_keypair *peer_tx(tun_ctx *c, int i, run_t *u) {
     axis_out o;
+    axis_endpoint pri, sec;
     pthread_mutex_lock(&c->smu);
     axis_dpeer *p = &c->dev.peers[i];
     axis_keypair *kp = axis_device_tx(&c->dev, p, now_ns(), &o);
-    int have = p->have_ep;
-    if (have) memcpy(to, p->ep.b, sizeof *to);
+    int have = axis_device_paths(&c->dev, p, c->dup, &pri, &sec);
     pthread_mutex_unlock(&c->smu);
+    if (have) memcpy(&u->to, pri.b, sizeof u->to);
+    if ((u->has_dup = have == 2)) memcpy(&u->dup, sec.b, sizeof u->dup);
     send_out(c, &o);
     if (kp && !have) axis_keypair_put(kp), kp = NULL;
     return kp;
@@ -627,12 +634,22 @@ static void reresolve(tun_ctx *c, uint64_t now) {
     }
 }
 
-static void ticks(tun_ctx *c) { // once a second: rotation, erasure, retries, keepalives
+static void ticks(tun_ctx *c) { // 10 Hz: rotation, erasure, retries, keepalives, path probes (D008)
     uint64_t now = now_ns();
-    if (now - c->last_tick < 1000000000ULL) return;
+    if (now - c->last_tick < 100000000ULL) return;
     c->last_tick = now;
     pthread_mutex_lock(&c->smu);
     axis_device_tick(&c->dev, now, send_out, c);
+    for (int i = 0; i < c->npeers; i++) {
+        axis_dpeer *p = &c->dev.peers[i];
+        if (p->switches == c->switches[i]) continue;
+        c->switches[i] = p->switches;
+        char a[INET6_ADDRSTRLEN] = "?";
+        const struct sockaddr_in6 *sa = (const void *)p->ep.b;
+        inet_ntop(AF_INET6, &sa->sin6_addr, a, sizeof a);
+        fprintf(stderr, "axis-tun: peer %d: path to %s port %d down, traffic moved (%llu switches)\n", i, a, ntohs(sa->sin6_port),
+                (unsigned long long)p->switches);
+    }
     pthread_mutex_unlock(&c->smu);
     reresolve(c, now);
 }
@@ -704,6 +721,13 @@ static void tx_deliver(pjob *h) {
         uint64_t by = 0;
         for (size_t i = 0; i < u->n; i++) by += j->bufs[u->off + i].len;
         udp_send(c, j, c->ss[j->lane], &u->to, j->bufs + u->off, u->n);
+        if (u->has_dup) { // small packets once more on a second live path; the receiver's replay window drops the later copy
+            axis_buf small[TXSEGS];
+            size_t k = 0;
+            for (size_t i = 0; i < u->n; i++)
+                if (j->bufs[u->off + i].len <= DUP_MAX) small[k++] = j->bufs[u->off + i];
+            if (k) udp_send(c, j, c->ss[j->lane], &u->dup, small, k), ADD(c->tx_dup, k);
+        }
         axis_keypair_put(u->kp);
         ADD(c->tx_pk, u->n), ADD(c->tx_by, by);
     }
@@ -720,7 +744,7 @@ static void *tx_source(void *arg) {
     pring *r = &g_txr[l].r;
     PROF_START();
     while (!g_stop) {
-        int ready = wait_in(c->tfq[l]);
+        int ready = wait_in(c->tfq[l], 500);
         PROF_LAP(PS_WAIT, 0);
         if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
         txjob *j = (txjob *)pring_acquire(r);
@@ -742,7 +766,7 @@ static void *tx_source(void *arg) {
                 if (j->peer[i] == pi) j->bufs[m++] = (axis_buf){j->mem[i], j->lens[i], BUFSZ};
             if (m == off) continue;
             run_t *u = &j->run[j->nruns];
-            u->kp = peer_tx(c, pi, &u->to);
+            u->kp = peer_tx(c, pi, u);
             if (!u->kp) { ADD(c->tx_nokey, m - off); m = off; continue; }
             u->off = off, u->n = m - off;
             j->nruns++;
@@ -771,18 +795,36 @@ static void rx_deliver(pjob *h) {
     for (size_t k = 0; k < j->nruns; k++) { // allowed IPs, key confirmation, roaming, liveness
         run_t *u = &j->run[k];
         source_check(c, u->dp, j->bufs + u->off, j->st + u->off, u->n);
-        size_t last = SIZE_MAX;
+        size_t last = SIZE_MAX, any = 0;
         int data = 0;
-        for (size_t i = u->off; i < u->off + u->n; i++)
-            if (j->st[i] == AXIS_OK) last = i, data |= j->bufs[i].len > 0;
-        if (last != SIZE_MAX) {
+        axis_out fo[8];
+        size_t nf = 0;
+        uint64_t now = now_ns();
+        for (size_t i = u->off; i < u->off + u->n; i++) {
+            if (j->st[i] == AXIS_EREPLAY) j->st[i] = ST_CONTROL, ADD(c->rx_dup, 1); // the later copy of a duplicate (or a replay)
+            if (j->st[i] != AXIS_OK) continue;
+            any = 1;
+            if (axis_is_frame(j->bufs[i].data + AXIS_HDR_LEN, j->bufs[i].len)) { // tokens, probes (D008)
+                axis_endpoint f;
+                ep_of(&f, &j->from[j->src[i]]);
+                pthread_mutex_lock(&c->smu);
+                axis_device_frame(&c->dev, u->dp, u->kp, j->bufs[i].data + AXIS_HDR_LEN, j->bufs[i].len, &f, now, &fo[nf]);
+                pthread_mutex_unlock(&c->smu);
+                if (fo[nf].len && nf < 7) nf++;
+                j->st[i] = ST_CONTROL;
+                continue;
+            }
+            last = i, data |= j->bufs[i].len > 0;
+        }
+        if (any) {
             axis_endpoint e;
-            ep_of(&e, &j->from[j->src[last]]);
-            int lane0 = j->bufs[last].data[15] == 0; // lanes >= 1 come from ephemeral ports (spec 8.5)
+            int lane0 = last != SIZE_MAX && j->bufs[last].data[15] == 0; // lanes >= 1 come from ephemeral ports (spec 8.5)
+            if (lane0) ep_of(&e, &j->from[j->src[last]]);
             pthread_mutex_lock(&c->smu);
-            axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL, now_ns(), data);
+            axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL, now, data);
             pthread_mutex_unlock(&c->smu);
         }
+        for (size_t f = 0; f < nf; f++) send_out(c, &fo[f]);
         axis_keypair_put(u->kp);
     }
     PROF_LAP(PS_CHECK, 0);
@@ -812,7 +854,7 @@ static void *rx_source(void *arg) {
     PROF_START();
     while (!g_stop) {
         if (r == 0) ticks(c);
-        int ready = wait_in(c->rs[r]);
+        int ready = wait_in(c->rs[r], r ? 500 : 100); // source 0 also runs the device ticks
         PROF_LAP(PS_WAIT, 0);
         if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
         rxjob *j = (rxjob *)pring_acquire(ring);
@@ -838,7 +880,7 @@ static void *rx_source(void *arg) {
             uint32_t idx, x;
             if (t != AXIS_MSG_DATA || axis_peek_index(j->bufs[i].data, j->bufs[i].len, &idx)) {
                 j->st[i] = AXIS_EFORMAT;
-                if (t == AXIS_MSG_HELLO || t == AXIS_MSG_RESP || t == AXIS_MSG_CONF || t == AXIS_MSG_COOKIE)
+                if (t == AXIS_MSG_HELLO || t == AXIS_MSG_RESP || t == AXIS_MSG_CONF || t == AXIS_MSG_COOKIE || t == AXIS_MSG_RESET)
                     control_in(c, j->bufs[i].data, j->bufs[i].len, &j->from[j->src[i]], now), j->st[i] = ST_CONTROL;
                 i++;
                 continue;
@@ -853,6 +895,15 @@ static void *rx_source(void *arg) {
                 j->run[j->nruns++] = (run_t){.kp = kp, .dp = dp, .off = i, .n = e - i};
             } else {
                 if (kp) axis_keypair_put(kp);
+                else { // a session we do not know: maybe ours before a restart (D008)
+                    axis_endpoint f;
+                    axis_out o;
+                    ep_of(&f, &j->from[j->src[i]]);
+                    pthread_mutex_lock(&c->smu);
+                    axis_device_unknown(&c->dev, idx, &f, now, &o);
+                    pthread_mutex_unlock(&c->smu);
+                    send_out(c, &o);
+                }
                 for (size_t k = i; k < e; k++) j->st[k] = AXIS_EINDEX;
             }
             i = e;
@@ -894,7 +945,8 @@ int main(int argc, char **argv) {
     char *routes[64];
     int nr = 0;
     int lport = 0, opt, np = 0, lanes = 0, pool = -1, keepalive = 0;
-    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Lj:c:A:")) != -1) {
+    c.dup = 1;
+    while ((opt = getopt(argc, argv, "k:K:s:l:a:P:Ldj:c:A:")) != -1) {
         if (opt == 'k') keyf = optarg;
         else if (opt == 'K' && np < 16) peers[np++] = optarg;
         else if (opt == 's') pskf = optarg;
@@ -902,14 +954,15 @@ int main(int argc, char **argv) {
         else if (opt == 'a') addr = optarg;
         else if (opt == 'P') paddr = optarg;
         else if (opt == 'L') c.force_load = 1;
+        else if (opt == 'd') c.dup = 0;
         else if (opt == 'j') lanes = atoi(optarg);
         else if (opt == 'c') pool = atoi(optarg);
         else if (opt == 'A') keepalive = atoi(optarg);
     }
     if (!keyf || !np || !addr || !paddr) {
         fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE |\n"
-                        "       -k KEYFILE -K PUB[@HOST:PORT][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT] [-L]\n"
-                        "       [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n");
+                        "       -k KEYFILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT]\n"
+                        "       [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n");
         return 2;
     }
     pthread_mutex_init(&c.smu, NULL);
@@ -918,7 +971,7 @@ int main(int argc, char **argv) {
     if (pskf) load_hex(pskf, psk, 32);
     if (axis_device_init(&c.dev, priv, (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
     axis_wipe(priv, 32);
-    for (int i = 0; i < np; i++) { // PUB[@HOST:PORT][=PREFIX,...]
+    for (int i = 0; i < np; i++) { // PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX,...]
         char spec[256], all[] = "0.0.0.0/0,::/0";
         snprintf(spec, sizeof spec, "%s", peers[i]);
         char *eq = strchr(spec, '='), *at = strchr(spec, '@');
@@ -928,10 +981,20 @@ int main(int argc, char **argv) {
         struct sockaddr_in6 sa;
         axis_endpoint e;
         if (strlen(spec) != 64 || parse_hex(spec, pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
+        char *more = at ? strchr(at, ',') : NULL; // further paths (D008)
+        if (more) *more++ = 0;
         if (at && resolve(at, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, at); return 2; }
         if (at) ep_of(&e, &sa), c.host[i] = strdup(at), c.resolved_ns[i] = now_ns();
         axis_dpeer *dp = axis_device_add_peer(&c.dev, pub, pskf ? psk : NULL, at ? &e : NULL);
         if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
+        if (more) axis_device_add_path(&c.dev, dp, &e);
+        for (char *h = more ? strtok(more, ",") : NULL; h; h = strtok(NULL, ",")) {
+            struct sockaddr_in6 sb;
+            axis_endpoint eb;
+            if (resolve(h, &sb)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
+            ep_of(&eb, &sb);
+            if (axis_device_add_path(&c.dev, dp, &eb)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }
+        }
         dp->keepalive_ns = (uint64_t)keepalive * 1000000000ULL;
         if (!eq && np == 1) eq = all; // the only peer: everything
         for (char *tok = eq ? strtok(eq, ",") : NULL; tok; tok = strtok(NULL, ",")) {
@@ -960,8 +1023,8 @@ int main(int argc, char **argv) {
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
             (unsigned long long)c.load_limit, c.force_load ? " (forced)" : "");
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
-        struct sockaddr_in6 to;
-        axis_keypair *kp = peer_tx(&c, i, &to);
+        run_t u;
+        axis_keypair *kp = peer_tx(&c, i, &u);
         if (kp) axis_keypair_put(kp);
     }
     struct sigaction sa = {.sa_handler = on_sig};
@@ -1001,6 +1064,18 @@ int main(int argc, char **argv) {
     fprintf(stderr, "axis-tun: handshake msgs ok %llu, rejected %llu, initiations sent %llu, keys installed %llu, cookies sent %llu / received %llu, no route %llu, spoofed source %llu\n",
             (unsigned long long)c.hs_ok, (unsigned long long)c.hs_bad, (unsigned long long)c.hs_sent, (unsigned long long)keys,
             (unsigned long long)c.ck_sent, (unsigned long long)c.ck_rx, (unsigned long long)c.tx_noroute, (unsigned long long)c.rx_spoof);
+    fprintf(stderr, "axis-tun: paths: duplicates sent %llu, duplicates dropped %llu, resets sent %llu", (unsigned long long)c.tx_dup,
+            (unsigned long long)c.rx_dup, (unsigned long long)c.resets);
+    for (int i = 0; i < np; i++)
+        for (int k = 0; k < AXIS_PATHS; k++) {
+            axis_path *q = &c.dev.peers[i].path[k];
+            char a[INET6_ADDRSTRLEN] = "?";
+            if (!q->state) continue;
+            inet_ntop(AF_INET6, &((const struct sockaddr_in6 *)(const void *)q->ep.b)->sin6_addr, a, sizeof a);
+            fprintf(stderr, "; peer %d %s %s rtt %.2f ms", i, a, q->state == AXIS_PATH_UP ? "up" : q->state == AXIS_PATH_DOWN ? "down" : "new",
+                    q->srtt_ns / 1e6);
+        }
+    fprintf(stderr, "\n");
     axis_aip_free(&c.aip);
     axis_device_free(&c.dev);
     return 0;

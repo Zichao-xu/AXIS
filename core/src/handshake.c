@@ -11,7 +11,7 @@
 #include "axis/aead.h"
 #include "axis/handshake.h"
 
-static const char CONSTRUCTION[] = "AXIS v1 KEM-first ML-KEM-768 X25519 AES-256-GCM SHA3-256";
+static const char CONSTRUCTION[] = "AXIS v2 KEM-first ML-KEM-768 X25519 AES-256-GCM SHA3-256";
 static const char LABEL_MAC1[] = "mac1----";
 
 // message offsets
@@ -62,6 +62,7 @@ int axis_msg_type(const uint8_t *m, size_t len) {
     if (m[0] == AXIS_MSG_RESP && len == AXIS_HS2_LEN) return AXIS_MSG_RESP;
     if (m[0] == AXIS_MSG_CONF && len == AXIS_HS3_LEN) return AXIS_MSG_CONF;
     if (m[0] == AXIS_MSG_COOKIE && len == AXIS_COOKIE_LEN) return AXIS_MSG_COOKIE;
+    if (m[0] == AXIS_MSG_RESET && len == AXIS_RESET_LEN) return AXIS_MSG_RESET;
     return -1;
 }
 
