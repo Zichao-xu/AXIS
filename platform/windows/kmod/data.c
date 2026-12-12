@@ -89,11 +89,16 @@ static AXIS_TXR *TxRing(AXIS_ADAPTER *A, UCHAR Lane) // allocated on first use
     return R;
 }
 
-// Senders: each packet into its lane's ring (copied under the ring lock, so slots fill in order),
-// then the lane's DPC is queued. The lists complete at once.
+// Senders: each packet into its lane's ring (copied under the ring lock, so slots fill in order).
+// A call with many packets, or one already at DISPATCH_LEVEL (TCP/IP answering from a receive),
+// drains its lanes on this CPU at once: the batch is already formed and no other CPU is woken.
+// A call with a packet or two from an application thread hands its lanes to their DPCs and
+// returns: one WskSendMessages per packet would hold it ~10 us (E020). The lists complete at once.
+#define AXIS_TX_INLINE 8
+
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
 {
-    USHORT Touched = 0;
+    ULONG Count[AXIS_LANES] = { 0 };
     for (NET_BUFFER_LIST *L = Nbls; L; L = NET_BUFFER_LIST_NEXT_NBL(L)) {
         for (NET_BUFFER *B = NET_BUFFER_LIST_FIRST_NB(L); B; B = NET_BUFFER_NEXT_NB(B)) {
             ULONG Len = NET_BUFFER_DATA_LENGTH(B);
@@ -121,13 +126,22 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
                 InterlockedIncrement64(&A->TxDrops); // ring full: the sender is ahead of the wire
                 continue;
             }
-            Touched |= (USHORT)(1u << R->Lane);
+            Count[R->Lane]++;
         }
         NET_BUFFER_LIST_STATUS(L) = NDIS_STATUS_SUCCESS;
     }
-    for (ULONG l = 0; l < AXIS_LANES; l++)
-        if (Touched & (1u << l))
+    BOOLEAN AtDpc = KeGetCurrentIrql() == DISPATCH_LEVEL;
+    for (ULONG l = 0; l < AXIS_LANES; l++) {
+        if (!Count[l])
+            continue;
+        if (AtDpc || Count[l] >= AXIS_TX_INLINE) {
+            KIRQL Old;
+            KeRaiseIrql(DISPATCH_LEVEL, &Old); // per-processor AEAD copy: stay on this CPU
+            TxDrain(A->TxR[l]);
+            KeLowerIrql(Old);
+        } else
             KeInsertQueueDpc(&A->TxR[l]->Dpc, NULL, NULL);
+    }
 }
 
 // A lane's send finished: free its slots once every older send has finished too.
@@ -153,21 +167,16 @@ static NTSTATUS TxSent(PDEVICE_OBJECT Dev, PIRP Irp, PVOID Ctx)
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
 
-// The lane's DPC: everything filled since the last round, sealed in one section and sent in one
-// WskSendMessages (the batch grows with the load).
-_Use_decl_annotations_
-static VOID TxDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+// One round: what was filled since the last, sealed in one section and sent in one WskSendMessages.
+// FALSE if there was nothing to claim or every send is in flight. DISPATCH_LEVEL, drainer only.
+static BOOLEAN TxRound(AXIS_TXR *R)
 {
-    UNREFERENCED_PARAMETER(Dpc);
-    UNREFERENCED_PARAMETER(A1);
-    UNREFERENCED_PARAMETER(A2);
-    AXIS_TXR *R = Ctx;
     AXIS_ADAPTER *A = R->Adapter;
     KeAcquireSpinLockAtDpcLevel(&R->Lock);
     ULONG First = R->Sealed, End = R->Head;
-    if (First == End || R->SendTail - R->SendHead >= AXIS_TXR_IRPS) { // nothing new, or every send in flight
+    if (First == End || R->SendTail - R->SendHead >= AXIS_TXR_IRPS) {
         KeReleaseSpinLockFromDpcLevel(&R->Lock);
-        return;
+        return FALSE;
     }
     R->Sealed = End;
     AXIS_TXR_SEND *S = &R->Send[R->SendTail++ % AXIS_TXR_IRPS];
@@ -213,6 +222,31 @@ static VOID TxDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
     AxisProf(A, AXIS_P_TX_SUBMIT, T1, Sealed);
     InterlockedAdd64(&A->TxPackets, (LONG64)Sealed);
     InterlockedAdd64(&A->TxBytes, Bytes);
+    return TRUE;
+}
+
+// One drainer per lane at a time, so the lane's packets leave in the order they were filled.
+static VOID TxDrain(AXIS_TXR *R) // DISPATCH_LEVEL
+{
+    if (InterlockedCompareExchange(&R->Busy, 1, 0))
+        return; // the drainer at work takes ours too
+    for (;;) {
+        while (TxRound(R)) {}
+        InterlockedExchange(&R->Busy, 0);
+        // a sender may have filled slots after our last round and seen Busy set
+        if (ReadAcquire((LONG *)&R->Head) == ReadAcquire((LONG *)&R->Sealed) || R->SendTail - R->SendHead >= AXIS_TXR_IRPS ||
+            InterlockedCompareExchange(&R->Busy, 1, 0))
+            return;
+    }
+}
+
+_Use_decl_annotations_
+static VOID TxDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+{
+    UNREFERENCED_PARAMETER(Dpc);
+    UNREFERENCED_PARAMETER(A1);
+    UNREFERENCED_PARAMETER(A2);
+    TxDrain(Ctx);
 }
 
 VOID AxisTxRingsFree(AXIS_ADAPTER *A) // the socket is closed: every send has completed

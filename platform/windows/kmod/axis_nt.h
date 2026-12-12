@@ -98,6 +98,7 @@ typedef struct _AXIS_TXR {
     KSPIN_LOCK Lock;
     ULONG Head, Sealed, Tail; // free-running: filled up to Head, claimed for sending up to Sealed, free from Tail
     ULONG SendHead, SendTail; // sends in flight, oldest first
+    volatile LONG Busy;       // a drainer is at work (one at a time keeps the lane in order)
     AXIS_TXR_SEND Send[AXIS_TXR_IRPS];
     USHORT Len[AXIS_TXR_SLOTS];
     WSK_BUF_LIST List[AXIS_TXR_SLOTS]; // by slot: valid while that slot's send is in flight
