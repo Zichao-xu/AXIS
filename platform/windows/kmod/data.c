@@ -280,7 +280,7 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
 // then is skipped (a lost packet). A virtual switch or RSS spreading hands one flow to several
 // CPUs at once and the datagrams arrive interleaved; TCP takes that for loss (measured: every
 // retransmission a DSACKed duplicate). Only the lane's drainer touches this state.
-#define AXIS_GAP_WAIT 2000 // 200 us in 100 ns units (precise interrupt time, high-resolution timer)
+#define AXIS_GAP_WAIT 10000 // 1 ms in 100 ns units (precise interrupt time, high-resolution timer)
 
 static __forceinline LONGLONG Now(VOID)
 {
