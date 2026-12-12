@@ -193,17 +193,30 @@ static int km_family(int fd) {
     return id ? *id : -1;
 }
 
+static const char *km_ifn;
+static void km_cleanup(void) {
+    char cmdline[96];
+    if (!km_ifn) return;
+    snprintf(cmdline, sizeof cmdline, "ip link del %s 2>/dev/null", km_ifn);
+    if (system(cmdline)) {}
+    km_ifn = NULL;
+}
+
 // Runs axis-tun on the kernel data path. The device and its peers are set up already.
-static int kmode_run(tun_ctx *c, int port, const char *addr, const char *paddr, int naddr, char (*addrs)[64], char **routes, int nr) {
+static int kmode_run(tun_ctx *c, const char *name, int port, const char *addr, const char *paddr, int naddr, char (*addrs)[64], char **routes, int nr) {
     kmode k = { .cmd = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC), .ev = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC) };
     if (k.cmd < 0 || k.ev < 0) die("netlink socket");
     if ((k.fam = km_family(k.cmd)) < 0) die("kernel module axis not loaded (platform/linux/kmod)");
-    char cmdline[128], *ifn = c->ifn;
-    for (int n = 0; n < 16 && !k.ifi; n++) { // the first free axisN
-        snprintf(ifn, sizeof c->ifn, "axis%d", n);
-        snprintf(cmdline, sizeof cmdline, "ip link add %s type axis 2>/dev/null", ifn);
-        if (!system(cmdline)) k.ifi = if_nametoindex(ifn);
-    }
+    char cmdline[200], *ifn = c->ifn;
+    // a fixed name, as wg-quick (FILE.conf -> FILE; flags -> axis0): a device of that name left by
+    // an earlier run of ours goes first, so a restarted service takes over its port
+    snprintf(ifn, sizeof c->ifn, "%s", name && *name ? name : "axis0");
+    snprintf(cmdline, sizeof cmdline, "ip link del %s 2>/dev/null; ip link add %s type axis", ifn, ifn);
+    if (!system(cmdline)) k.ifi = if_nametoindex(ifn);
+    km_ifn = ifn;
+    atexit(km_cleanup); // die() exits: the device does not outlive us
+    struct sigaction sa = { .sa_handler = on_sig };
+    sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL); // the loop ends and removes the device
     if (!k.ifi) die("cannot create an axis interface");
     // the event socket registers itself: events come to the port that sent SET_DEV
     axis_kif_dev d = { .port = (uint16_t)(port ? port : 51820), .version = AXIS_KIF_VERSION };
@@ -250,7 +263,6 @@ static int kmode_run(tun_ctx *c, int port, const char *addr, const char *paddr, 
             next_tick = now + 100000000ULL;
         }
     }
-    snprintf(cmdline, sizeof cmdline, "ip link del %s 2>/dev/null", ifn);
-    if (system(cmdline)) {}
+    km_cleanup();
     return 0;
 }

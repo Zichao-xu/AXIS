@@ -46,3 +46,17 @@ Linux: generic netlink (commands as requests, events unicast to the registered s
 ## Cost and limits
 
 Our roaming is learned by the peer from lane-0 frames only (tokens, probes, keepalives), not from data; a moved node is found at its next frame. IPv6 and duplication of small packets follow after acceptance.
+
+## Results, Linux (2026-12-13, VM: kernel 7.0 aarch64, two network namespaces; `platform/linux/kmod/test/kmode-netns.sh`)
+
+Real handshakes from `genkey` identities, no session keys given by hand.
+
+| Check | Result |
+|---|---|
+| kernel mode <-> userspace axis-tun | ping 5/5 |
+| kernel mode <-> kernel mode | ping 5/5, iperf3 13.1 Gb/s |
+| 1000 pings over 207 s (rekey at 120 s, latest handshake 100 s before the end) | 1000/1000, the kernel never lacked a send key (tx_nokey 0) |
+| userspace peer restarted during 50 Hz ping | 280 ms without replies (RESET through a RAW event) |
+| kernel-mode side restarted | 480 ms (device recreated under its fixed name, new handshake) |
+
+The interface takes a fixed name (FILE.conf -> FILE, flags -> axis0, as wg-quick); a device of that name left by an earlier run is replaced; SIGINT / SIGTERM and fatal errors remove it. Not yet: UAPI in kernel mode, IPv6, duplicated small packets, cookie load signal (under_load is 0), several peers tested, hardware.

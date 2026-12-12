@@ -1281,7 +1281,16 @@ int main(int argc, char **argv) {
     }
     c.npeers = np;
 #if defined(__linux__)
-    if (cf.kernel) return kmode_run(&c, cf.port, addr, paddr, cf.naddr, cf.addr, routes, nr); // D011
+    if (cf.kernel) { // D011; the interface is named after the configuration file, as wg-quick
+        char name[16] = "";
+        if (conff) {
+            const char *b = strrchr(conff, '/');
+            snprintf(name, sizeof name, "%s", b ? b + 1 : conff);
+            char *dot = strrchr(name, '.');
+            if (dot) *dot = 0;
+        }
+        return kmode_run(&c, name, cf.port, addr, paddr, cf.naddr, cf.addr, routes, nr);
+    }
 #else
     if (cf.kernel) { fprintf(stderr, "axis-tun: the kernel data path is Linux-only so far\n"); return 2; }
 #endif
