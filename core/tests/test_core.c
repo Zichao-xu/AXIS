@@ -105,7 +105,7 @@ static void test_aead(void) {
         axis_aead_seal(&a, ctr, ad, 16, ct, pt, n, tag);
         CHECK(memcmp(ct, eref, n) == 0 && memcmp(tag, et, 16) == 0);
     }
-    // short packets with every AAD shape the whole-packet path takes (0..16 bytes)
+    // short packets with every AAD shape a packet header can take (0..16 bytes)
     static const size_t als[] = {0, 1, 13, 15, 16};
     for (size_t n = 0; n <= 300; n++)
         for (size_t ai = 0; ai < sizeof als / sizeof *als; ai++) {

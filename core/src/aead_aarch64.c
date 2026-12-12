@@ -5,7 +5,7 @@
 //          whole blocks: it processes 8 blocks per iteration and its setup costs about one
 //          iteration, so it pays from two (M3 Pro: 128 B 37 vs 43 ns, 256 B equal, 1420 B +13%).
 // AXIS_ARM_TIER=1 keeps the 4-way kernel, for tests.
-#if defined(__aarch64__) && !defined(AXIS_AEAD_EVP)
+#if defined(__aarch64__)
 #include <stdlib.h>
 #include <string.h>
 #include <arm_neon.h>
@@ -51,85 +51,19 @@ __attribute__((constructor)) static void detect(void) {
 #endif
 #endif
 
-// primitives for gcm_small.h
-typedef uint8x16_t vec;
-#define U32(x) vreinterpretq_u32_u8(x)
-#define U8(x) vreinterpretq_u8_u32(x)
-static inline vec v_zero(void) { return vdupq_n_u8(0); }
-static inline vec v_xor(vec a, vec b) { return veorq_u8(a, b); }
-static inline vec v_load(const uint8_t *p) { return vld1q_u8(p); }
-static inline void v_store(uint8_t *p, vec v) { vst1q_u8(p, v); }
-static inline vec v_rev(vec x) { x = vrev64q_u8(x); return vextq_u8(x, x, 8); }
-static inline void v_clmul(vec a, vec b, vec *lo, vec *hi) {
-    poly64x2_t A = vreinterpretq_p64_u8(a), B = vreinterpretq_p64_u8(b);
-    vec t00 = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(A, 0), vgetq_lane_p64(B, 0)));
-    vec t11 = vreinterpretq_u8_p128(vmull_high_p64(A, B));
-    vec t01 = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(A, 0), vgetq_lane_p64(B, 1)));
-    vec t10 = vreinterpretq_u8_p128(vmull_p64(vgetq_lane_p64(A, 1), vgetq_lane_p64(B, 0)));
-    vec mid = veorq_u8(t01, t10), z = vdupq_n_u8(0);
-    *lo = veorq_u8(*lo, veorq_u8(t00, vextq_u8(z, mid, 8)));  // mid << 64
-    *hi = veorq_u8(*hi, veorq_u8(t11, vextq_u8(mid, z, 8)));  // mid >> 64
-}
-static inline vec v_reduce(vec lo, vec hi) {
-    vec z = vdupq_n_u8(0);
-    uint32x4_t t3 = U32(lo), t6 = U32(hi);
-    uint32x4_t t7 = vshrq_n_u32(t3, 31), t8 = vshrq_n_u32(t6, 31);
-    t3 = vshlq_n_u32(t3, 1), t6 = vshlq_n_u32(t6, 1);
-    uint32x4_t t9 = U32(vextq_u8(U8(t7), z, 12));   // >> 96
-    t8 = U32(vextq_u8(z, U8(t8), 12));              // << 32
-    t7 = U32(vextq_u8(z, U8(t7), 12));              // << 32
-    t3 = vorrq_u32(t3, t7), t6 = vorrq_u32(vorrq_u32(t6, t8), t9);
-    t7 = veorq_u32(veorq_u32(vshlq_n_u32(t3, 31), vshlq_n_u32(t3, 30)), vshlq_n_u32(t3, 25));
-    t8 = U32(vextq_u8(U8(t7), z, 4));               // >> 32
-    t7 = U32(vextq_u8(z, U8(t7), 4));               // << 96
-    t3 = veorq_u32(t3, t7);
-    uint32x4_t t2 = veorq_u32(veorq_u32(vshrq_n_u32(t3, 1), vshrq_n_u32(t3, 2)), veorq_u32(vshrq_n_u32(t3, 7), t8));
-    return U8(veorq_u32(t6, veorq_u32(t3, t2)));
-}
-static inline vec v_ctr(vec base, uint32_t c) { return U8(vsetq_lane_u32(__builtin_bswap32(c), U32(base), 3)); }
-static inline void v_keys(const void *key, vec rk[15]) {
-    for (int i = 0; i < 15; i++) rk[i] = vld1q_u8((const uint8_t *)key + 16 * i);
-}
-// one fully unrolled body per block count: the blocks stay in registers, and cores with few
-// AES units (Cortex-A73) do no work for empty lanes
-#define AES_R(x, k) x = vaesmcq_u8(vaeseq_u8(x, k))
-#define AES_L(x) x = veorq_u8(vaeseq_u8(x, rk[13]), rk[14])
-static inline void v_aes(const vec rk[15], vec b[4], int n) {
-    vec x0 = b[0], x1 = b[1], x2 = b[2], x3 = b[3];
-    switch (n) {
-    case 1: for (int r = 0; r < 13; r++) AES_R(x0, rk[r]); AES_L(x0); break;
-    case 2: for (int r = 0; r < 13; r++) { AES_R(x0, rk[r]); AES_R(x1, rk[r]); } AES_L(x0); AES_L(x1); break;
-    case 3: for (int r = 0; r < 13; r++) { AES_R(x0, rk[r]); AES_R(x1, rk[r]); AES_R(x2, rk[r]); } AES_L(x0); AES_L(x1); AES_L(x2); break;
-    default: for (int r = 0; r < 13; r++) { AES_R(x0, rk[r]); AES_R(x1, rk[r]); AES_R(x2, rk[r]); AES_R(x3, rk[r]); }
-             AES_L(x0); AES_L(x1); AES_L(x2); AES_L(x3);
-    }
-    b[0] = x0, b[1] = x1, b[2] = x2, b[3] = x3;
-}
-#include "gcm_small.h"
-
-// Longest message for the whole-packet path: J0 plus up to 7 data blocks fill exactly two
-// 4-lane AES groups; one more block adds a third group and the kernels win (M3 Pro, ns,
-// kernels vs whole-packet: 16 B 31 vs 21, 64 B 28 vs 27, 96 B 36 vs 31, 128 B 36 vs 36).
-// Only on the wide cores that also have SHA3 (g_eor3): on the BPI-R4's Cortex-A73 the
-// kernels' Karatsuba GHASH stays ahead (64 B 290 vs 310 ns), so it keeps them.
-#ifndef AXIS_SMALL_MAX
-#define AXIS_SMALL_MAX 112
-#endif
-
 typedef struct {
     struct { uint32_t rd_key[60]; int rounds; } aes; // OpenSSL AES_KEY layout
     // the kernels read H^i at fixed offsets after Xi: Xi | H | Htable
     _Alignas(16) uint8_t xi[16];
     uint64_t h[2];
     uint64_t htable[32];
-    vec hp[GCM_SMALL_POWERS]; // H^1..H^16 for the whole-packet path (gcm_small.h)
 } impl;
 
 _Static_assert(sizeof(impl) <= sizeof(((axis_aead *)0)->opaque), "axis_aead too small");
 #define IMPL(a) ((impl *)(void *)(a)->opaque)
 
 const char *axis_aead_impl(void) {
-    return g_eor3 ? "aarch64 whole-packet <= 112 B, 4-way/8-way eor3 (openssl asm)" : "aarch64 pmull 4-way (openssl asm)";
+    return g_eor3 ? "aarch64 pmull 4-way/8-way eor3 (openssl asm)" : "aarch64 pmull 4-way (openssl asm)";
 }
 
 int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]) {
@@ -143,7 +77,6 @@ int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]) {
     k->h[0] = __builtin_bswap64(hu[0]);
     k->h[1] = __builtin_bswap64(hu[1]);
     gcm_init_v8(k->htable, k->h);
-    gcm_small_init(k->hp, hb);
     return 0;
 }
 
@@ -175,10 +108,6 @@ static void ghash_bytes(impl *k, const uint8_t *p, size_t n) {
 
 static void core(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, uint8_t *out, const uint8_t *in,
                  size_t len, int enc, uint8_t tag[16]) {
-    if (g_eor3 && adlen <= 16 && len <= AXIS_SMALL_MAX) {
-        gcm_small(&k->aes, k->hp, counter, ad, adlen, out, in, len, enc, tag);
-        return;
-    }
     memset(k->xi, 0, 16);
     if (adlen) ghash_bytes(k, ad, adlen);
     size_t full = len & ~(size_t)15;

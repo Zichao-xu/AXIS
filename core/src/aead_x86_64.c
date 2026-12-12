@@ -5,11 +5,9 @@
 //      AVX-512 parts where 512-bit registers downclock)
 //   2  AES-NI + PCLMULQDQ + AVX + MOVBE (Haswell, Zen and later)   OpenSSL stitched aesni-gcm
 //   1  AES-NI + PCLMULQDQ                                           OpenSSL AES-NI CTR + CLMUL GHASH
-// Short packets on every tier take the whole-packet path (gcm_small.h) with AES-NI and
-// PCLMULQDQ: the kernels' per-call setup costs more than the work.
 // Without AES-NI and PCLMULQDQ there is no AEAD: axis_aead_init fails (D001: no software path).
 // AXIS_X86_TIER=1|2|3 lowers the tier, for tests; it never raises it.
-#if defined(__x86_64__) && !defined(AXIS_AEAD_EVP)
+#if defined(__x86_64__)
 #include <immintrin.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,61 +44,13 @@ BSSL(avx512)
 #pragma GCC target("aes,pclmul,sse4.1")
 #endif
 
-// primitives for gcm_small.h
-typedef __m128i vec;
-static inline vec v_zero(void) { return _mm_setzero_si128(); }
-static inline vec v_xor(vec a, vec b) { return _mm_xor_si128(a, b); }
-static inline vec v_load(const uint8_t *p) { return _mm_loadu_si128((const __m128i *)(const void *)p); }
-static inline void v_store(uint8_t *p, vec v) { _mm_storeu_si128((__m128i *)(void *)p, v); }
-static inline vec v_rev(vec x) { return _mm_shuffle_epi8(x, _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)); }
-static inline vec v_ctr(vec base, uint32_t c) { return _mm_insert_epi32(base, (int)__builtin_bswap32(c), 3); }
-static inline void v_clmul(vec a, vec b, vec *lo, vec *hi) {
-    vec t00 = _mm_clmulepi64_si128(a, b, 0x00), t11 = _mm_clmulepi64_si128(a, b, 0x11);
-    vec mid = _mm_xor_si128(_mm_clmulepi64_si128(a, b, 0x10), _mm_clmulepi64_si128(a, b, 0x01));
-    *lo = _mm_xor_si128(*lo, _mm_xor_si128(t00, _mm_slli_si128(mid, 8)));
-    *hi = _mm_xor_si128(*hi, _mm_xor_si128(t11, _mm_srli_si128(mid, 8)));
+static inline __m128i v_load(const uint8_t *p) { return _mm_loadu_si128((const __m128i *)(const void *)p); }
+static inline __m128i v_ctr(__m128i base, uint32_t c) { return _mm_insert_epi32(base, (int)__builtin_bswap32(c), 3); }
+static inline void ctr_bytes(uint8_t b[16], uint64_t counter, uint32_t c) {
+    memset(b, 0, 4);
+    memcpy(b + 4, &counter, 8); // little-endian host
+    b[12] = (uint8_t)(c >> 24), b[13] = (uint8_t)(c >> 16), b[14] = (uint8_t)(c >> 8), b[15] = (uint8_t)c;
 }
-static inline vec v_reduce(vec t3, vec t6) { // Gueron-Kounavis algorithm 5, steps 2-4
-    vec t7 = _mm_srli_epi32(t3, 31), t8 = _mm_srli_epi32(t6, 31);
-    t3 = _mm_slli_epi32(t3, 1), t6 = _mm_slli_epi32(t6, 1);
-    vec t9 = _mm_srli_si128(t7, 12);
-    t8 = _mm_slli_si128(t8, 4), t7 = _mm_slli_si128(t7, 4);
-    t3 = _mm_or_si128(t3, t7), t6 = _mm_or_si128(_mm_or_si128(t6, t8), t9);
-    t7 = _mm_xor_si128(_mm_xor_si128(_mm_slli_epi32(t3, 31), _mm_slli_epi32(t3, 30)), _mm_slli_epi32(t3, 25));
-    t8 = _mm_srli_si128(t7, 4), t7 = _mm_slli_si128(t7, 12);
-    t3 = _mm_xor_si128(t3, t7);
-    vec t2 = _mm_xor_si128(_mm_xor_si128(_mm_srli_epi32(t3, 1), _mm_srli_epi32(t3, 2)),
-                           _mm_xor_si128(_mm_srli_epi32(t3, 7), t8));
-    return _mm_xor_si128(t6, _mm_xor_si128(t3, t2));
-}
-static inline void v_keys(const void *key, vec rk[15]) {
-    for (int i = 0; i < 15; i++) rk[i] = v_load((const uint8_t *)key + 16 * i);
-}
-// AES-NI: latency about 4 cycles, two units (Zen 4), so 8 independent blocks per group keep
-// it busy; a short group costs the same as a full one, so every group runs all 8 lanes
-#define GCM_SMALL_LANES 8
-static inline void v_aes(const vec rk[15], vec b[8], int n) {
-    (void)n;
-    vec x0 = _mm_xor_si128(b[0], rk[0]), x1 = _mm_xor_si128(b[1], rk[0]), x2 = _mm_xor_si128(b[2], rk[0]),
-        x3 = _mm_xor_si128(b[3], rk[0]), x4 = _mm_xor_si128(b[4], rk[0]), x5 = _mm_xor_si128(b[5], rk[0]),
-        x6 = _mm_xor_si128(b[6], rk[0]), x7 = _mm_xor_si128(b[7], rk[0]);
-    for (int r = 1; r < 14; r++) {
-        vec k = rk[r];
-        x0 = _mm_aesenc_si128(x0, k), x1 = _mm_aesenc_si128(x1, k), x2 = _mm_aesenc_si128(x2, k), x3 = _mm_aesenc_si128(x3, k);
-        x4 = _mm_aesenc_si128(x4, k), x5 = _mm_aesenc_si128(x5, k), x6 = _mm_aesenc_si128(x6, k), x7 = _mm_aesenc_si128(x7, k);
-    }
-    b[0] = _mm_aesenclast_si128(x0, rk[14]), b[1] = _mm_aesenclast_si128(x1, rk[14]);
-    b[2] = _mm_aesenclast_si128(x2, rk[14]), b[3] = _mm_aesenclast_si128(x3, rk[14]);
-    b[4] = _mm_aesenclast_si128(x4, rk[14]), b[5] = _mm_aesenclast_si128(x5, rk[14]);
-    b[6] = _mm_aesenclast_si128(x6, rk[14]), b[7] = _mm_aesenclast_si128(x7, rk[14]);
-}
-#include "gcm_small.h"
-
-// Longest message for the whole-packet path. Tiers 3-4: J0 and 7 data blocks fill one 8-lane
-// AES group; the next block costs a second group and the VAES kernels win from 128 bytes.
-// Tiers 1-2: their kernels are slower, and the path wins up to its limit (GCM_SMALL_MAX).
-// Measurements: lab/x86aead/README.md.
-static size_t g_small_max;
 
 typedef struct { uint32_t rd_key[60]; int rounds; } aes_key; // OpenSSL AES_KEY layout
 
@@ -110,7 +60,6 @@ typedef struct {
     _Alignas(16) uint8_t xi[16];
     uint64_t h[2];
     uint64_t htable[32]; // tiers 1-2: OpenSSL layout; tiers 3-4: BoringSSL layout
-    vec hp[GCM_SMALL_POWERS];
 } impl;
 
 _Static_assert(sizeof(impl) <= sizeof(((axis_aead *)0)->opaque), "axis_aead too small");
@@ -165,17 +114,13 @@ __attribute__((constructor)) static void detect(void) {
             : tier == 2 ? axis_gcm_ghash_avx : axis_gcm_ghash_clmul;
     g_enc = tier == 4 ? axis_aes_gcm_enc_update_vaes_avx512 : axis_aes_gcm_enc_update_vaes_avx2;
     g_dec = tier == 4 ? axis_aes_gcm_dec_update_vaes_avx512 : axis_aes_gcm_dec_update_vaes_avx2;
-    g_small_max = tier >= 3 ? 112 : GCM_SMALL_MAX;
-#ifdef AXIS_SMALL_MAX
-    g_small_max = AXIS_SMALL_MAX; // measurements only
-#endif
 }
 
 const char *axis_aead_impl(void) {
-    return g_tier == 4 ? "x86-64 whole-packet <= 112 B, vaes-avx512 (boringssl asm)"
-         : g_tier == 3 ? "x86-64 whole-packet <= 112 B, vaes-avx2 (boringssl asm)"
-         : g_tier == 2 ? "x86-64 whole-packet <= 224 B, aesni-avx stitched (openssl asm)"
-         : g_tier == 1 ? "x86-64 whole-packet <= 224 B, aesni-clmul (openssl asm)"
+    return g_tier == 4 ? "x86-64 vaes-avx512 (boringssl asm)"
+         : g_tier == 3 ? "x86-64 vaes-avx2 (boringssl asm)"
+         : g_tier == 2 ? "x86-64 aesni-avx stitched (openssl asm)"
+         : g_tier == 1 ? "x86-64 aesni-clmul (openssl asm)"
                        : "none (needs AES-NI and PCLMULQDQ)";
 }
 
@@ -193,7 +138,6 @@ int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]) {
     else if (g_tier == 3) axis_gcm_init_vpclmulqdq_avx2(k->htable, k->h);
     else if (g_tier == 2) axis_gcm_init_avx(k->htable, k->h);
     else axis_gcm_init_clmul(k->htable, k->h);
-    gcm_small_init(k->hp, hb);
     return 0;
 }
 
@@ -218,13 +162,9 @@ static void ghash(impl *k, const uint8_t *p, size_t n) {
     }
 }
 
-// one GHASH step for a single block, in the whole-packet path's field representation:
-// Xi = (Xi ^ B) * H. Cheaper than a call into the bulk GHASH code for one block.
-static inline void ghash1(impl *k, const uint8_t b[16]) {
-    v_store(k->xi, v_rev(gf_mul(v_xor(v_rev(v_load(k->xi)), v_rev(v_load(b))), k->hp[0])));
-}
+static inline void ghash1(impl *k, const uint8_t b[16]) { g_ghash(k->xi, k->htable, b, 16); }
 
-static inline vec aes1(const vec rk[15], vec x) {
+static inline __m128i aes1(const __m128i rk[15], __m128i x) {
     x = _mm_xor_si128(x, rk[0]);
     for (int r = 1; r < 14; r++) x = _mm_aesenc_si128(x, rk[r]);
     return _mm_aesenclast_si128(x, rk[14]);
@@ -232,17 +172,13 @@ static inline vec aes1(const vec rk[15], vec x) {
 
 static void core(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, uint8_t *out, const uint8_t *in,
                  size_t len, int enc, uint8_t tag[16]) {
-    if (adlen <= 16 && len <= g_small_max) {
-        gcm_small(&k->aes, k->hp, counter, ad, adlen, out, in, len, enc, tag);
-        return;
-    }
     // bulk data goes to the kernels; the single blocks around it (AAD, partial tail, lengths,
     // E(J0)) are done here, so a packet makes one kernel call
-    vec rk[15];
-    v_keys(&k->aes, rk);
+    __m128i rk[15];
+    for (int i = 0; i < 15; i++) rk[i] = v_load((const uint8_t *)&k->aes + 16 * i);
     uint8_t b0[16];
     ctr_bytes(b0, counter, 0);
-    vec base = v_load(b0), ej0 = aes1(rk, v_ctr(base, 1)); // independent of the rest: overlaps with it
+    __m128i base = v_load(b0), ej0 = aes1(rk, v_ctr(base, 1)); // independent of the rest: overlaps with it
     memset(k->xi, 0, 16);
     if (adlen == 16) ghash1(k, ad);
     else if (adlen) ghash(k, ad, adlen);
@@ -268,7 +204,7 @@ static void core(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, uin
     size_t rem = len - full;
     if (rem) {
         uint8_t ek[16], pad[16] = {0};
-        v_store(ek, aes1(rk, v_ctr(base, 2 + (uint32_t)(full / 16))));
+        _mm_storeu_si128((__m128i *)(void *)ek, aes1(rk, v_ctr(base, 2 + (uint32_t)(full / 16))));
         for (size_t i = 0; i < rem; i++) {
             uint8_t c = in[full + i], o = c ^ ek[i];
             pad[i] = enc ? o : c;
@@ -280,7 +216,7 @@ static void core(impl *k, uint64_t counter, const uint8_t *ad, size_t adlen, uin
     uint64_t abits = (uint64_t)adlen * 8, cbits = (uint64_t)len * 8;
     for (int i = 0; i < 8; i++) lb[i] = (uint8_t)(abits >> (56 - 8 * i)), lb[8 + i] = (uint8_t)(cbits >> (56 - 8 * i));
     ghash1(k, lb);
-    v_store(tag, v_xor(v_load(k->xi), ej0));
+    _mm_storeu_si128((__m128i *)(void *)tag, _mm_xor_si128(v_load(k->xi), ej0));
 }
 
 void axis_aead_seal(axis_aead *a, uint64_t counter, const uint8_t *ad, size_t adlen, uint8_t *out,
