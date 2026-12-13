@@ -32,8 +32,11 @@ $(KEXT): $(OBJ) Info.plist
 	codesign -f -s - $@
 
 # links the kext against this machine's kernel without loading it (works with SIP on)
-check: $(KEXT)
-	kmutil libraries -p $(KEXT) --undef-symbols
+check: $(KEXT) # every undefined symbol must resolve against the running kernel (kmutil lists only those that do)
+	@kmutil libraries -p $(KEXT) --undef-symbols 2>/dev/null | grep ' in /' | awk '{print $$1}' | sort > $(OUT)/resolved.txt
+	@nm -u $(KEXT)/Contents/MacOS/axis | awk '{print $$1}' | sort | comm -23 - $(OUT)/resolved.txt > $(OUT)/unresolved.txt
+	@if [ -s $(OUT)/unresolved.txt ]; then echo "unresolved against the running kernel:"; cat $(OUT)/unresolved.txt; exit 1; fi
+	@echo "all $$(wc -l < $(OUT)/resolved.txt | tr -d ' ') undefined symbols resolve against the running kernel"
 
 # release package: the kext, the scripts and the README
 package: $(KEXT)

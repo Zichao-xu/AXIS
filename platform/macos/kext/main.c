@@ -265,8 +265,8 @@ static void ax_detached(ifnet_t ifp) {
     lck_mtx_unlock(d->mu);
 }
 
-static errno_t ax_proto_input(ifnet_t ifp, protocol_family_t pf, mbuf_t m) {
-    (void)ifp;
+static errno_t ax_proto_input(ifnet_t ifp, protocol_family_t pf, mbuf_t m, char *hdr) {
+    (void)ifp, (void)hdr;
     mbuf_adj(m, 4); // the family word ax_demux read
     return proto_input(pf, m);
 }
@@ -276,8 +276,9 @@ static errno_t ax_pre_output(ifnet_t ifp, protocol_family_t pf, mbuf_t *m, const
     return 0;
 }
 static errno_t ax_plumb(ifnet_t ifp, protocol_family_t pf) {
-    struct ifnet_attach_proto_param_v2 p = { .input = ax_proto_input, .pre_output = ax_pre_output };
-    return ifnet_attach_protocol_v2(ifp, pf, &p);
+    // v1: the running kernel exports no ifnet_attach_protocol_v2 to third-party kexts (kmutil, macOS 27.2)
+    struct ifnet_attach_proto_param p = { .input = ax_proto_input, .pre_output = ax_pre_output };
+    return ifnet_attach_protocol(ifp, pf, &p);
 }
 static void ax_unplumb(ifnet_t ifp, protocol_family_t pf) { ifnet_detach_protocol(ifp, pf); }
 

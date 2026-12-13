@@ -35,6 +35,7 @@ Intel Macs: `axis-tun` builds natively with the x86-64 tiers in Mach-O form (rel
 - Linux, VM (kernel 7.0 aarch64, two namespaces): kernel mode against userspace ping 5/5; kernel against kernel ping 5/5, iperf3 13.5 Gb/s (13.1 before D012).
 - macOS: kext builds without warnings in our files and links against the running kernel; `axis-tun -M kernel` reports a missing kext. Not loaded yet.
 - Windows ARM64: service builds (zig); the four assembly files assemble to COFF with all functions. The driver builds only in CI.
+- macOS kext (2026-12-14): loads on macOS 27.2 after approval; against userspace axis-tun: ping 0-1392 B, 240 s across a rekey without loss, peer restart recovered in 1 s. `ifnet_attach_protocol_v2` is not exported to third-party kexts: v1 is used. Throughput not yet measured (outer path was another tunnel).
 - Windows ARM64 in a Windows 11 ARM VM (2026-12-14): the CI driver loads (self-test passed) and the service completes a handshake with userspace axis-tun. Data, rekey, RESET and the service form are not yet checked (the VM's NIC kept dropping to Dormant, AXIS removed or not).
 
 ## Size
