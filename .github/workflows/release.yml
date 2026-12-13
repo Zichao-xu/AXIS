@@ -102,13 +102,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows-arm64, path: axis-tun-arm64.exe }
 
-  publish:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+  publish: # runs on every dispatch too: packages and checksums are checked, publishing only for a tag
     needs: [darwin-arm64, darwin-amd64, macos-kext, linux-arm64, linux-amd64, windows-driver, windows-amd64, windows-arm64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
+      - uses: actions/checkout@v5 # the release notes only, beside the artifacts
+        with: { path: src, sparse-checkout: .github/release-notes.md, sparse-checkout-cone-mode: false }
       - name: Windows packages (test-signed driver, service, scripts)
         run: |
           for a in amd64:x64:axis-tun.exe arm64:ARM64:axis-tun-arm64.exe; do
@@ -116,6 +117,7 @@ jobs:
             mkdir $W && cp $exe $W/axis-tun.exe && cp $plat/Release/axis/axis.sys $plat/Release/axis/axis.inf $plat/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
             zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-*
           done
+      - run: test -s src/.github/release-notes.md
       - run: chmod 755 axis-tun-darwin-arm64 axis-tun-darwin-amd64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* axis-kext-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
@@ -124,8 +126,8 @@ jobs:
           { grep -v ' axis-tun-windows-amd64.zip$' old/SHA256SUMS; sha256sum axis-tun-windows-amd64.zip; } > SHA256SUMS && cat SHA256SUMS
           gh release upload "${{ inputs.tag }}" axis-tun-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
       - env: { GH_TOKEN: '${{ github.token }}' }
-        if: inputs.tag == ''
+        if: inputs.tag == '' && startsWith(github.ref, 'refs/tags/v')
         run: >
           gh release create "$GITHUB_REF_NAME" axis-tun-* axis-kext-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "$GITHUB_REF_NAME" --prerelease
-          --notes "Experimental. Wire protocol version 2 (docs/spec/axis-v2.md; not compatible with v0.1.x). Not interoperable with WireGuard. Kernel data paths, experimental, one shared kernel core (platform/kernel/kcore.c, D012): Linux module (platform/linux/kmod, D009), Windows NDIS driver for x64 and ARM64 (platform/windows/kmod, D010; axis-tun-windows-*.zip hold a test-signed build, the service and install scripts: test-signing mode only, see its README), macOS kext for Apple silicon (platform/macos/kext; axis-kext-darwin-arm64.zip, ad-hoc signed: Reduced Security and SIP off, see its README), all driven by axis-tun in kernel mode through one control interface (DataPath = kernel; on Windows run as a service with /installtunnelservice; D011). Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
+          --notes-file src/.github/release-notes.md

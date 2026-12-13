@@ -1,0 +1,12 @@
+Experimental. Wire protocol version 2 ([spec](https://github.com/Zichao-xu/AXIS/blob/main/docs/spec/axis-v2.md); not compatible with v0.1.x). Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
+
+| Asset | Data path | Status |
+|---|---|---|
+| `axis-tun-linux-amd64`, `axis-tun-linux-arm64` | userspace (TUN); kernel module from source (`platform/linux/kmod`, D009) with `DataPath = kernel` | userspace in use since v1; kernel module checked against userspace and kernel peers, x86-64 on hardware |
+| `axis-tun-darwin-arm64` | userspace (utun) | in use since v1 |
+| `axis-tun-darwin-amd64` | userspace (utun) | **new; builds and passes the core tests on an Intel runner; no tunnel run on an Intel Mac yet** |
+| `axis-kext-darwin-arm64.zip` | kernel (kext, D012), driven by `axis-tun` with `DataPath = kernel` | **new, experimental; ad-hoc signed: needs Reduced Security and SIP off (see its README). Checked on macOS 27.2: load, handshake, ping, rekey, peer restart. Throughput not yet measured** |
+| `axis-tun-windows-amd64.zip` | kernel (NDIS driver, D010) and the `axis-tun` service (D011) | test-signed: test-signing mode only, see its README. Checked on hardware: install, service, rekey, restart, uninstall |
+| `axis-tun-windows-arm64.zip` | kernel (NDIS driver) and service | **new, experimental; test-signed. Checked in a VM: the driver loads and the service completes a handshake. Data, rekey, peer restart and the service form are not yet checked** |
+
+All kernel data paths share one kernel core (`platform/kernel/kcore.c`, D012) and one control interface (D011). Windows has no userspace data path yet.
