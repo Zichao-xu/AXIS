@@ -117,6 +117,7 @@ jobs:
             mkdir $W && cp $exe $W/axis-tun.exe && cp $plat/Release/axis/axis.sys $plat/Release/axis/axis.inf $plat/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
             zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-*
           done
+          rm axis-tun-arm64.exe # inside its zip; loose, it would be published as an asset
       - run: test -s src/.github/release-notes.md
       - run: chmod 755 axis-tun-darwin-arm64 axis-tun-darwin-amd64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* axis-kext-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
