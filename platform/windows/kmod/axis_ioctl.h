@@ -8,6 +8,7 @@
 /* D011 control interface: command c of axis_kif.h with its message struct as the input buffer;
  * GET_PEER answers axis_kif_stats; GET_EVENT pends until an event (axis_kif_event) is there. */
 #define AXIS_IOC_KIF(c) AXIS_IOC(0x20 + (c))
+#define AXIS_IOC_KIF_CMD(code) ((((code) >> 2) & 0xfff) - 0x820) /* the command of an AXIS_IOC_KIF code */
 #define AXIS_IOC_GET_EVENT AXIS_IOC(0x30)
 #define AXIS_IOC_GET_PROF AXIS_IOC(4)
 typedef struct {

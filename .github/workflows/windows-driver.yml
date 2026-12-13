@@ -9,6 +9,11 @@ on:
 jobs:
   build:
     runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+          - { platform: x64, arch: amd64, devcmd: amd64 }
+          - { platform: ARM64, arch: arm64, devcmd: amd64_arm64 } # ARM64 assembly by the runner's LLVM clang (axis.vcxproj)
     steps:
       - uses: actions/checkout@v4
       - uses: microsoft/setup-msbuild@v2
@@ -21,22 +26,23 @@ jobs:
         shell: pwsh
         run: Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object -ExpandProperty Name; Test-Path "C:\Program Files (x86)\Windows Kits\10\build"
       - name: Build
-        run: msbuild platform\windows\kmod\axis.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+        run: msbuild platform\windows\kmod\axis.vcxproj /p:Configuration=Release /p:Platform=${{ matrix.platform }} /m /v:minimal
       - name: INF check (the WDK's MSBuild InfVerif step cannot load its x86 DLL on this runner)
         shell: pwsh
         run: |
           $iv = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Recurse -Filter infverif.exe | Where-Object FullName -like "*\x64\*" | Select-Object -Last 1
-          & $iv.FullName /w /v platform\windows\kmod\x64\Release\axis\axis.inf
+          & $iv.FullName /w /v platform\windows\kmod\${{ matrix.platform }}\Release\axis\axis.inf
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: ilammy/msvc-dev-cmd@v1 # user-mode compiler environment, after the driver build
+        with: { arch: "${{ matrix.devcmd }}" }
       - name: Test tool
-        run: cl /nologo /W4 /WX /O2 /Iplatform\kernel /Feplatform\windows\kmod\x64\Release\axis\axis-ntctl.exe platform\windows\kmod\tool\axis-ntctl.c
+        run: cl /nologo /W4 /WX /O2 /Iplatform\kernel /Feplatform\windows\kmod\${{ matrix.platform }}\Release\axis\axis-ntctl.exe platform\windows\kmod\tool\axis-ntctl.c
       - uses: actions/upload-artifact@v4
         with:
-          name: axis-driver-windows-amd64
+          name: axis-driver-windows-${{ matrix.arch }}
           path: |
-            platform/windows/kmod/x64/Release/axis/*
-            platform/windows/kmod/x64/Release/axis.pdb
+            platform/windows/kmod/${{ matrix.platform }}/Release/axis/*
+            platform/windows/kmod/${{ matrix.platform }}/Release/axis.pdb
             platform/windows/kmod/install.ps1
             platform/windows/kmod/uninstall.ps1
             platform/windows/kmod/README.md

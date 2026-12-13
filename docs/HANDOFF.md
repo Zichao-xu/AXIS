@@ -13,7 +13,11 @@ Run AXIS beside the existing WireGuard links, one link at a time, then switch:
 1. **Mac and op.** `axis-tun` already runs on both. Add a configuration file, start at boot (launchd on macOS, procd on OpenWrt), and run it alongside WireGuard on separate addresses.
 2. **iPhone and op.** Packet Tunnel Provider (Network Extension) around the core. First verify that the sideloading signer can grant the Network Extension entitlement, with a minimal test app.
 3. **Windows and op.** Done differently from the backlog note: a kernel NDIS driver (not Wintun) plus the axis-tun service, released in v3 (see the Windows kernel data path section).
-4. **macOS kernel-side path.** Not started. Userspace axis-tun over utun ships today (axis-tun-darwin-arm64). Apple deprecated KEXTs; the near-kernel path is a System Extension with NetworkExtension (NEPacketTunnelProvider), as WireGuard on macOS/iOS — needs a paid Apple developer account and the NE entitlement (owner's to obtain). Deferred until the dedup work and multi-peer/IPv6 are done.
+4. **macOS kernel-side path.** Built, not loaded yet ([D012](kb/decisions/D012-shared-kernel-core.md), branch `mackm`): a kext on the shared kernel core, ad-hoc signed (no paid Apple account: owner's decision 2026-12-13), so it needs Reduced Security and SIP off on the test Mac.
+
+**Working rule (owner, 2026-12-13):** fill in every target first (shared code, per-platform I/O, all building in CI); benchmarks and device acceptance run together in one batch afterwards. No release before that batch.
+
+**Kernel core (D012, branch `mackm`):** `platform/kernel/kcore.c` holds what the Linux and Windows drivers each wrote: D011 commands, peer table, keypairs, seal, open, events. New targets: macOS kext (`platform/macos/kext`), Windows ARM64 driver and service, Intel Mac `axis-tun`. Verified: Linux VM kernel <-> userspace and kernel <-> kernel ping 5/5, iperf3 13.5 Gb/s; kext links against the running kernel; Windows ARM64 service and assembly build. Waiting for the batch: Windows x64 and ARM64 driver builds (CI only), macOS kext load and traffic, Windows ARM64 on a device (or a Windows 11 ARM VM), rekey across 180 s and RESET on every kernel path, throughput against WireGuard on each.
 
 Platform code supplies I/O only: the tunnel interface, sockets, and offloads. Each target uses its CPU's AES instructions.
 

@@ -132,108 +132,16 @@ VOID AxisEventsFree(AXIS_ADAPTER *A) // the adapter halts: pended reads end, que
 }
 
 // ---- commands ----
-static AXIS_KP *FindKey(AXIS_PEER *P, ULONG Lidx)
+static NTSTATUS KifStatus(AXIS_ADAPTER *A, int Err) // the kernel core's -errno as NTSTATUS
 {
-    for (int j = 0; j < AXIS_KKEYS; j++)
-        if (P->Key[j] && P->Key[j]->Kp.local_index == Lidx)
-            return P->Key[j];
-    return NULL;
-}
-
-static NTSTATUS SetPeer(AXIS_ADAPTER *A, const axis_kif_peer *M)
-{
-    if (M->peer >= AXIS_KPEERS || M->naip > AXIS_KIF_AIPS)
-        return STATUS_INVALID_PARAMETER;
-    AXIS_PEER *P = &A->Peer[M->peer];
-    KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
-    ULONG N = 0;
-    for (ULONG i = 0; i < M->naip; i++) {
-        if (M->aip[i].family != 4 || M->aip[i].cidr > 32)
-            continue; // IPv4 in this phase
-        ULONG C = M->aip[i].cidr, Addr;
-        RtlCopyMemory(&Addr, M->aip[i].addr, 4);
-        P->Aip[N].Mask = C ? ~0UL << (32 - C) : 0;
-        P->Aip[N].Addr = RtlUlongByteSwap(Addr) & P->Aip[N].Mask;
-        N++;
+    switch (Err) {
+    case 0: return STATUS_SUCCESS;
+    case -KC_EINVAL: return STATUS_INVALID_PARAMETER;
+    case -KC_ENOMEM: return STATUS_INSUFFICIENT_RESOURCES;
+    case -KC_ENOENT: return STATUS_NOT_FOUND;
+    case -KC_EIO: return NT_SUCCESS(A->OsSt) ? STATUS_UNSUCCESSFUL : A->OsSt; // from the socket (kc_os.h)
+    default: return STATUS_UNSUCCESSFUL;
     }
-    P->NAip = N;
-    if (M->ep[0].family == 4) {
-        P->Ep.sin_family = AF_INET, P->Ep.sin_port = M->ep[0].port;
-        RtlCopyMemory(&P->Ep.sin_addr, M->ep[0].addr, 4);
-    }
-    ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    return STATUS_SUCCESS;
-}
-
-static NTSTATUS AddKey(AXIS_ADAPTER *A, axis_kif_key *M)
-{
-    if (M->peer >= AXIS_KPEERS)
-        return STATUS_INVALID_PARAMETER;
-    AXIS_KP *K = AxisKpNew(M->tx, M->rx, M->local_index, M->remote_index), *Old = NULL;
-    RtlSecureZeroMemory(M->tx, sizeof M->tx), RtlSecureZeroMemory(M->rx, sizeof M->rx);
-    if (!K)
-        return STATUS_INSUFFICIENT_RESOURCES;
-    AXIS_PEER *P = &A->Peer[M->peer];
-    KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
-    int Slot = -1;
-    for (int j = 0; j < AXIS_KKEYS && Slot < 0; j++) // a free slot, else one that is not sending
-        if (!P->Key[j]) Slot = j;
-    for (int j = 0; j < AXIS_KKEYS && Slot < 0; j++)
-        if (P->Key[j] != P->Tx) Slot = j;
-    Old = P->Key[Slot], P->Key[Slot] = K;
-    ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    AxisKpFree(Old); // readers hold the lock while they use a keypair: none can see Old now
-    return STATUS_SUCCESS;
-}
-
-static NTSTATUS SetTx(AXIS_ADAPTER *A, const axis_kif_txkey *M)
-{
-    if (M->peer >= AXIS_KPEERS)
-        return STATUS_INVALID_PARAMETER;
-    AXIS_PEER *P = &A->Peer[M->peer];
-    NTSTATUS St = STATUS_SUCCESS;
-    KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
-    if (!M->local_index) // no send key: data waits for a handshake (counted as TxNoKey)
-        P->Tx = NULL;
-    else {
-        AXIS_KP *K = FindKey(P, M->local_index);
-        if (K) P->Tx = K;
-        else St = STATUS_NOT_FOUND;
-    }
-    ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    return St;
-}
-
-static NTSTATUS DelKey(AXIS_ADAPTER *A, const axis_kif_txkey *M)
-{
-    AXIS_KP *Gone = NULL;
-    KIRQL Irql = ExAcquireSpinLockExclusive(&A->Lock);
-    for (int i = 0; i < AXIS_KPEERS && !Gone; i++)
-        for (int j = 0; j < AXIS_KKEYS && !Gone; j++) {
-            AXIS_PEER *P = &A->Peer[i];
-            if (!P->Key[j] || P->Key[j]->Kp.local_index != M->local_index)
-                continue;
-            if (P->Tx == P->Key[j]) P->Tx = NULL;
-            Gone = P->Key[j], P->Key[j] = NULL;
-        }
-    ExReleaseSpinLockExclusive(&A->Lock, Irql);
-    AxisKpFree(Gone);
-    return Gone ? STATUS_SUCCESS : STATUS_NOT_FOUND;
-}
-
-static NTSTATUS GetPeer(AXIS_ADAPTER *A, const axis_kif_txkey *M, axis_kif_stats *O)
-{
-    if (M->peer >= AXIS_KPEERS)
-        return STATUS_INVALID_PARAMETER;
-    AXIS_PEER *P = &A->Peer[M->peer];
-    RtlZeroMemory(O, sizeof *O);
-    O->tx_packets = P->TxPackets, O->tx_bytes = P->TxBytes, O->rx_packets = P->RxPackets, O->rx_bytes = P->RxBytes;
-    O->tx_nokey = P->TxNoKey, O->rx_data = P->RxData;
-    KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
-    if (P->Ep.sin_addr.s_addr)
-        O->ep.family = 4, O->ep.port = P->Ep.sin_port, RtlCopyMemory(O->ep.addr, &P->Ep.sin_addr, 4);
-    ExReleaseSpinLockShared(&A->Lock, Irql);
-    return STATUS_SUCCESS;
 }
 
 static DRIVER_DISPATCH Dispatch;
@@ -249,7 +157,6 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
         void *B = Irp->AssociatedIrp.SystemBuffer;
         ULONG InLen = S->Parameters.DeviceIoControl.InputBufferLength, OutLen = S->Parameters.DeviceIoControl.OutputBufferLength;
         ULONG Code = S->Parameters.DeviceIoControl.IoControlCode;
-#define NEED(T) if (InLen < sizeof(T)) { St = STATUS_BUFFER_TOO_SMALL; break; }
         if (!A)
             St = STATUS_DEVICE_NOT_READY;
         else if (Code == AXIS_IOC_GET_EVENT) {
@@ -258,49 +165,15 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
                 return St; // completed by AxisEvent, the cancel routine, or AxisEventsFree
         } else
             switch (Code) {
-            case AXIS_IOC_KIF(AXIS_KIF_SET_DEV):
-                NEED(axis_kif_dev);
-                if (((axis_kif_dev *)B)->port) { // a service starts: it holds no keys yet, so neither do we
-                    AxisPeerReset(A);
-                    St = AxisSockOpen(A, ((axis_kif_dev *)B)->port);
-                }
-                break;
-            case AXIS_IOC_KIF(AXIS_KIF_SET_PEER):
-                NEED(axis_kif_peer);
-                St = SetPeer(A, B);
-                break;
-            case AXIS_IOC_KIF(AXIS_KIF_ADD_KEY):
-                NEED(axis_kif_key);
-                St = AddKey(A, B);
-                break;
-            case AXIS_IOC_KIF(AXIS_KIF_SET_TX):
-                NEED(axis_kif_txkey);
-                St = SetTx(A, B);
-                break;
-            case AXIS_IOC_KIF(AXIS_KIF_DEL_KEY):
-                NEED(axis_kif_txkey);
-                St = DelKey(A, B);
-                break;
-            case AXIS_IOC_KIF(AXIS_KIF_SEND): {
-                axis_kif_send *M = B;
-                const ULONG Hd = (ULONG)FIELD_OFFSET(axis_kif_send, data);
-                if (InLen < Hd || M->len > AXIS_KIF_DATA_MAX || InLen < Hd + M->len || M->to.family != 4) {
-                    St = STATUS_INVALID_PARAMETER;
-                    break;
-                }
-                SOCKADDR_IN To = { .sin_family = AF_INET, .sin_port = M->to.port };
-                RtlCopyMemory(&To.sin_addr, M->to.addr, 4);
-                St = AxisSockSendOne(A, M->data, M->len, &To);
+            case AXIS_IOC_KIF(AXIS_KIF_GET_PEER): { // D011 commands: the kernel core (kcore.c)
+                uint32_t Rl = OutLen;
+                St = KifStatus(A, kc_cmd(&A->K, AXIS_KIF_GET_PEER, B, InLen, B, &Rl));
+                if (NT_SUCCESS(St)) Info = Rl;
                 break;
             }
-            case AXIS_IOC_KIF(AXIS_KIF_GET_PEER):
-                NEED(axis_kif_txkey);
-                if (OutLen < sizeof(axis_kif_stats)) { St = STATUS_BUFFER_TOO_SMALL; break; }
-                {
-                    axis_kif_txkey M = *(axis_kif_txkey *)B; // in and out share the buffer
-                    St = GetPeer(A, &M, B);
-                }
-                if (NT_SUCCESS(St)) Info = sizeof(axis_kif_stats);
+            case AXIS_IOC_KIF(AXIS_KIF_SET_DEV): case AXIS_IOC_KIF(AXIS_KIF_SET_PEER): case AXIS_IOC_KIF(AXIS_KIF_ADD_KEY):
+            case AXIS_IOC_KIF(AXIS_KIF_SET_TX): case AXIS_IOC_KIF(AXIS_KIF_DEL_KEY): case AXIS_IOC_KIF(AXIS_KIF_SEND):
+                St = KifStatus(A, kc_cmd(&A->K, (int)AXIS_IOC_KIF_CMD(Code), B, InLen, NULL, NULL));
                 break;
             case AXIS_IOC_GET_STATS:
                 if (OutLen < sizeof(AXIS_IOC_STATS_OUT)) {
@@ -311,7 +184,7 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
                 O->TxPackets = A->TxPackets, O->RxPackets = A->RxPackets, O->TxBytes = A->TxBytes, O->RxBytes = A->RxBytes;
                 O->TxDrops = A->TxDrops, O->RxDrops = A->RxDrops, O->RxOther = A->RxOther, O->RxAuthFail = A->RxAuthFail;
                 O->RxCoalesced = A->RxCoalesced;
-                O->EpAddr = A->Peer[0].Ep.sin_addr.s_addr, O->EpPort = A->Peer[0].Ep.sin_port, O->Port = A->Port;
+                O->EpAddr = kc_ep_addr(kc_ld64(&A->K.peer[0].ep)), O->EpPort = kc_ep_port(kc_ld64(&A->K.peer[0].ep)), O->Port = A->Port;
                 Info = sizeof(*O);
                 break;
             case AXIS_IOC_GET_PROF:
@@ -332,7 +205,6 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
             default:
                 St = STATUS_INVALID_DEVICE_REQUEST;
             }
-#undef NEED
     }
     Irp->IoStatus.Status = St;
     Irp->IoStatus.Information = Info;

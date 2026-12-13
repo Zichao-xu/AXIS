@@ -2,7 +2,7 @@
 name: linux-kmod
 on:
   push:
-    paths: ["platform/linux/**", "core/src/**", "core/include/**", "core/arch/x86_64/**", ".github/workflows/linux-kmod.yml"]
+    paths: ["platform/linux/**", "platform/kernel/**", "core/src/**", "core/include/**", "core/arch/x86_64/**", ".github/workflows/linux-kmod.yml"]
   workflow_dispatch:
 jobs:
   build-x86-64:
@@ -14,7 +14,7 @@ jobs:
       - name: Build
         run: make -C platform/linux/kmod 2>&1 | tee build.log; test -f platform/linux/kmod/build/axis.ko
       - name: No warnings from our code
-        run: "! grep -E '(main|nl|dataplane|aead_x86_64)\\.c:[0-9]+:[0-9]+: (warning|error)' build.log"
+        run: "! grep -E '(main|nl|kcore|dataplane|aead_x86_64)\\.c:[0-9]+:[0-9]+: (warning|error)' build.log"
       - uses: actions/upload-artifact@v4
         with:
           name: axis-kmod-linux-x86_64

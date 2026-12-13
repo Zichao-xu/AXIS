@@ -2,7 +2,7 @@
 // AXIS Linux kernel data path, phase 1 (D009): an "axis" net device that seals and opens
 // AXIS data packets with the core's dataplane.c. Session keys come from userspace over
 // generic netlink (nl.c); the handshake stays there. Phase 1 limits: IPv4 inner and outer,
-// up to AXIS_KPEERS peers, packets other than data are dropped.
+// up to KC_PEERS peers, packets other than data are dropped.
 //
 // Send: each CPU seals on its own lane (cpu % AXIS_LANES), inline in ndo_start_xmit, so
 // senders share no counter and need no reorder queue (D006 lanes, D009).
@@ -36,65 +36,6 @@ static struct workqueue_struct *axis_wq;
 
 // Configuration runs under RTNL (nl.c); the data path uses RCU only.
 
-static void kp_free_rcu(struct rcu_head *h) {
-    struct axis_kp *k = container_of(h, struct axis_kp, rcu);
-    int c;
-    for_each_possible_cpu(c) {
-        axis_aead_wipe(per_cpu_ptr(k->tx, c));
-        axis_aead_wipe(per_cpu_ptr(k->rx, c));
-    }
-    free_percpu(k->tx);
-    free_percpu(k->rx);
-    axis_keypair_wipe(&k->kp);
-    kvfree(k);
-}
-
-void axis_kp_put(struct axis_kp *k) {
-    if (k) call_rcu(&k->rcu, kp_free_rcu);
-}
-
-struct axis_kp *axis_kp_new(const u8 tx[AXIS_KEY_LEN], const u8 rx[AXIS_KEY_LEN], u32 lidx, u32 ridx, u64 seq) {
-    struct axis_kp *k = kvzalloc(sizeof *k, GFP_KERNEL);
-    int c, err;
-    if (!k) return NULL;
-    k->tx = alloc_percpu(axis_aead);
-    k->rx = alloc_percpu(axis_aead);
-    if (!k->tx || !k->rx) goto fail;
-    AXIS_SIMD(err = axis_keypair_init(&k->kp, tx, rx, lidx, ridx, seq));
-    if (err) goto fail;
-    for_each_possible_cpu(c) {
-        axis_aead_copy(per_cpu_ptr(k->tx, c), &k->kp.tx);
-        axis_aead_copy(per_cpu_ptr(k->rx, c), &k->kp.rx);
-    }
-    return k;
-fail:
-    free_percpu(k->tx);
-    free_percpu(k->rx);
-    kvfree(k);
-    return NULL;
-}
-
-static struct axis_peer *aip_lookup(struct axis_kdev *ad, __be32 dst) {
-    u32 d = ntohl(dst);
-    for (int i = 0; i < AXIS_KPEERS; i++) {
-        struct axis_peer *p = &ad->peer[i];
-        for (int j = 0; j < READ_ONCE(p->naip); j++) {
-            u32 m = p->aip[j].cidr ? ~0U << (32 - p->aip[j].cidr) : 0;
-            if (((d ^ ntohl(p->aip[j].addr)) & m) == 0) return p;
-        }
-    }
-    return NULL;
-}
-
-static bool aip_allows(struct axis_peer *p, __be32 src) {
-    u32 s = ntohl(src);
-    for (int j = 0; j < READ_ONCE(p->naip); j++) {
-        u32 m = p->aip[j].cidr ? ~0U << (32 - p->aip[j].cidr) : 0;
-        if (((s ^ ntohl(p->aip[j].addr)) & m) == 0) return true;
-    }
-    return false;
-}
-
 // room for the outer headers in front and the tag behind; linear, writable
 static int make_room(struct sk_buff *skb, struct net_device *dev) {
     int head = AXIS_HDR_LEN + sizeof(struct udphdr) + sizeof(struct iphdr) + LL_RESERVED_SPACE(dev);
@@ -105,8 +46,8 @@ static int make_room(struct sk_buff *skb, struct net_device *dev) {
     return 0;
 }
 
-static struct rtable *route(struct axis_kdev *ad, struct axis_peer *p, __be32 daddr, __be16 dport, __be32 *saddr) {
-    struct rtable *rt = dst_cache_get_ip4(&p->dst, saddr);
+static struct rtable *route(struct axis_kdev *ad, int pi, __be32 daddr, __be16 dport, __be32 *saddr) {
+    struct rtable *rt = dst_cache_get_ip4(&ad->dst[pi], saddr);
     if (!rt) {
         struct flowi4 fl = { .daddr = daddr, .flowi4_proto = IPPROTO_UDP, .fl4_dport = dport,
                              .fl4_sport = htons(ad->port) };
@@ -116,15 +57,14 @@ static struct rtable *route(struct axis_kdev *ad, struct axis_peer *p, __be32 da
             return NULL;
         }
         *saddr = fl.saddr;
-        dst_cache_set_ip4(&p->dst, &rt->dst, *saddr);
+        dst_cache_set_ip4(&ad->dst[pi], &rt->dst, *saddr);
     }
     return rt;
 }
 
-static void udp_out(struct axis_kdev *ad, struct axis_peer *p, struct sk_buff *skb, __be16 sport) {
-    __be32 saddr = 0, daddr = READ_ONCE(p->ep_addr);
-    __be16 dport = READ_ONCE(p->ep_port);
-    struct rtable *rt = route(ad, p, daddr, dport, &saddr);
+static void udp_out(struct axis_kdev *ad, int pi, __be32 daddr, __be16 dport, struct sk_buff *skb, __be16 sport) {
+    __be32 saddr = 0;
+    struct rtable *rt = route(ad, pi, daddr, dport, &saddr);
     if (!rt) { kfree_skb(skb); return; }
     skb->ip_summed = CHECKSUM_NONE;
     skb->mark = 0;
@@ -135,11 +75,10 @@ static void udp_out(struct axis_kdev *ad, struct axis_peer *p, struct sk_buff *s
 
 // One UDP GSO packet of n sealed datagrams of w bytes (the last may be shorter): the stack
 // below sees one packet instead of n, and segments it at the device (USO) or in software.
-static void udp_out_gso(struct axis_kdev *ad, struct axis_peer *p, struct sk_buff *skb, unsigned w, unsigned n,
-                        __be16 sport) {
-    __be32 saddr = 0, daddr = READ_ONCE(p->ep_addr);
-    __be16 dport = READ_ONCE(p->ep_port);
-    struct rtable *rt = route(ad, p, daddr, dport, &saddr);
+static void udp_out_gso(struct axis_kdev *ad, int pi, __be32 daddr, __be16 dport, struct sk_buff *skb, unsigned w,
+                        unsigned n, __be16 sport) {
+    __be32 saddr = 0;
+    struct rtable *rt = route(ad, pi, daddr, dport, &saddr);
     struct udphdr *uh;
     if (!rt) { kfree_skb(skb); return; }
     uh = skb_push(skb, sizeof *uh);
@@ -175,19 +114,6 @@ int axis_kdev_send(struct axis_kdev *ad, __be32 daddr, __be16 dport, const void 
     return 0;
 }
 
-// SIMD sections in their own frames: the saved register state is 528 bytes on arm64
-static noinline size_t seal_simd(struct axis_kp *k, unsigned lane, axis_buf *b, size_t n) {
-    size_t r;
-    AXIS_SIMD(r = axis_seal_batch_on(&k->kp, this_cpu_ptr(k->tx), lane, b, n));
-    return r;
-}
-
-static noinline size_t open_simd(struct axis_kp *k, axis_buf *b, u8 *st) {
-    size_t r;
-    AXIS_SIMD(r = axis_open_batch_on(&k->kp, this_cpu_ptr(k->rx), b, 1, st));
-    return r;
-}
-
 struct axis_txs { axis_buf b[AXIS_GSO_MAX]; };
 static DEFINE_PER_CPU(struct axis_txs, axis_txs); // used with BH off: xmit and the lane workers
 
@@ -203,21 +129,18 @@ static __be16 lane_port(struct axis_kdev *ad, unsigned lane) { // lanes >= 1 lea
 static void seal_send(struct axis_kdev *ad, struct sk_buff *skb, unsigned lane) {
     struct axis_txs *t = this_cpu_ptr(&axis_txs);
     struct axis_cb c = *ACB(skb);
-    struct axis_peer *p = &ad->peer[c.peer];
-    struct axis_kp *k = rcu_dereference_bh(p->tx);
     unsigned i, len = skb->len;
+    u32 daddr;
+    u16 dport;
 
-    if (!k) goto drop;
     for (i = 0; i < c.n; i++) {
         unsigned seg = min(c.w, len - i * c.w);
         t->b[i].data = skb->data + i * c.w, t->b[i].len = seg - AXIS_OVERHEAD, t->b[i].cap = seg;
     }
-    if (seal_simd(k, lane, t->b, c.n) < c.n) goto drop;
+    if (kc_seal(&ad->k, smp_processor_id(), c.peer, lane, t->b, c.n, &daddr, &dport) < c.n) goto drop;
     dev_sw_netstats_tx_add(ad->dev, c.n, len);
-    atomic64_add(len, &p->tx_bytes);
-    atomic64_add(c.n, &p->tx_packets);
-    if (c.n > 1) udp_out_gso(ad, p, skb, c.w, c.n, lane_port(ad, lane));
-    else udp_out(ad, p, skb, lane_port(ad, lane));
+    if (c.n > 1) udp_out_gso(ad, c.peer, (__be32)daddr, (__be16)dport, skb, c.w, c.n, lane_port(ad, lane));
+    else udp_out(ad, c.peer, (__be32)daddr, (__be16)dport, skb, lane_port(ad, lane));
     goto done;
 drop:
     DEV_STATS_INC(ad->dev, tx_dropped);
@@ -280,7 +203,7 @@ static struct sk_buff *gather(struct net_device *dev, struct sk_buff *segs, unsi
 
 // single packets (and runs that do not fit one UDP GSO packet): inline on this CPU unless the
 // lane has queued work, which they must not overtake
-static void xmit_list(struct axis_kdev *ad, struct axis_peer *p, struct axis_txq *q, unsigned lane, struct sk_buff *segs) {
+static void xmit_list(struct axis_kdev *ad, int pi, struct axis_txq *q, unsigned lane, struct sk_buff *segs) {
     struct net_device *dev = ad->dev;
     struct sk_buff *s, *next;
     skb_list_walk_safe(segs, s, next) {
@@ -292,7 +215,7 @@ static void xmit_list(struct axis_kdev *ad, struct axis_peer *p, struct axis_txq
         }
         skb_push(s, AXIS_HDR_LEN);
         skb_put(s, AXIS_TAG_LEN);
-        *ACB(s) = (struct axis_cb){ .w = s->len, .n = 1, .peer = p - ad->peer };
+        *ACB(s) = (struct axis_cb){ .w = s->len, .n = 1, .peer = pi };
         if (!skb_queue_empty(&q->q) && skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
             skb_queue_tail(&q->q, s);
             lane_kick(q);
@@ -303,18 +226,14 @@ static void xmit_list(struct axis_kdev *ad, struct axis_peer *p, struct axis_txq
 static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
     struct axis_kdev *ad = netdev_priv(dev);
     struct sk_buff *segs;
-    struct axis_peer *p;
     struct axis_txq *q;
     unsigned lane, w, n;
+    int pi;
 
     if (skb->protocol != htons(ETH_P_IP) || !pskb_network_may_pull(skb, sizeof(struct iphdr)) || !ad->sock)
         goto drop;
-    p = aip_lookup(ad, ip_hdr(skb)->daddr);
-    if (!p) goto drop;
-    if (!READ_ONCE(p->ep_addr) || !rcu_access_pointer(p->tx)) { // the service starts a handshake (D011)
-        atomic64_inc(&p->tx_nokey);
-        goto drop;
-    }
+    pi = kc_peer_of(&ad->k, (u32)ip_hdr(skb)->daddr);
+    if (pi < 0 || !kc_peer_ready(&ad->k, pi)) goto drop; // no key: the service starts a handshake (D011)
     // one inner flow, one lane, on both ends: no reordering inside a flow, and the lanes'
     // outer ports spread flows over the receiver's queues (D007)
     // lanes 1..15: lane 0 is the service's, which seals its control frames there (D011)
@@ -323,7 +242,7 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
 
     if (!skb_is_gso(skb)) {
         skb_mark_not_on_list(skb);
-        xmit_list(ad, p, q, lane, skb);
+        xmit_list(ad, pi, q, lane, skb);
         return NETDEV_TX_OK;
     }
     segs = skb_gso_segment(skb, 0);
@@ -336,10 +255,10 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
         segs = last->next, last->next = NULL;
         big = gather(dev, run, &w, &n);
         if (!big) {
-            xmit_list(ad, p, q, lane, run);
+            xmit_list(ad, pi, q, lane, run);
             continue;
         }
-        *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = p - ad->peer };
+        *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = pi };
         if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
             skb_queue_tail(&q->q, big);
             lane_kick(q);
@@ -350,22 +269,6 @@ drop:
     DEV_STATS_INC(dev, tx_dropped);
     kfree_skb(skb);
     return NETDEV_TX_OK;
-}
-
-struct axis_kp *axis_kp_find(struct axis_peer *p, u32 lidx) {
-    for (int j = 0; j < AXIS_KKEYS; j++) {
-        struct axis_kp *k = rcu_dereference_check(p->key[j], lockdep_rtnl_is_held());
-        if (k && k->kp.local_index == lidx) return k;
-    }
-    return NULL;
-}
-
-static struct axis_kp *kp_by_index(struct axis_kdev *ad, u32 idx, struct axis_peer **pp) {
-    for (int i = 0; i < AXIS_KPEERS; i++) {
-        struct axis_kp *k = axis_kp_find(&ad->peer[i], idx);
-        if (k) return *pp = &ad->peer[i], k;
-    }
-    return NULL;
 }
 
 #define AXIS_GAP_NS 1000000 // a gap in a lane's sequence waits at most 1 ms (as the Windows driver)
@@ -399,66 +302,20 @@ static enum hrtimer_restart rx_gap(struct hrtimer *t) { // a gap waited long eno
 // UDP encap hook: skb->data is the UDP header. 0 = consumed.
 static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     struct axis_kdev *ad = rcu_dereference_sk_user_data(sk);
-    unsigned lane;
-    u64 seq;
     struct net_device *dev;
-    struct axis_peer *p;
-    struct axis_kp *k;
-    struct iphdr *ip;
-    axis_buf b;
-    __be32 src;
-    __be16 sport;
-    u8 st, *h;
-    u32 idx;
-    size_t ok;
-    p = NULL;
+    kc_rx x;
 
     if (!ad) goto drop;
     dev = ad->dev;
     if (skb_linearize(skb) || skb->len < sizeof(struct udphdr) + 1) goto drop;
-    h = skb->data + sizeof(struct udphdr);
-    src = ip_hdr(skb)->saddr;
-    sport = udp_hdr(skb)->source;
-    // handshakes, cookies, RESET, and data for an index we do not hold go to the service (D011)
-    k = h[0] == AXIS_MSG_DATA && skb->len >= sizeof(struct udphdr) + AXIS_OVERHEAD
-            ? kp_by_index(ad, get_unaligned_le32(h + 4), &p) : NULL;
-    if (!k) {
-        atomic64_inc(&ad->rx_other);
-        axis_nl_event(ad, AXIS_KIF_EV_RAW, 0, src, sport, h, skb->len - sizeof(struct udphdr));
-        goto drop;
-    }
-    idx = k->kp.local_index;
-    lane = h[15] % AXIS_LANES;
-    seq = get_unaligned_le64(h + 8) & AXIS_SEQ_MASK; // in the clear; trusted only once the packet opens
-    __skb_pull(skb, sizeof(struct udphdr));
-    b.data = skb->data, b.len = skb->len, b.cap = skb->len;
-    ok = open_simd(k, &b, &st);
-    if (!ok) { DEV_STATS_INC(dev, rx_crc_errors); goto drop; }
-    if (!atomic_xchg(&k->used, 1)) axis_nl_event(ad, AXIS_KIF_EV_KEY_USED, idx, src, sport, NULL, 0); // key confirmation
-    atomic64_inc(&p->rx_packets);
-    // the peer's address follows lane 0 (spec 8.5: other lanes leave from ephemeral ports)
-    if (h[15] == 0 && (src != READ_ONCE(p->ep_addr) || sport != READ_ONCE(p->ep_port))) {
-        WRITE_ONCE(p->ep_addr, src);
-        WRITE_ONCE(p->ep_port, sport);
-        dst_cache_reset(&p->dst);
-    }
-    __skb_pull(skb, AXIS_HDR_LEN);
-    skb_trim(skb, b.len);
-    if (b.len == 0 || skb->data[0] == 0x00) { // keepalive or control frame: the service's
-        atomic64_inc(&ad->rx_ctl);
-        axis_nl_event(ad, AXIS_KIF_EV_FRAME, idx, src, sport, skb->data, b.len);
-        consume_skb(skb);
-        return 0;
-    }
-    atomic64_inc(&p->rx_data);
-    if (b.len < sizeof(struct iphdr)) goto drop;
-    ip = (struct iphdr *)skb->data;
-    if (ip->version != 4 || ntohs(ip->tot_len) > b.len || !aip_allows(p, ip->saddr)) {
-        DEV_STATS_INC(dev, rx_errors);
-        goto drop;
-    }
-    skb_trim(skb, ntohs(ip->tot_len));
-    atomic64_add(b.len + AXIS_OVERHEAD, &p->rx_bytes);
+    x = (kc_rx){ .w = skb->data + sizeof(struct udphdr), .len = skb->len - sizeof(struct udphdr),
+                 .src = (u32)ip_hdr(skb)->saddr, .sport = (u16)udp_hdr(skb)->source };
+    kc_open(&ad->k, smp_processor_id(), &x, 1); // events for the service go out from here (D011)
+    if (x.verdict == KC_RX_TAKEN) { consume_skb(skb); return 0; }
+    if (x.verdict == KC_RX_AUTH) DEV_STATS_INC(dev, rx_crc_errors);
+    if (x.verdict != KC_RX_DELIVER) { DEV_STATS_INC(dev, rx_errors); goto drop; }
+    __skb_pull(skb, sizeof(struct udphdr) + AXIS_HDR_LEN);
+    skb_trim(skb, x.pl);
     skb_scrub_packet(skb, true);
     skb->dev = dev;
     skb->protocol = htons(ETH_P_IP);
@@ -469,7 +326,7 @@ static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     skb_reset_network_header(skb);
     skb_probe_transport_header(skb);
     dev_sw_netstats_rx_add(dev, skb->len);
-    rx_deliver(ad, lane, skb, seq);
+    rx_deliver(ad, x.lane, skb, x.seq);
     return 0;
 drop:
     kfree_skb(skb);
@@ -508,14 +365,8 @@ static void axis_free_res(struct axis_kdev *ad) {
         kvfree(ad->rxl);
         ad->rxl = NULL;
     }
-    for (int i = 0; i < AXIS_KPEERS; i++) {
-        for (int j = 0; j < AXIS_KKEYS; j++) {
-            axis_kp_put(rcu_dereference_protected(ad->peer[i].key[j], 1));
-            RCU_INIT_POINTER(ad->peer[i].key[j], NULL);
-        }
-        RCU_INIT_POINTER(ad->peer[i].tx, NULL);
-        dst_cache_destroy(&ad->peer[i].dst);
-    }
+    kc_reset(&ad->k);
+    for (int i = 0; i < KC_PEERS; i++) dst_cache_destroy(&ad->dst[i]);
     gro_cells_destroy(&ad->gro);
 }
 
@@ -529,8 +380,8 @@ static int axis_dev_init(struct net_device *dev) {
         ad->rxl[l].ad = ad;
         hrtimer_setup(&ad->rxl[l].timer, rx_gap, CLOCK_MONOTONIC, HRTIMER_MODE_REL_SOFT);
     }
-    for (int i = 0; i < AXIS_KPEERS; i++)
-        if (dst_cache_init(&ad->peer[i].dst, GFP_KERNEL)) goto fail;
+    for (int i = 0; i < KC_PEERS; i++)
+        if (dst_cache_init(&ad->dst[i], GFP_KERNEL)) goto fail;
     if (gro_cells_init(&ad->gro, dev)) goto fail;
     for (int l = 0; l < AXIS_LANES; l++) {
         skb_queue_head_init(&ad->txq[l].q);

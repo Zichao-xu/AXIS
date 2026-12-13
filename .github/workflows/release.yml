@@ -28,6 +28,24 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: darwin-arm64, path: "axis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
 
+  darwin-amd64: # Intel Macs: the x86-64 AEAD tiers in Mach-O form (D012)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew list openssl@3 >/dev/null || brew install openssl@3
+      - run: make -C core -j"$(sysctl -n hw.ncpu)" all test CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
+      - name: split debug symbols
+        run: |
+          mv core/build/axis-tun.dSYM axis-tun-darwin-amd64.dSYM
+          test -s axis-tun-darwin-amd64.dSYM/Contents/Resources/DWARF/axis-tun
+          ditto -c -k --keepParent axis-tun-darwin-amd64.dSYM axis-tun-darwin-amd64.dSYM.zip
+          strip -o axis-tun-darwin-amd64 core/build/axis-tun
+      - uses: actions/upload-artifact@v5
+        with: { name: darwin-amd64, path: "axis-tun-darwin-amd64\naxis-tun-darwin-amd64.dSYM.zip" }
+
+  macos-kext: # the kernel data path for Apple silicon, ad-hoc signed (D012; SIP off, see its README)
+    uses: ./.github/workflows/macos-kext.yml
+
   linux-arm64:
     # static musl build for any ARMv8 Linux with the Crypto Extension (OpenWrt included)
     runs-on: ubuntu-24.04-arm
@@ -75,19 +93,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows-amd64, path: core/build/axis-tun.exe }
 
+  windows-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+      - run: make -C core win-arm64 && mv core/build/arm64/axis-tun.exe axis-tun-arm64.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-arm64, path: axis-tun-arm64.exe }
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
-    needs: [darwin-arm64, linux-arm64, linux-amd64, windows-driver, windows-amd64]
+    needs: [darwin-arm64, darwin-amd64, macos-kext, linux-arm64, linux-amd64, windows-driver, windows-amd64, windows-arm64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
-      - name: Windows package (test-signed driver, service, scripts)
+      - name: Windows packages (test-signed driver, service, scripts)
         run: |
-          W=axis-tun-windows-amd64
-          mkdir $W && cp axis-tun.exe x64/Release/axis/axis.sys x64/Release/axis/axis.inf x64/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
-          zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-tun-*
-      - run: chmod 755 axis-tun-darwin-arm64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* > SHA256SUMS && cat SHA256SUMS
+          for a in amd64:x64:axis-tun.exe arm64:ARM64:axis-tun-arm64.exe; do
+            IFS=: read arch plat exe <<< "$a"; W=axis-tun-windows-$arch
+            mkdir $W && cp $exe $W/axis-tun.exe && cp $plat/Release/axis/axis.sys $plat/Release/axis/axis.inf $plat/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
+            zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-*
+          done
+      - run: chmod 755 axis-tun-darwin-arm64 axis-tun-darwin-amd64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* axis-kext-* > SHA256SUMS && cat SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
         run: | # the release's other assets stay as published: only the package's line is added
@@ -97,6 +126,6 @@ jobs:
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag == ''
         run: >
-          gh release create "$GITHUB_REF_NAME" axis-tun-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          gh release create "$GITHUB_REF_NAME" axis-tun-* axis-kext-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "$GITHUB_REF_NAME" --prerelease
-          --notes "Experimental. Wire protocol version 2 (docs/spec/axis-v2.md; not compatible with v0.1.x). Not interoperable with WireGuard. Kernel data paths, experimental: Linux module (platform/linux/kmod, D009), Windows NDIS driver (platform/windows/kmod, D010; axis-tun-windows-amd64.zip holds a test-signed build, the service and install scripts: test-signing mode only, see its README), both driven by axis-tun in kernel mode through one control interface (DataPath = kernel on Linux; on Windows core/tools/axis-tun-win.c, make win, run as a service with /installtunnelservice; D011). Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."
+          --notes "Experimental. Wire protocol version 2 (docs/spec/axis-v2.md; not compatible with v0.1.x). Not interoperable with WireGuard. Kernel data paths, experimental, one shared kernel core (platform/kernel/kcore.c, D012): Linux module (platform/linux/kmod, D009), Windows NDIS driver for x64 and ARM64 (platform/windows/kmod, D010; axis-tun-windows-*.zip hold a test-signed build, the service and install scripts: test-signing mode only, see its README), macOS kext for Apple silicon (platform/macos/kext; axis-kext-darwin-arm64.zip, ad-hoc signed: Reduced Security and SIP off, see its README), all driven by axis-tun in kernel mode through one control interface (DataPath = kernel; on Windows run as a service with /installtunnelservice; D011). Verify downloads with SHA256SUMS. The .debug and .dSYM.zip files hold debug symbols for crash reports; they are not needed to run."

@@ -54,8 +54,10 @@
     <ClCompile Include="ioctl.c" />
     <ClCompile Include="crypto.c" />
     <ClCompile Include="..\..\..\core\src\aead_x86_64.c" />
+    <ClCompile Include="..\..\..\core\src\aead_aarch64.c" />
     <ClCompile Include="..\..\..\core\src\offload.c" />
     <ClCompile Include="..\..\..\core\src\dataplane.c" />
+    <ClCompile Include="..\..\kernel\kcore.c" />
   </ItemGroup>
   <ItemGroup Condition="'$(Platform)'=='x64'">
     <!-- the core's AES-GCM assembly, Win64 form (core/arch/x86_64/README.md), assembled by NASM -->
@@ -66,8 +68,19 @@
       <Message>NASM %(Filename)%(Extension)</Message>
     </CustomBuild>
   </ItemGroup>
+  <ItemGroup Condition="'$(Platform)'=='ARM64'">
+    <!-- the same OpenSSL generators in the win64 flavour (core/arch/aarch64/README.md): GNU syntax, COFF, assembled by LLVM clang -->
+    <CustomBuild Include="..\..\..\core\arch\aarch64\aesv8-armx-win64.S;..\..\..\core\arch\aarch64\ghashv8-armx-win64.S;..\..\..\core\arch\aarch64\aes-gcm-armv8_64-win64.S;..\..\..\core\arch\aarch64\aes-gcm-armv8-unroll8_64-win64.S">
+      <Command>clang --target=aarch64-pc-windows-msvc -I"%(RootDir)%(Directory)." -c -o "$(IntDir)%(Filename).obj" "%(FullPath)"</Command>
+      <Outputs>$(IntDir)%(Filename).obj</Outputs>
+      <LinkObjects>true</LinkObjects>
+      <Message>clang %(Filename)%(Extension)</Message>
+    </CustomBuild>
+  </ItemGroup>
   <ItemGroup>
     <ClInclude Include="axis_nt.h" />
+    <ClInclude Include="kc_os.h" />
+    <ClInclude Include="..\..\kernel\kcore.h" />
     <ClInclude Include="axis_ioctl.h" />
   </ItemGroup>
   <ItemGroup>

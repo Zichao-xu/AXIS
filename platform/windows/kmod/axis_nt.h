@@ -10,28 +10,10 @@
 #define AXIS_NT_LINK_SPEED 100000000000ULL // 100 Gb/s, as reported to the stack
 #define AXIS_TAG 'sixA'
 
-// A session keypair with one AEAD copy per processor: an axis_aead keeps GHASH state and must not
-// be used by two CPUs at once (aead.h). Users hold the adapter lock (DISPATCH_LEVEL), so the
-// processor index is stable while they use its copy.
-typedef struct _AXIS_KP {
-    axis_keypair Kp;
-    volatile LONG Used; // KEY_USED reported
-    ULONG Cpus;
-    axis_aead *Tx, *Rx; // Cpus entries each
-} AXIS_KP;
-AXIS_KP *AxisKpNew(const UCHAR TxKey[32], const UCHAR RxKey[32], ULONG LocalIndex, ULONG RemoteIndex);
-VOID AxisKpFree(AXIS_KP *K);
-#define AXIS_KP_CPU() KeGetCurrentProcessorNumberEx(NULL)
+#include "kcore.h"
 
-#define AXIS_KPEERS 16
-#define AXIS_KKEYS 3 // keypairs a peer holds: the sending one and the ones around a rekey (D011)
-typedef struct _AXIS_PEER {
-    AXIS_KP *Key[AXIS_KKEYS], *Tx; // replaced under the adapter's lock held exclusive; used under it shared
-    SOCKADDR_IN Ep;
-    ULONG NAip;
-    struct { ULONG Addr; ULONG Mask; } Aip[AXIS_KIF_AIPS]; // host order
-    LONG64 TxPackets, TxBytes, RxPackets, RxBytes, TxNoKey, RxData;
-} AXIS_PEER;
+// AEAD copy of the current processor (kcore.h slot): callers hold the adapter lock (DISPATCH_LEVEL)
+#define AXIS_KP_CPU() KeGetCurrentProcessorNumberEx(NULL)
 
 typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM; // a received datagram
 typedef struct { UCHAR *W; uint8_t *Pk; uint32_t Pl; uint64_t Seq; } RX_OPEN; // opened: IP packet Pk of Pl bytes in W
@@ -55,7 +37,8 @@ typedef struct _AXIS_ADAPTER {
     NDIS_HANDLE MiniportAdapterHandle;
     NDIS_HANDLE NblPool;
     EX_SPIN_LOCK Lock;
-    AXIS_PEER Peer[AXIS_KPEERS];
+    kc K;                               // the shared kernel core: peers, keys, seal / open (EX_SPIN_LOCK Lock)
+    NTSTATUS OsSt;                      // the last socket error, for the service
     KSPIN_LOCK EvLock;                  // events for the service (ioctl.c): queued, or completing a pended read
     LIST_ENTRY EvIrps, Events;
     ULONG NEvents;
@@ -80,12 +63,19 @@ static __forceinline LONG64 AxisNow(VOID) { return KeQueryPerformanceCounter(NUL
 NTSTATUS AxisDeviceDriverEntry(DRIVER_OBJECT *DriverObject, UNICODE_STRING *RegistryPath, MINIPORT_UNLOAD *Unload);
 VOID AxisDeviceUnload(VOID);
 // AVX / AVX-512 state around every use of the AEAD (kernel mode saves only the legacy XMM state)
+#if defined(_M_ARM64)
+// ARM64: the kernel keeps the NEON registers of a preempted thread (D012; to be confirmed on hardware)
+typedef UCHAR AXIS_SIMD;
+static __forceinline BOOLEAN AxisSimdBegin(AXIS_SIMD *S) { UNREFERENCED_PARAMETER(S); return TRUE; }
+static __forceinline VOID AxisSimdEnd(AXIS_SIMD *S) { UNREFERENCED_PARAMETER(S); }
+#else
 typedef XSTATE_SAVE AXIS_SIMD;
 static __forceinline BOOLEAN AxisSimdBegin(AXIS_SIMD *S)
 {
     return NT_SUCCESS(KeSaveExtendedProcessorState(XSTATE_MASK_AVX | XSTATE_MASK_AVX512, S));
 }
 static __forceinline VOID AxisSimdEnd(AXIS_SIMD *S) { KeRestoreExtendedProcessorState(S); }
+#endif
 
 NTSTATUS AxisAeadSetup(VOID); // CPU tier and known-answer test
 VOID AxisAeadExit(VOID);
@@ -126,7 +116,6 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind);
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxQueuesInit(AXIS_ADAPTER *A);
 VOID AxisRxQueuesFree(AXIS_ADAPTER *A);
-VOID AxisPeerReset(AXIS_ADAPTER *A);
 VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const SOCKADDR_IN *From, const VOID *Data, ULONG Len);
 VOID AxisEventsInit(AXIS_ADAPTER *A);
 VOID AxisEventsFree(AXIS_ADAPTER *A);

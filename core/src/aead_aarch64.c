@@ -5,15 +5,23 @@
 //          whole blocks: it processes 8 blocks per iteration and its setup costs about one
 //          iteration, so it pays from two (M3 Pro: 128 B 37 vs 43 ns, 256 B equal, 1420 B +13%).
 // AXIS_ARM_TIER=1 keeps the 4-way kernel, for tests.
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64)
 #if defined(__KERNEL__) // D009: compiled into the Linux module; the caller holds a SIMD section
 #include <linux/string.h>
 #include <asm/cpufeature.h>
+#elif defined(AXIS_XNU) // the macOS kext (D012): Kernel.framework headers
+#include <string.h>
+#include <sys/sysctl.h>
+#elif defined(AXIS_NT_KERNEL) // the Windows ARM64 driver (D012), built with MSVC
+#include <ntddk.h>
+#include <string.h>
 #else
 #include <stdlib.h>
 #include <string.h>
 #endif
-#if defined(__KERNEL__)
+#if defined(__KERNEL__) || defined(AXIS_XNU) || defined(AXIS_NT_KERNEL)
+#elif defined(_WIN32)
+#include <windows.h>
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
 #elif defined(__linux__)
@@ -38,10 +46,25 @@ static int g_eor3;
 
 #if defined(__KERNEL__)
 void axis_aead_setup(void) { g_eor3 = cpu_have_named_feature(SHA3); }
+#elif defined(AXIS_XNU)
+void axis_aead_setup(void) {
+    int sha3 = 0;
+    size_t n = sizeof sha3;
+    if (sysctlbyname("hw.optional.arm.FEAT_SHA3", &sha3, &n, NULL, 0)) sha3 = 0;
+    g_eor3 = sha3;
+}
+#elif defined(AXIS_NT_KERNEL)
+void axis_aead_setup(void) {
+#if defined(PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE)
+    g_eor3 = ExIsProcessorFeaturePresent(PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE);
+#endif
+}
 #else
 __attribute__((constructor)) static void detect(void) {
     int sha3 = 0;
-#if defined(__APPLE__)
+#if defined(_WIN32) && defined(PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE)
+    sha3 = IsProcessorFeaturePresent(PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE);
+#elif defined(__APPLE__)
     size_t n = sizeof sha3;
     if (sysctlbyname("hw.optional.arm.FEAT_SHA3", &sha3, &n, NULL, 0)) sha3 = 0;
 #elif defined(__linux__)
@@ -52,7 +75,7 @@ __attribute__((constructor)) static void detect(void) {
 }
 #endif
 
-#if !defined(__ARM_FEATURE_AES) && !defined(__KERNEL__)
+#if !defined(__ARM_FEATURE_AES) && !defined(__KERNEL__) && !defined(_MSC_VER)
 #if defined(__clang__)
 #pragma clang attribute push(__attribute__((target("aes"))), apply_to = function)
 #else
@@ -83,8 +106,13 @@ int axis_aead_init(axis_aead *a, const uint8_t key[AXIS_KEY_LEN]) {
     aes_v8_encrypt(z, hb, &k->aes);
     uint64_t hu[2];
     memcpy(hu, hb, 16);
+#if defined(_MSC_VER) && !defined(__clang__)
+    k->h[0] = _byteswap_uint64(hu[0]);
+    k->h[1] = _byteswap_uint64(hu[1]);
+#else
     k->h[0] = __builtin_bswap64(hu[0]);
     k->h[1] = __builtin_bswap64(hu[1]);
+#endif
     gcm_init_v8(k->htable, k->h);
     return 0;
 }

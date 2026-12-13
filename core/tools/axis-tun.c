@@ -1092,8 +1092,8 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
     return 0;
 }
 
-#if defined(__linux__)
-#include "kmode.h" // kernel data path (D011)
+#if defined(__linux__) || defined(__APPLE__)
+#include "kmode.h" // kernel data path (D011, D012)
 #endif
 
 int main(int argc, char **argv) {
@@ -1179,8 +1179,8 @@ int main(int argc, char **argv) {
         if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
-#if defined(__linux__)
-    if (cf.kernel) { // D011; the interface is named after the configuration file, as wg-quick
+#if defined(__linux__) || defined(__APPLE__)
+    if (cf.kernel) { // D011; the interface is named after the configuration file, as wg-quick (Linux)
         char name[16] = "";
         if (conff) {
             const char *b = strrchr(conff, '/');
@@ -1191,7 +1191,7 @@ int main(int argc, char **argv) {
         return kmode_run(&c, name, cf.port, addr, paddr, cf.naddr, cf.addr, routes, nr);
     }
 #else
-    if (cf.kernel) { fprintf(stderr, "axis-tun: the kernel data path is Linux-only so far\n"); return 2; }
+    if (cf.kernel) { fprintf(stderr, "axis-tun: no kernel data path on this system\n"); return 2; }
 #endif
 
     // the one derived quantity: how many lanes this machine can drive at full rate

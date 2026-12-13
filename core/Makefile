@@ -1,9 +1,10 @@
 # AXIS core (experimental, D001). Targets:
-#   make / make test  native: macOS (AArch64), Linux AArch64 or Linux x86_64. The AEAD calls
+#   make / make test  native: macOS (AArch64 or x86_64), Linux AArch64 or Linux x86_64. The AEAD calls
 #                     OpenSSL's assembly directly (arch/); OpenSSL itself is linked only by the
 #                     tests that compare against it. test_hs checks ML-KEM against OpenSSL >= 3.5 only
 #   make op           op (BPI-R4, aarch64-linux-musl via zig, static)
 #   make win          build/axis-tun.exe: the Windows service over the kernel driver (D011; zig + nasm)
+#   make win-arm64    build/arm64/axis-tun.exe: the same for Windows ARM64 (D012; zig)
 #   make linux-x86    x86_64 Linux tunnel binary into build/x86 (CI release, lab scripts)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 INC := -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod
@@ -18,8 +19,13 @@ OUT ?= build
 UNAME_S := $(shell uname -s)
 UNAME_M := $(shell uname -m)
 ifeq ($(UNAME_S),Darwin)
+ifeq ($(UNAME_M),x86_64) # Intel Mac (D012): the x86-64 tiers in Mach-O form
+OPENSSL ?= /usr/local/opt/openssl@3
+ASM_NATIVE := $(wildcard arch/x86_64/*-macosx.S)
+else
 OPENSSL ?= /opt/homebrew/opt/openssl@3
 ASM_NATIVE := $(ASM_MAC)
+endif
 SSL_INC := -I$(OPENSSL)/include
 SSL_LIB := $(OPENSSL)/lib/libcrypto.a
 LIBS :=
@@ -93,5 +99,11 @@ build/win/%.obj: arch/x86_64/%.asm
 	nasm -f win64 -Iarch/x86_64/ -o $@ $<
 build/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h $(SRC) $(WIN_OBJ)
 	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+# Windows ARM64 (D012): the same service, the OpenSSL win64-flavour AArch64 assembly (GNU syntax, COFF)
+WIN_ARM_ASM := $(wildcard arch/aarch64/*-win64.S)
+build/arm64/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h $(SRC) $(WIN_ARM_ASM)
+	@mkdir -p build/arm64
+	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 win: build/axis-tun.exe
-.PHONY: win
+win-arm64: build/arm64/axis-tun.exe
+.PHONY: win win-arm64

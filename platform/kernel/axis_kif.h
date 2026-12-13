@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT OR GPL-2.0 */
 /* Control interface between axis-tun (kernel mode) and the kernel data paths (D011): the same
- * messages on Linux (generic netlink, one binary attribute) and Windows (IOCTL buffers).
+ * messages on Linux (generic netlink, one binary attribute), Windows (IOCTL buffers) and macOS (kernel control).
  * Fixed layouts, little-endian hosts, no pointers. */
 #pragma once
 #if defined(__KERNEL__)
@@ -16,6 +16,12 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 #define AXIS_KIF_VERSION 1
 #define AXIS_KIF_AIPS 16
 #define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1224 bytes at most */
+
+/* macOS: a kernel control socket (PF_SYSTEM, SYSPROTO_CONTROL) of this name; commands are
+ * setsockopt(SYSPROTO_CONTROL, cmd, body), GET_PEER is getsockopt(AXIS_KIF_GETOPT(GET_PEER, peer)),
+ * events are the socket's datagrams. The interface is axis(N-1) for the connection's unit N. */
+#define AXIS_KIF_KCTL "org.axis.kif"
+#define AXIS_KIF_GETOPT(cmd, peer) ((int)((cmd) | (peer) << 8))
 
 /* down: service to kernel */
 enum { AXIS_KIF_SET_DEV = 1, AXIS_KIF_SET_PEER, AXIS_KIF_ADD_KEY, AXIS_KIF_SET_TX, AXIS_KIF_DEL_KEY, AXIS_KIF_SEND,

@@ -1,0 +1,17 @@
+# Builds the AXIS macOS kext (D012, experimental) and links it against the runner's kernel.
+name: macos-kext
+on:
+  push:
+    paths: ["platform/macos/**", "platform/kernel/**", "core/src/**", "core/include/**", "core/arch/aarch64/**", ".github/workflows/macos-kext.yml"]
+  workflow_dispatch:
+  workflow_call: # the release builds the kext with this same job
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: make -C platform/macos/kext package 2>&1 | tee build.log
+      - run: "! grep -E '(main|kcore|dataplane|aead_aarch64)\\.c:[0-9]+:[0-9]+: (warning|error)' build.log"
+      - run: make -C platform/macos/kext check
+      - uses: actions/upload-artifact@v5
+        with: { name: macos-kext, path: platform/macos/kext/build/axis-kext-darwin-arm64.zip }

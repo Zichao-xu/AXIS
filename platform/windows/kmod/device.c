@@ -198,7 +198,7 @@ static VOID HaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION HaltActi
     AxisSockClose(A);
     AxisTxRingsFree(A);
     AxisRxQueuesFree(A);
-    AxisPeerReset(A);
+    kc_reset(&A->K);
     if (InterlockedDecrement(&Adapters) == 0)
         AxisIoctlExit();
     NdisFreeNetBufferListPool(A->NblPool);
