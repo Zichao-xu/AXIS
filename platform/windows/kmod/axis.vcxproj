@@ -33,7 +33,7 @@
     <ClCompile>
       <PreprocessorDefinitions>NDIS_MINIPORT_DRIVER=1;NDIS650_MINIPORT=1;NDIS689_MINIPORT=1;NDIS_WDM=1;POOL_NX_OPTIN=1;AXIS_NT_KERNEL=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>$(ProjectDir)compat;$(ProjectDir)..\..\..\core\include;$(ProjectDir)..\..\kernel;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)compat;$(ProjectDir)..\..\..\core\include;$(ProjectDir)..\..\kernel;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <TreatWarningAsError>true</TreatWarningAsError>
     </ClCompile>
     <Link>
