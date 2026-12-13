@@ -4,13 +4,13 @@
 
 AXIS is the connection core; products are built around it. The first use is replacing WireGuard on the owner's own devices with static peer configuration, as WireGuard is used today. Daily use on real devices is the acceptance AXIS still lacks, and it produces the roaming data the path set will be designed from.
 
-The userspace implementation stays the main line on every platform. On 2026-12-12 the owner decided to explore a Linux kernel data path now ([D009](kb/decisions/D009-linux-kernel-data-path.md)): data plane in a kernel module built from the same core sources, handshake in userspace. Linux first; other platforms later. Mesh (discovery, traversal, relays) and App come after.
+AXIS is kernel-driven: the kernel data path is the main line on every platform. The owner decided on 2026-12-12 to build kernel data paths now rather than after the protocol freeze ([D009](kb/decisions/D009-linux-kernel-data-path.md) Linux, [D010](kb/decisions/D010-windows-kernel-data-path.md) Windows, [D012](kb/decisions/D012-shared-kernel-core.md) one kernel core and the macOS kext); the handshake stays in userspace (`axis-tun`, [D011](kb/decisions/D011-kernel-control-interface.md)). The userspace data path is the reference implementation and the fallback until each platform's kernel path is accepted on real devices (wording settled by the owner, 2026-12-14). Mesh (discovery, traversal, relays) and App come after.
 
 ## Current milestone
 
 Run AXIS beside the existing WireGuard links, one link at a time, then switch:
 
-1. **Mac and op.** `axis-tun` already runs on both. Add a configuration file, start at boot (launchd on macOS, procd on OpenWrt), and run it alongside WireGuard on separate addresses.
+1. **Mac and op.** `axis-tun` already runs on both, on the userspace fallback. Add a configuration file, start at boot (launchd on macOS, procd on OpenWrt), and run it alongside WireGuard on separate addresses. Then move both ends to their kernel paths (`DataPath = kernel`): the Mac kext is built and checked; op needs the module built against its OpenWrt arm64 kernel. Xtrim v49 runs `axis-tun` as its AXIS exit, on the userspace fallback for now; its kernel mode follows the kext's acceptance.
 2. **iPhone and op.** Packet Tunnel Provider (Network Extension) around the core. First verify that the sideloading signer can grant the Network Extension entitlement, with a minimal test app.
 3. **Windows and op.** Done differently from the backlog note: a kernel NDIS driver (not Wintun) plus the axis-tun service, released in v3 (see the Windows kernel data path section).
 4. **macOS kernel-side path.** Built, not loaded yet ([D012](kb/decisions/D012-shared-kernel-core.md), branch `mackm`): a kext on the shared kernel core, ad-hoc signed (no paid Apple account: owner's decision 2026-12-13), so it needs Reduced Security and SIP off on the test Mac.

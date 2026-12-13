@@ -4,7 +4,9 @@ AXIS is an embeddable encrypted IP tunnel. It carries IP packets over UDP, combi
 
 Configure each peer with the other’s public key and allowed IP ranges. Give the initiating peer an endpoint, then send packets through the tunnel interface. AXIS handles handshakes, key rotation, and endpoint roaming.
 
-**The connection is the invariant. Machines and paths are variables.** Linux and macOS share the same packet-processing code. Platform-specific code handles network interfaces and sockets.
+**The connection is the invariant. Machines and paths are variables.**
+
+AXIS is a kernel-driven tunnel: on every platform the data path runs in the kernel (a Linux module, a Windows NDIS driver, a macOS kext), all built on one shared kernel core, while the handshake, rekeying and path selection stay in the userspace `axis-tun`. Protocol logic exists once. The userspace data path in `axis-tun` is the reference implementation and the fallback where a kernel path is not available yet. Platform-specific code handles only network interfaces, sockets and the control channel. See [platform integrations](platform/README.md).
 
 AXIS v2 is experimental. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the core; the core keeps a set of paths per peer and recovers from a peer restart (D008).
 

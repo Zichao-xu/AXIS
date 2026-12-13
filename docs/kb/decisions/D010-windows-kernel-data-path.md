@@ -2,6 +2,8 @@
 
 Status: accepted for exploration by the owner (2026-12-12), after D009 (Linux). Test signing on the owner's Windows test machine approved.
 
+Update (owner, 2026-12-14): no longer an exploration. The kernel data path is AXIS's main line on every platform; the userspace data path in `axis-tun` is the reference implementation and the fallback until the kernel path is accepted on real devices.
+
 ## Decision
 
 Same split as D009, framework after WireGuardNT (`wireguard-nt`):
