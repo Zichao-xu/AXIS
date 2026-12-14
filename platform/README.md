@@ -56,7 +56,7 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 - **Configuration**: `axis-tun -f FILE` reads wg-quick's format (`[Interface]`, `[Peer]`). AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
 - **Data path**: `DataPath = kernel` hands the data path to the platform's kernel path (module, driver or kext) and keeps the handshake, timers and path set in `axis-tun`; without it, `axis-tun` carries packets itself (the fallback).
 - **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
-- **State**: a UNIX socket at `/var/run/axis/IFACE.sock` (root only) answers WireGuard's UAPI `get=1` with the same keys (no private key), `protocol_version=2`, and `path_endpoint` / `path_state` / `path_rtt_usec` per path. `axis-tun show IFACE` prints it like `wg show`. `set=1` answers `errno=95` until runtime peer changes exist.
+- **State**: on both data paths (kernel and userspace), a UNIX socket at `/var/run/axis/IFACE.sock` (root only) answers WireGuard's UAPI `get=1` with the same keys (no private key), `protocol_version=2`, and `path_endpoint` / `path_state` / `path_rtt_usec` per path. `axis-tun show IFACE` prints it like `wg show`. `set=1` answers `errno=95` until runtime peer changes exist.
 
 ## Order
 
