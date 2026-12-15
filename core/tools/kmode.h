@@ -152,28 +152,14 @@ static axis_kif_event *km_recv(km_tp *t) {
 #endif
 
 // Runs axis-tun on the kernel data path. The device and its peers are set up already.
-static int kmode_run(tun_ctx *c, const char *name, int port, const char *addr, const char *paddr, int naddr, char (*addrs)[64], char **routes, int nr) {
+static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char *paddr, conf *cf, char **routes, int nr) {
     km_tp t;
     km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
     char *ifn = c->ifn;
-    uint16_t lport = (uint16_t)(port ? port : 51820);
-    struct sigaction sa = { .sa_handler = on_sig };
-    sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL); // the loop ends and removes the device
+    uint16_t lport = (uint16_t)(cf->port ? cf->port : 51820);
     if (km_open(&t, name, ifn, sizeof c->ifn, lport)) die("SET_DEV (listening port in use?)");
     c->port = lport;
-    if (paddr) configure(ifn, addr, paddr);
-    else {
-        for (int i = 0; i < naddr; i++) configure_addr(ifn, addrs[i]);
-        link_up(ifn);
-    }
-    for (int i = 0; i < nr; i++) route_add(ifn, routes[i]);
-    // the same UAPI socket as the userspace path, open before the line below (callers wait for it):
-    // the device layer, counters and path set live here, so get=1 answers the same keys
-    int uapi = uapi_open(ifn);
-    static void *uargs[2];
-    pthread_t uth;
-    uargs[0] = c, uargs[1] = (void *)(intptr_t)uapi;
-    int userve = uapi >= 0 && !pthread_create(&uth, NULL, uapi_serve, uargs);
+    interface_ready(c, addr, paddr, cf, routes, nr);
     fprintf(stderr, "axis-tun: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);
     uint64_t now = now_ns(), next_tick = now;
     pthread_mutex_lock(&c->smu);
@@ -197,11 +183,6 @@ static int kmode_run(tun_ctx *c, const char *name, int port, const char *addr, c
         }
     }
     km_close(&t);
-    if (userve) pthread_join(uth, NULL);
-    if (uapi >= 0) {
-        struct sockaddr_un ua;
-        uapi_path(ifn, &ua);
-        unlink(ua.sun_path), close(uapi);
-    }
+    uapi_stop(c);
     return 0;
 }

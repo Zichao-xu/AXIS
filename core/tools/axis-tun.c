@@ -73,6 +73,8 @@ static void die(const char *m) { perror(m); exit(1); }
 
 typedef struct {
     axis_device dev;
+    int listener;
+    pthread_t status_thread;
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
     int npeers, force_load, offload, gso, gro, dup;
@@ -552,41 +554,9 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
 // ---------------------------------------------------------------------------------------
 // configuration file (wg-quick's format) and the status socket (WireGuard's UAPI "get")
 // ---------------------------------------------------------------------------------------
+enum { STATUS_CLIENTS = 4 }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
-static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 as a.b.c.d:port, IPv6 as [x]:port
-    char a[INET6_ADDRSTRLEN];
-    if (IN6_IS_ADDR_V4MAPPED(&sa->sin6_addr)) inet_ntop(AF_INET, (const uint8_t *)&sa->sin6_addr + 12, a, sizeof a), snprintf(o, n, "%s:%d", a, ntohs(sa->sin6_port));
-    else inet_ntop(AF_INET6, &sa->sin6_addr, a, sizeof a), snprintf(o, n, "[%s]:%d", a, ntohs(sa->sin6_port));
-}
-
-// WireGuard's UAPI "get" (wireguard.com/xplatform), read-only: the same keys without the
-// private key, protocol_version=2, and the paths (D008) as path_endpoint / _state / _rtt_usec
-static void uapi_get(tun_ctx *c, FILE *o) {
-    static const char *st[] = {"none", "new", "up", "down"};
-    char ep[96], tmp[512], *sv;
-    fprintf(o, "listen_port=%d\n", c->port);
-    pthread_mutex_lock(&c->smu);
-    for (int i = 0; i < c->npeers; i++) {
-        axis_dpeer *p = &c->dev.peers[i];
-        uint64_t hs = p->cur ? p->cur->born_ns : 0; // CLOCK_REALTIME, as now_ns()
-        fprintf(o, "public_key=");
-        for (int k = 0; k < 32; k++) fprintf(o, "%02x", p->hs.pub[k]);
-        fprintf(o, "\nprotocol_version=%d\n", AXIS_PROTOCOL_VERSION);
-        if (p->have_ep) fmt_ep((const void *)p->ep.b, ep, sizeof ep), fprintf(o, "endpoint=%s\n", ep);
-        fprintf(o, "last_handshake_time_sec=%llu\nlast_handshake_time_nsec=%llu\ntx_bytes=%llu\nrx_bytes=%llu\npersistent_keepalive_interval=%llu\n",
-                (unsigned long long)(hs / 1000000000ULL), (unsigned long long)(hs % 1000000000ULL), (unsigned long long)c->ptx[i],
-                (unsigned long long)c->prx[i], (unsigned long long)(p->keepalive_ns / 1000000000ULL));
-        snprintf(tmp, sizeof tmp, "%s", c->aips[i] ? c->aips[i] : "");
-        for (char *a = strtok_r(tmp, ", ", &sv); a; a = strtok_r(NULL, ", ", &sv)) fprintf(o, "allowed_ip=%s\n", a);
-        for (int k = 0; k < AXIS_PATHS; k++) {
-            axis_path *q = &p->path[k];
-            if (!q->state) continue;
-            fmt_ep((const void *)q->ep.b, ep, sizeof ep);
-            fprintf(o, "path_endpoint=%s\npath_state=%s\npath_rtt_usec=%llu\n", ep, st[q->state], (unsigned long long)(q->srtt_ns / 1000));
-        }
-    }
-    pthread_mutex_unlock(&c->smu);
-}
+#include "status.h"
 
 static void uapi_path(const char *ifn, struct sockaddr_un *a) {
     memset(a, 0, sizeof *a);
@@ -606,40 +576,74 @@ static int uapi_open(const char *ifn) {
     unlink(a.sun_path);
     s = socket(AF_UNIX, SOCK_STREAM, 0);
     mode_t old = umask(077);
-    int bad = s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, 4);
+    int bad = s < 0 || fcntl(s, F_SETFL, O_NONBLOCK) || bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, STATUS_CLIENTS);
     umask(old);
     if (bad) { perror(a.sun_path); if (s >= 0) close(s); return -1; }
     return s;
 }
 
 static void *uapi_serve(void *arg) {
-    tun_ctx *c = ((void **)arg)[0];
-    int ls = (int)(intptr_t)((void **)arg)[1];
+    tun_ctx *c = arg;
     pipe_setname("uapi");
+    static status_reply reply;
+    struct pollfd fds[1 + STATUS_CLIENTS] = {{.fd = c->listener, .events = POLLIN}};
+    char op[1 + STATUS_CLIENTS][7];
+    size_t used[1 + STATUS_CLIENTS] = {0};
+    for (int i = 1; i <= STATUS_CLIENTS; i++) fds[i].fd = -1;
+    int next = 1;
     while (!g_stop) {
-        if (!wait_in(ls, 500)) continue;
-        int fd = accept(ls, NULL, NULL), fd2 = fd >= 0 ? dup(fd) : -1;
-        FILE *in = fd >= 0 ? fdopen(fd, "r") : NULL, *out = fd2 >= 0 ? fdopen(fd2, "w") : NULL;
-        char op[16];
-        while (in && out && fgets(op, sizeof op, in)) {
-            int get = !strcmp(op, "get=1\n") && fgetc(in) == '\n';
-            if (get) uapi_get(c, out);
-            fprintf(out, "errno=%d\n\n", get ? 0 : !strcmp(op, "set=1\n") ? EOPNOTSUPP : EINVAL); // no runtime changes yet
-            fflush(out);
-            if (!get) break;
+        if (poll(fds, 1 + STATUS_CLIENTS, 500) <= 0) continue;
+        for (int i = 1; i <= STATUS_CLIENTS; i++) {
+            if (!fds[i].revents) continue;
+            int fd = fds[i].fd;
+            ssize_t n = recv(fd, op[i] + used[i], sizeof op[i] - used[i], MSG_DONTWAIT);
+            if (n > 0) {
+                used[i] += (size_t)n;
+                if (used[i] < sizeof op[i]) continue;
+                int get = status_request(&reply, op[i], used[i]);
+                used[i] = 0;
+                if (get) {
+                    pthread_mutex_lock(&c->smu);
+                    status_get(&reply, c->port, &c->dev, c->npeers, c->aips, c->ptx, c->prx, 0);
+                    pthread_mutex_unlock(&c->smu);
+                }
+                // A stalled reader loses only its own connection. Never send under smu.
+                if (reply.len < STATUS_CAP && send(fd, reply.buf, reply.len, MSG_NOSIGNAL | MSG_DONTWAIT) == (ssize_t)reply.len && get) continue;
+            }
+            close(fd);
+            fds[i].fd = -1;
         }
-        if (in) fclose(in); else if (fd >= 0) close(fd);
-        if (out) fclose(out); else if (fd2 >= 0) close(fd2);
+        if (!(fds[0].revents & POLLIN)) continue;
+        int fd = accept(c->listener, NULL, NULL);
+        if (fd < 0) continue;
+        int slot = next;
+        for (int i = 1; i <= STATUS_CLIENTS; i++) if (fds[i].fd < 0) { slot = i; break; }
+        if (fds[slot].fd >= 0) close(fds[slot].fd);
+        fds[slot] = (struct pollfd){.fd = fd, .events = POLLIN};
+        used[slot] = 0;
+        next = slot % STATUS_CLIENTS + 1;
     }
+    for (int i = 1; i <= STATUS_CLIENTS; i++) if (fds[i].fd >= 0) close(fds[i].fd);
     return NULL;
 }
 
-static void bytes(uint64_t b, char *o, size_t n) {
-    const char *u[] = {"B", "KiB", "MiB", "GiB", "TiB"};
-    double v = (double)b;
-    int i = 0;
-    while (v >= 1024 && i < 4) v /= 1024, i++;
-    snprintf(o, n, i ? "%.2f %s" : "%.0f %s", v, u[i]);
+static void interface_ready(tun_ctx *c, const char *addr, const char *paddr, conf *cf, char **routes, int nr) {
+    if (paddr) configure(c->ifn, addr, paddr);
+    else {
+        for (int i = 0; i < cf->naddr; i++) configure_addr(c->ifn, cf->addr[i]);
+        link_up(c->ifn);
+    }
+    for (int i = 0; i < nr; i++) route_add(c->ifn, routes[i]);
+    c->listener = uapi_open(c->ifn);
+    if (c->listener >= 0 && pthread_create(&c->status_thread, NULL, uapi_serve, c)) die("pthread_create");
+}
+
+static void uapi_stop(tun_ctx *c) {
+    if (c->listener < 0) return;
+    pthread_join(c->status_thread, NULL);
+    struct sockaddr_un a;
+    uapi_path(c->ifn, &a);
+    unlink(a.sun_path), close(c->listener);
 }
 
 // like `wg show IFACE`: one UAPI get, printed for people
@@ -649,28 +653,9 @@ static int show(const char *ifn) {
     int s = socket(AF_UNIX, SOCK_STREAM, 0);
     if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) || write(s, "get=1\n\n", 7) != 7) { perror(a.sun_path); return 1; }
     FILE *in = fdopen(s, "r");
-    char l[256], b[32];
-    uint64_t now = (uint64_t)time(NULL), tx = 0;
-    printf("interface: %s\n", ifn);
-    while (fgets(l, sizeof l, in)) {
-        l[strcspn(l, "\n")] = 0;
-        char *v = strchr(l, '=');
-        if (!v) break;
-        *v++ = 0;
-        if (!strcmp(l, "errno")) return atoi(v) != 0;
-        if (!strcmp(l, "listen_port")) printf("  listening port: %s\n", v);
-        else if (!strcmp(l, "public_key")) printf("\npeer: %s\n", v);
-        else if (!strcmp(l, "endpoint")) printf("  endpoint: %s\n", v);
-        else if (!strcmp(l, "allowed_ip")) printf("  allowed ip: %s\n", v);
-        else if (!strcmp(l, "last_handshake_time_sec") && strcmp(v, "0")) printf("  latest handshake: %llu seconds ago\n", (unsigned long long)(now - strtoull(v, NULL, 10)));
-        else if (!strcmp(l, "tx_bytes")) tx = strtoull(v, NULL, 10);
-        else if (!strcmp(l, "rx_bytes")) { bytes(strtoull(v, NULL, 10), b, sizeof b); printf("  transfer: %s received, ", b); bytes(tx, b, sizeof b); printf("%s sent\n", b); }
-        else if (!strcmp(l, "persistent_keepalive_interval") && strcmp(v, "0")) printf("  persistent keepalive: every %s seconds\n", v);
-        else if (!strcmp(l, "path_endpoint")) printf("  path: %s", v);
-        else if (!strcmp(l, "path_state")) printf(" %s", v);
-        else if (!strcmp(l, "path_rtt_usec")) atof(v) > 0 ? printf(", rtt %.2f ms\n", atof(v) / 1000) : printf("\n");
-    }
-    return 1;
+    int rc = in ? status_print(ifn, in) : 1;
+    if (in) fclose(in); else close(s);
+    return rc;
 }
 
 static void send_out(void *ctx, const axis_out *o) {
@@ -1179,6 +1164,8 @@ int main(int argc, char **argv) {
         if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
+    struct sigaction sa = {.sa_handler = on_sig};
+    sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL);
 #if defined(__linux__) || defined(__APPLE__)
     if (cf.kernel) { // D011; the interface is named after the configuration file, as wg-quick (Linux)
         char name[16] = "";
@@ -1188,7 +1175,7 @@ int main(int argc, char **argv) {
             char *dot = strrchr(name, '.');
             if (dot) *dot = 0;
         }
-        return kmode_run(&c, name, cf.port, addr, paddr, cf.naddr, cf.addr, routes, nr);
+        return kmode_run(&c, name, addr, paddr, &cf, routes, nr);
     }
 #else
     if (cf.kernel) { fprintf(stderr, "axis-tun: no kernel data path on this system\n"); return 2; }
@@ -1204,13 +1191,7 @@ int main(int argc, char **argv) {
     int port = c.port = udp_open(&c, cf.port);
     char *ifn = c.ifn;
     tun_open(&c, ifn, sizeof c.ifn);
-    if (paddr) configure(ifn, addr, paddr); // the flags: a point-to-point address pair
-    else {                                  // wg-quick: each Address on the interface, then up
-        for (int i = 0; i < cf.naddr; i++) configure_addr(ifn, cf.addr[i]);
-        link_up(ifn);
-    }
-    for (int i = 0; i < nr; i++) route_add(ifn, routes[i]); // a prefix that already has a route (say, the LAN we are on) keeps it
-    int uapi = uapi_open(ifn);
+    interface_ready(&c, addr, paddr, &cf, routes, nr);
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
@@ -1220,15 +1201,13 @@ int main(int argc, char **argv) {
         axis_keypair *kp = peer_tx(&c, i, &u);
         if (kp) axis_keypair_put(kp);
     }
-    struct sigaction sa = {.sa_handler = on_sig};
-    sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL);
 
 #ifdef AXIS_PROF
     if (c.C) fprintf(stderr, "axis-tun: AXIS_PROF needs -c 0 (seal/open on pool workers are not timed)\n");
 #endif
     ppool_start(&g_pool, c.C, &g_pool_stop);
     static void *args[2 * MAXL][2];
-    pthread_t th[2 * MAXL + 1]; // + the UAPI server
+    pthread_t th[2 * MAXL];
     int nth = 0;
     for (int l = 0; l < c.L; l++) {
         for (int k = 0; k < RJ; k++) {
@@ -1244,15 +1223,8 @@ int main(int argc, char **argv) {
         args[l][1] = args[MAXL + l][1] = (void *)(intptr_t)l;
         if (pthread_create(&th[nth++], NULL, tx_source, args[l]) || pthread_create(&th[nth++], NULL, rx_source, args[MAXL + l])) die("pthread_create");
     }
-    static void *uargs[2];
-    uargs[0] = &c, uargs[1] = (void *)(intptr_t)uapi;
-    if (uapi >= 0 && pthread_create(&th[nth++], NULL, uapi_serve, uargs)) die("pthread_create");
     for (int i = 0; i < nth; i++) pthread_join(th[i], NULL);
-    if (uapi >= 0) {
-        struct sockaddr_un ua;
-        uapi_path(ifn, &ua);
-        unlink(ua.sun_path), close(uapi);
-    }
+    uapi_stop(&c);
     g_pool_stop = 1;
     for (int i = 0; i < g_pool.n; i++) pthread_join(g_pool.th[i], NULL);
 

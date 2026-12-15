@@ -16,7 +16,15 @@ for n in kma kmb; do ip -n $n link set lo up; done
 ip -n kma link set va up; ip -n kmb link set vb up
 rm -f /tmp/kma.key /tmp/kmb.key
 pa=$($X genkey /tmp/kma.key); pb=$($X genkey /tmp/kmb.key)
-setsid ip netns exec kma $X -M kernel -k /tmp/kma.key -K $pb@192.0.2.2:51002=10.77.0.2/32 -l 51001 -a 10.77.0.1 -P 10.77.0.2 -A 25 >/tmp/kma.log 2>&1 &
-setsid ip netns exec kmb $X ${MODE_B:+-M $MODE_B} -k /tmp/kmb.key -K $pa@192.0.2.1:51001=10.77.0.1/32 -l 51002 -a 10.77.0.2 -P 10.77.0.1 -A 25 >/tmp/kmb.log 2>&1 &
+# Both interfaces can be axis0. ip netns exec provides a private mount namespace.
+mkdir -p /run/axis
+start='mount -t tmpfs tmpfs /run/axis && exec "$@"'
+setsid ip netns exec kma sh -c "$start" sh "$X" -M kernel -k /tmp/kma.key -K $pb@192.0.2.2:51002=10.77.0.2/32 -l 51001 -a 10.77.0.1 -P 10.77.0.2 -A 25 >/tmp/kma.log 2>&1 &
+a=$!
+setsid ip netns exec kmb sh -c "$start" sh "$X" ${MODE_B:+-M $MODE_B} -k /tmp/kmb.key -K $pa@192.0.2.1:51001=10.77.0.1/32 -l 51002 -a 10.77.0.2 -P 10.77.0.1 -A 25 >/tmp/kmb.log 2>&1 &
+b=$!
 sleep 2
 ip netns exec kma ping -c 5 -i 0.2 -W 1 10.77.0.2
+for pid in "$a" "$b"; do
+    nsenter -t "$pid" -m -- "$X" show axis0 | grep 'latest handshake'
+done

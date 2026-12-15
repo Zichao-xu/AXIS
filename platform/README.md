@@ -56,7 +56,14 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 - **Configuration**: `axis-tun -f FILE` reads wg-quick's format (`[Interface]`, `[Peer]`). AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
 - **Data path**: `DataPath = kernel` hands the data path to the platform's kernel path (module, driver or kext) and keeps the handshake, timers and path set in `axis-tun`; without it, `axis-tun` carries packets itself (the fallback).
 - **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
-- **State**: on both data paths (kernel and userspace), a UNIX socket at `/var/run/axis/IFACE.sock` (root only) answers WireGuard's UAPI `get=1` with the same keys (no private key), `protocol_version=2`, and `path_endpoint` / `path_state` / `path_rtt_usec` per path. `axis-tun show IFACE` prints it like `wg show`. `set=1` answers `errno=95` until runtime peer changes exist.
+- **State**. Run `axis-tun show IFACE` as root on Linux or macOS. Both data paths listen on `/var/run/axis/IFACE.sock`. Run `axis-tun show NAME` as an administrator on Windows, using the configuration filename without its directory or `.conf` suffix. The foreground process and service use the local named pipe `\\.\pipe\axis\NAME` (Administrators and SYSTEM).
+- **Applications**. Send `get=1\n\n` with LF line endings. The reply includes public keys, endpoints, handshake times, byte counts, allowed IPs, `protocol_version=2` and each path's endpoint, state and RTT in microseconds. A successful reply ends in `errno=0\n\n`. Private and preshared keys stay local. Runtime changes (`set=1`) return `errno=95`. Open a fresh connection per poll. Windows releases an idle client after five 100 ms service ticks.
+
+### Status checks
+
+With the kernel driver loaded, run `sudo python3 core/tests/status.py core/build/axis-tun` from the repository root on Linux or macOS. This creates two temporary tunnels without addresses or routes. The Linux [namespace test](linux/kmod/test/kmode-netns.sh) checks both ends under traffic.
+
+Build the Windows binaries and driver-free tests with `make -C core win-status-test`. In an elevated Windows console, run `status-aarch64.exe axis-tun.exe` or `status-x86_64.exe axis-tun.exe` with the matching executable. These tests use synthetic peer state and the real pipe and CLI.
 
 ## Order
 

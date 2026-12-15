@@ -22,6 +22,9 @@
 #include "../../platform/windows/kmod/axis_ioctl.h"
 #include "conf.h"
 #include "kmode_core.h"
+#include "status_win.h"
+
+static void name_of(const char *, char *, size_t);
 
 static uint64_t now_ns(void) {
     static LARGE_INTEGER f;
@@ -186,6 +189,11 @@ static int run(const char *path) {
     axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
     int err = km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0);
     if (err) { fprintf(stderr, "axis-tun: listen port %u: error %d\n", d.port, -err); return 1; }
+    static status_pipe pipe;
+    char name[128];
+    name_of(path, name, sizeof name);
+    int serving = status_open(&pipe, name);
+    if (!serving) fprintf(stderr, "axis-tun: status unavailable for %s\n", name);
     net_up(&cf);
     fprintf(stderr, "axis-tun: kernel data path, port %u, %d peer(s)\n", d.port, cf.npeers);
     svc_state(SERVICE_RUNNING, 0);
@@ -193,19 +201,30 @@ static int run(const char *path) {
     km_start(&k, now);
     int rc = 0;
     if (km_nt_arm(&t)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1, SetEvent(g_stop); }
-    HANDLE hs[2] = { t.ev.hEvent, g_stop };
+    HANDLE hs[] = { g_stop, t.ev.hEvent, pipe.io.hEvent };
     for (;;) {
         DWORD wait = (DWORD)((next > now ? next - now : 0) / 1000000ULL);
-        DWORD r = WaitForMultipleObjects(2, hs, FALSE, wait);
-        if (r == WAIT_OBJECT_0 + 1) break;
-        if (r == WAIT_OBJECT_0) {
+        DWORD r = WaitForMultipleObjects(serving ? 3 : 2, hs, FALSE, wait);
+        if (r == WAIT_OBJECT_0) break;
+        if (r == WAIT_FAILED) { rc = 1; break; }
+        if (r == WAIT_OBJECT_0 + 1) {
             DWORD got = 0;
             if (!GetOverlappedResult(t.h, &t.ev, &got, FALSE)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1; break; }
             km_event(&k, &t.e, now_ns());
             if (km_nt_arm(&t)) { rc = 1; break; }
         }
         now = now_ns();
+        if (r == WAIT_OBJECT_0 + 2) status_complete(&pipe, &k, d.port, now);
+        else if (serving && pipe.deadline && now >= pipe.deadline) {
+            status_cancel(&pipe);
+            status_listen(&pipe);
+        }
         if (now >= next) km_tick(&k, now), next = now + 100000000ULL;
+    }
+    if (serving) {
+        status_cancel(&pipe);
+        CloseHandle(pipe.h);
+        CloseHandle(pipe.io.hEvent);
     }
     CancelIoEx(t.h, &t.ev);
     net_down();
@@ -301,6 +320,7 @@ static int svc_uninstall(const char *name) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !_stricmp(argv[1], "show")) return show(argv[2]);
     g_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (argc == 3 && !strcmp(argv[1], "-f")) {
         SetConsoleCtrlHandler(on_ctrl, TRUE);
@@ -313,6 +333,6 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && !_stricmp(argv[1], "/installtunnelservice")) return svc_install(argv[2]);
     if (argc == 3 && !_stricmp(argv[1], "/uninstalltunnelservice")) return svc_uninstall(argv[2]);
-    fprintf(stderr, "usage: axis-tun -f CONF | /installtunnelservice CONF | /uninstalltunnelservice NAME   (as administrator)\n");
+    fprintf(stderr, "usage: axis-tun show NAME | -f CONF | /installtunnelservice CONF | /uninstalltunnelservice NAME   (as administrator)\n");
     return 2;
 }
