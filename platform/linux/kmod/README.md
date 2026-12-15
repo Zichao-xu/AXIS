@@ -49,4 +49,17 @@ echo samples RTT every 2 ms. Missed send slots and unanswered probes after
 a 200 ms drain are reported separately. Percentiles include userspace
 scheduling and only count replies. See [E021](../../../docs/kb/experiments/E021-linux-lanes.md).
 
+For a matched-load check, rotate the same total probe rate over 64 UDP
+source ports and set an aggregate TCP rate across all streams.
+
+```sh
+sudo ip netns exec kma python3 test/load.py --echo-flows 64 --tcp-mbps 5000 --tcp-only
+```
+
+Both namespaces share one monotonic clock. The echo stamps its reply so the
+test can report forward and return percentiles separately. Directional
+percentiles do not add up to the RTT percentile. Check actual throughput and
+missed probes alongside P99. Leaving out `--tcp-mbps` runs TCP unpaced.
+See [E022](../../../docs/kb/experiments/E022-loaded-response.md).
+
 Not for deployment. Licensing: the OpenSSL-derived assembly is Apache-2.0; a binary module that links it with GPL-only kernel symbols is not to be distributed. Replace it with GPL-compatible code (CRYPTOGAMS dual-licensed originals or the kernel's own) before shipping binaries.

@@ -1,5 +1,21 @@
 # AXIS handoff
 
+## Linux loaded response (2026-12-16, local branch `codex/dual-stack`, after `afa500c`)
+
+[E022](kb/experiments/E022-loaded-response.md) adds multi-flow probes,
+directional percentiles and a shared TCP rate limit to the namespace load
+test. The production driver is unchanged. All 15 data lanes were sampled.
+Across the 34 instrumented windows, 63,553 of 63,578 probes returned.
+Under unpaced four-stream TCP, the slowest 1% spent 67–79% of total time
+between local IP input and application reads. Resequencing took under 1%.
+Lower worker priority worsened four-stream P99 in both families.
+
+All 24 uninstrumented load cases completed, 35,890/35,891 probes returned
+and 109 send slots were missed. Six core test groups passed. Results apply
+only to the shared Linux ARM64 VM. Next separate socket backlog from wakeup
+and application costs, repeat at matched rates with independent endpoints
+and check UDP loss before changing the data path. No deployment.
+
 ## Linux TCP lane stability (2026-12-16, local branch `codex/dual-stack`, after `e5c08fa`)
 
 Unreleased. Linux now derives the lane from the symmetric flow hash. A cached
