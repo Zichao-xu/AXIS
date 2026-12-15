@@ -103,7 +103,10 @@ static int load_conf(const char *path, conf *cf) {
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (parse_key(v, p->pub)) goto bad; }
         else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
         else if (sec == 2 && !strcasecmp(k, "Endpoint")) append(p->eps, sizeof p->eps, v);
-        else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) append(p->aips, sizeof p->aips, v);
+        else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) {
+            if (strlen(p->aips) + (*p->aips != 0) + strlen(v) >= sizeof p->aips) goto bad;
+            append(p->aips, sizeof p->aips, v);
+        }
         else if (sec == 2 && !strcasecmp(k, "PersistentKeepalive")) p->keepalive = strcasecmp(v, "off") ? atoi(v) : 0;
         else goto bad;
     }

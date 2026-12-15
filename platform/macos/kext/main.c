@@ -47,20 +47,19 @@ int ax_send(ax_dev *d, uint32_t addr, uint16_t port, const void *data, uint32_t 
 static errno_t ax_output(ifnet_t ifp, mbuf_t m) {
     ax_dev *d = ifnet_softc(ifp);
     size_t len = mbuf_pkthdr_len(m);
-    uint8_t ip[24];
-    uint32_t af = AF_INET, dst;
+    uint8_t ip[44]; // IPv6 header and ports
+    uint32_t af, n = len < sizeof ip ? (uint32_t)len : sizeof ip;
     ax_txq *q;
     int pi = -1, ok = 0;
+    if (d->dying || len < 20 || len > AX_BUF - AXIS_OVERHEAD || mbuf_copydata(m, 0, n, ip)) goto drop;
+    af = ip[0] >> 4 == 6 ? AF_INET6 : AF_INET;
     bpf_tap_out(ifp, DLT_NULL, m, &af, 4);
-    if (d->dying || len < 20 || len + AXIS_OVERHEAD > AX_BUF || mbuf_copydata(m, 0, 20, ip) || ip[0] >> 4 != 4) goto drop;
-    if (len >= 24) mbuf_copydata(m, 0, 24, ip);
-    memcpy(&dst, ip + 16, 4);
     lck_rw_lock_shared(d->rw);
-    pi = kc_peer_of(&d->k, dst);
+    pi = kc_peer_of(&d->k, ip, n);
     ok = pi >= 0 && kc_peer_ready(&d->k, pi); // no key yet: the service starts a handshake
     lck_rw_unlock_shared(d->rw);
     if (!ok) goto drop;
-    q = &d->txq[kc_flow_lane(ip, len < 24 ? 20 : 24)];
+    q = &d->txq[kc_flow_lane(ip, n)];
     lck_mtx_lock(q->mu);
     if (q->head - q->tail < AX_TXQ) {
         q->m[q->head % AX_TXQ] = m, q->peer[q->head % AX_TXQ] = (uint8_t)pi, q->head++;
@@ -122,7 +121,7 @@ static void lane_worker(void *arg, wait_result_t wr) {
 static void deliver(ax_dev *d, void **w, size_t n) {
     for (size_t i = 0; i < n; i++) {
         uint8_t *ip = (uint8_t *)w[i] + AXIS_HDR_LEN;
-        uint32_t pl = (uint32_t)ip[2] << 8 | ip[3], af = htonl(AF_INET);
+        uint32_t pl = kc_ip_len(ip), af = htonl(ip[0] >> 4 == 6 ? AF_INET6 : AF_INET);
         struct ifnet_stat_increment_param st = { .packets_in = 1, .bytes_in = pl };
         mbuf_t m = NULL;
         if (mbuf_allocpacket(MBUF_WAITOK, 4 + pl, NULL, &m) || mbuf_copyback(m, 0, 4, &af, MBUF_WAITOK) ||
@@ -133,7 +132,7 @@ static void deliver(ax_dev *d, void **w, size_t n) {
             mbuf_pkthdr_setrcvif(m, d->ifp);
             mbuf_pkthdr_setheader(m, mbuf_data(m));
             // authenticated end to end: no checksum check in the stack
-            mbuf_set_csum_performed(m, MBUF_CSUM_DID_IP | MBUF_CSUM_IP_GOOD | MBUF_CSUM_DID_DATA | MBUF_CSUM_PSEUDO_HDR, 0xffff);
+            if (ip[0] >> 4 == 4) mbuf_set_csum_performed(m, MBUF_CSUM_DID_IP | MBUF_CSUM_IP_GOOD | MBUF_CSUM_DID_DATA | MBUF_CSUM_PSEUDO_HDR, 0xffff);
             bpf_tap_in(d->ifp, DLT_NULL, m, NULL, 0);
             ifnet_input(d->ifp, m, &st);
         }
@@ -247,7 +246,7 @@ static errno_t ax_demux(ifnet_t ifp, mbuf_t m, char *frame, protocol_family_t *p
 }
 static errno_t ax_add_proto(ifnet_t ifp, protocol_family_t pf, const struct ifnet_demux_desc *dd, uint32_t n) {
     (void)ifp, (void)dd, (void)n;
-    return pf == PF_INET ? 0 : EPROTONOSUPPORT; // IPv4 in this phase
+    return pf == PF_INET || pf == PF_INET6 ? 0 : EPROTONOSUPPORT;
 }
 static errno_t ax_del_proto(ifnet_t ifp, protocol_family_t pf) { (void)ifp, (void)pf; return 0; }
 static errno_t ax_ioctl(ifnet_t ifp, unsigned long cmd, void *data) {
@@ -417,8 +416,14 @@ kern_return_t axis_start(kmod_info_t *ki, void *data) {
         lck_grp_free(ax_grp);
         return KERN_FAILURE;
     }
+    if (proto_register_plumber(PF_INET6, IFNET_FAMILY_TUN, ax_plumb, ax_unplumb)) {
+        proto_unregister_plumber(PF_INET, IFNET_FAMILY_TUN);
+        lck_grp_free(ax_grp);
+        return KERN_FAILURE;
+    }
     strlcpy(r.ctl_name, AXIS_KIF_KCTL, sizeof r.ctl_name);
     if (ctl_register(&r, &ax_ctl)) {
+        proto_unregister_plumber(PF_INET6, IFNET_FAMILY_TUN);
         proto_unregister_plumber(PF_INET, IFNET_FAMILY_TUN);
         lck_grp_free(ax_grp);
         return KERN_FAILURE;
@@ -430,6 +435,7 @@ kern_return_t axis_start(kmod_info_t *ki, void *data) {
 kern_return_t axis_stop(kmod_info_t *ki, void *data) {
     (void)ki, (void)data;
     if (ctl_deregister(ax_ctl)) return KERN_FAILURE; // a service is connected
+    proto_unregister_plumber(PF_INET6, IFNET_FAMILY_TUN);
     proto_unregister_plumber(PF_INET, IFNET_FAMILY_TUN);
     lck_grp_free(ax_grp);
     return KERN_SUCCESS;

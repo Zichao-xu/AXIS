@@ -762,7 +762,7 @@ static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct so
     send_out(c, &o);
 }
 
-static int resolve(const char *hostport, struct sockaddr_in6 *out);
+static int resolve(const char *hostport, struct sockaddr_in6 *out, int v4only);
 
 // A name's address can change (dynamic DNS). While an initiation has gone unanswered for 15 s,
 // look the name up again, at most every 30 s. Blocking is acceptable: no key, no traffic.
@@ -774,7 +774,7 @@ static void reresolve(tun_ctx *c, uint64_t now) {
             continue;
         c->resolved_ns[i] = now;
         struct sockaddr_in6 sa;
-        if (resolve(c->host[i], &sa)) continue;
+        if (resolve(c->host[i], &sa, 0)) continue;
         axis_endpoint e;
         ep_of(&e, &sa);
         pthread_mutex_lock(&c->smu);
@@ -1074,7 +1074,7 @@ static void *rx_source(void *arg) {
 // setup
 // ---------------------------------------------------------------------------------------
 // HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
-static int resolve(const char *hostport, struct sockaddr_in6 *out) {
+static int resolve(const char *hostport, struct sockaddr_in6 *out, int v4only) {
     char host[128];
     snprintf(host, sizeof host, "%s", hostport);
     char *colon = strrchr(host, ':'), *h = host;
@@ -1087,9 +1087,12 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
     }
     struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL}, *res;
     if (getaddrinfo(h, colon + 1, &hints, &res)) return -1;
-    memcpy(out, res->ai_addr, sizeof *out);
+    struct addrinfo *r = res;
+    while (r && v4only && !IN6_IS_ADDR_V4MAPPED(&((struct sockaddr_in6 *)r->ai_addr)->sin6_addr)) r = r->ai_next;
+    int ok = r != NULL;
+    if (ok) memcpy(out, r->ai_addr, sizeof *out);
     freeaddrinfo(res);
-    return 0;
+    return ok ? 0 : -1;
 }
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -1130,13 +1133,15 @@ int main(int argc, char **argv) {
         if (pskf) load_hex(pskf, psk, 32);
         for (int i = 0; i < np; i++) { // PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX,...]
             peer_cfg *pc = &cf.peer[i];
-            char spec[256];
+            char spec[sizeof pc->eps + sizeof pc->aips + 66];
+            if (strlen(peers[i]) >= sizeof spec) return 2;
             snprintf(spec, sizeof spec, "%s", peers[i]);
             char *eq = strchr(spec, '='), *at = strchr(spec, '@');
             if (eq) *eq++ = 0;
             if (at) *at++ = 0;
             if (strlen(spec) != 64 || parse_hex(spec, pc->pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
             if (pskf) memcpy(pc->psk, psk, 32), pc->has_psk = 1;
+            if ((eq && strlen(eq) >= sizeof pc->aips) || (at && strlen(at) >= sizeof pc->eps)) return 2;
             snprintf(pc->eps, sizeof pc->eps, "%s", at ? at : "");
             snprintf(pc->aips, sizeof pc->aips, "%s", eq ? eq : np == 1 ? "0.0.0.0/0,::/0" : ""); // the only peer: everything
             pc->keepalive = keepalive;
@@ -1165,7 +1170,10 @@ int main(int argc, char **argv) {
         for (char *h = strtok_r(eps, ", ", &sv); h; h = strtok_r(NULL, ", ", &sv), first = 0) { // every endpoint is a path (D008)
             struct sockaddr_in6 sa;
             axis_endpoint e;
-            if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
+            if (resolve(h, &sa, cf.kernel)) {
+                fprintf(stderr, "peer %d: cannot resolve %s%s\n", i, h, cf.kernel ? " to an IPv4 kernel endpoint" : "");
+                return 2;
+            }
             ep_of(&e, &sa);
             if (first) dp->ep = e, dp->have_ep = 1, c.host[i] = strdup(h), c.resolved_ns[i] = now_ns();
             if (strchr(pc->eps, ',') && axis_device_add_path(&c.dev, dp, &e)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }

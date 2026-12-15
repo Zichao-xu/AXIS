@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // AXIS data path in the Windows driver (D010 step 2): IP packets from the stack are sealed with
 // the core's dataplane.c and sent over WSK; datagrams from WSK are opened and indicated up.
-// Up to 16 peers, IPv4; sends and receives in batches (one extended-state section and one WSK /
+// Up to 16 peers, IPv4 transport; sends and receives in batches (one extended-state section and one WSK /
 // NDIS call per batch). Keys come from the service (D011, ioctl.c); what the data path does not
 // handle goes up to it as events: handshakes, unknown indices, keepalives and control frames.
 #include <ndis.h>
@@ -84,13 +84,14 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
     for (NET_BUFFER_LIST *L = Nbls; L; L = NET_BUFFER_LIST_NEXT_NBL(L)) {
         for (NET_BUFFER *B = NET_BUFFER_LIST_FIRST_NB(L); B; B = NET_BUFFER_NEXT_NB(B)) {
             ULONG Len = NET_BUFFER_DATA_LENGTH(B);
-            UCHAR Hdr[24];
-            UCHAR *Ip = Len >= 24 ? NdisGetDataBuffer(B, 24, Hdr, 1, 0) : NULL;
+            UCHAR Hdr[44];
+            ULONG N = Len < sizeof Hdr ? Len : sizeof Hdr;
+            UCHAR *Ip = Len >= 20 ? NdisGetDataBuffer(B, N, Hdr, 1, 0) : NULL;
             AXIS_TXR *R;
             int Pi;
-            if (!Ip || (Ip[0] >> 4) != 4 || Len + AXIS_OVERHEAD > AXIS_TXR_SLOT || (Pi = kc_peer_of(&A->K, *(ULONG UNALIGNED *)(Ip + 16))) < 0 ||
-                !(R = TxRing(A, kc_flow_lane(Ip, 24)))) {
-                InterlockedIncrement64(&A->TxDrops); // IPv4 only in this step; no peer for the destination
+            if (!Ip || Len > AXIS_TXR_SLOT - AXIS_OVERHEAD || (Pi = kc_peer_of(&A->K, Ip, N)) < 0 ||
+                !(R = TxRing(A, kc_flow_lane(Ip, N)))) {
+                InterlockedIncrement64(&A->TxDrops);
                 continue;
             }
             LONG64 T0 = AxisNow();
@@ -256,7 +257,7 @@ VOID AxisTxRingsFree(AXIS_ADAPTER *A) // the socket is closed: every send has co
 typedef struct { ULONG N; UCHAR *W[1]; } RX_CTX;
 
 // Opens N datagrams in one extended-state section with the kernel core (kcore.c): authenticated
-// IPv4 packets the peer may send go to Out (in input order) with their sequence; the core gives
+// IP packets the peer may send go to Out (in input order) with their sequence; the core gives
 // the service what is its (handshakes, unknown indices, frames); the rest is freed.
 static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
 {
@@ -299,12 +300,15 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
         LONG64 Tb = AxisNow();
         uint8_t *Pk[AXIS_RX_BATCH];
         uint32_t Pl[AXIS_RX_BATCH];
-        for (ULONG i = 0; i < Ok; i++)
+        BOOLEAN Rsc = ReadNoFence(&A->RscOn) != 0;
+        for (ULONG i = 0; i < Ok; i++) {
             Pk[i] = O[Base + i].Pk, Pl[i] = O[Base + i].Pl;
+            if (Pk[i][0] >> 4 == 6) Rsc = FALSE; // the adapter advertises IPv4 RSC only
+        }
         InterlockedAdd64(&A->RxPackets, Ok);
         axis_gro_group G[AXIS_RX_BATCH];
         uint16_t Next[AXIS_RX_BATCH];
-        size_t Ng = ReadNoFence(&A->RscOn) ? axis_gro(Pk, Pl, Ok, 0, G, Next) // TCP runs; headers rewritten in the first packet
+        size_t Ng = Rsc ? axis_gro(Pk, Pl, Ok, 0, G, Next) // TCP runs; headers rewritten in the first packet
                                            : Singles(G, Next, Ok);
         NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
         ULONG Up = 0;
@@ -340,12 +344,14 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
                 continue;
             }
             L->MiniportReserved[0] = C;
-            NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
-            NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
+            BOOLEAN V6 = Pk[G[g].head][0] >> 4 == 6;
+            NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(V6 ? 0x86dd : 0x0800);
+            NdisSetNblFlag(L, (V6 ? NDIS_NBL_FLAGS_IS_IPV6 : NDIS_NBL_FLAGS_IS_IPV4));
             NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
                 (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
             Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
-            Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
+            Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = 1;
+            Ck->Receive.IpChecksumSucceeded = !V6;
             if (G[g].count > 1) {
                 // axis_gro leaves the TCP checksum field holding the pseudo-header sum (Linux GSO), so
                 // say it is not a valid value; the IPv4 checksum is recomputed. Segments join only with

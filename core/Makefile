@@ -51,7 +51,7 @@ $(OUT)/test_hs: $(NATIVE) tests/test_hs.c include/axis/handshake.h include/axis/
 $(OUT)/test_offload: src/offload.c tests/test_offload.c include/axis/offload.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Iinclude -o $@ src/offload.c tests/test_offload.c
-$(OUT)/axis-tun: $(NATIVE) tools/axis-tun.c tools/pipe.h tools/prof.h
+$(OUT)/axis-tun: $(NATIVE) tools/axis-tun.c tools/pipe.h tools/prof.h tools/conf.h tools/kmode.h tools/kmode_core.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(NATIVE) tools/axis-tun.c $(LIBS)
 $(OUT)/test_core: $(NATIVE) tests/test_core.c tests/kat.h
@@ -62,7 +62,7 @@ op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis-tun
 $(OUT)/op/test_hs: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
-$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h tools/prof.h
+$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h tools/prof.h tools/conf.h tools/kmode.h tools/kmode_core.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c
 $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
@@ -70,7 +70,7 @@ $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c
 
 linux-x86: $(OUT)/x86/test_core $(OUT)/x86/test_vectors $(OUT)/x86/axis-tun
-$(OUT)/x86/axis-tun: $(SRC) $(ASM_X86) tools/axis-tun.c tools/pipe.h tools/prof.h
+$(OUT)/x86/axis-tun: $(SRC) $(ASM_X86) tools/axis-tun.c tools/pipe.h tools/prof.h tools/conf.h tools/kmode.h tools/kmode_core.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tools/axis-tun.c
 $(OUT)/x86/test_core: $(SRC) $(ASM_X86) tests/test_core.c tests/kat.h
@@ -97,11 +97,11 @@ WIN_OBJ := $(patsubst arch/x86_64/%.asm,build/win/%.obj,$(WIN_ASM))
 build/win/%.obj: arch/x86_64/%.asm
 	@mkdir -p build/win
 	nasm -f win64 -Iarch/x86_64/ -o $@ $<
-build/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h $(SRC) $(WIN_OBJ)
+build/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h $(SRC) $(WIN_OBJ)
 	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 # Windows ARM64 (D012): the same service, the OpenSSL win64-flavour AArch64 assembly (GNU syntax, COFF)
 WIN_ARM_ASM := $(wildcard arch/aarch64/*-win64.S)
-build/arm64/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h $(SRC) $(WIN_ARM_ASM)
+build/arm64/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h $(SRC) $(WIN_ARM_ASM)
 	@mkdir -p build/arm64
 	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 win: build/axis-tun.exe

@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../axis_ioctl.h"
-#include "axis_kif.h"
+#include "kprefix.h"
 #pragma comment(lib, "ws2_32.lib")
 
 static int hex(const char *s, unsigned char *o) {
@@ -45,12 +45,11 @@ int main(int argc, char **argv) {
         *c = 0;
         if (inet_pton(AF_INET, ep, pe.ep[0].addr) != 1) return die("endpoint: IP:PORT");
         pe.ep[0].family = 4, pe.ep[0].port = htons((unsigned short)atoi(c + 1));
+        if (strlen(argv[7]) >= sizeof aips) return die("allowed prefix list too long");
         strncpy_s(aips, sizeof aips, argv[7], _TRUNCATE);
-        for (char *t2 = strtok_s(aips, ",", &ctx); t2 && pe.naip < AXIS_KIF_AIPS; t2 = strtok_s(NULL, ",", &ctx)) {
-            char *sl = strchr(t2, '/');
-            pe.aip[pe.naip].cidr = sl ? (*sl = 0, atoi(sl + 1)) : 32;
-            if (inet_pton(AF_INET, t2, pe.aip[pe.naip].addr) != 1) return die("allowed IP: A.B.C.D/N");
-            pe.aip[pe.naip++].family = 4;
+        for (char *t2 = strtok_s(aips, ",", &ctx); t2; t2 = strtok_s(NULL, ",", &ctx)) {
+            if (pe.naip == AXIS_KIF_AIPS || km_prefix(t2, &pe.aip[pe.naip])) return die("invalid or excess allowed prefix");
+            pe.naip++;
         }
         ok = DeviceIoControl(h, AXIS_IOC_KIF(AXIS_KIF_SET_PEER), &pe, sizeof pe, NULL, 0, &got, NULL) &&
              DeviceIoControl(h, AXIS_IOC_KIF(AXIS_KIF_ADD_KEY), &k, sizeof k, NULL, 0, &got, NULL) &&

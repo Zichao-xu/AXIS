@@ -20,7 +20,7 @@ all: axis-kctl
 	done
 	$(MAKE) -C $(KDIR) M=$(B) modules
 
-axis-kctl: kctl/axis-kctl.c axis_uapi.h ../../kernel/axis_kif.h
+axis-kctl: kctl/axis-kctl.c axis_uapi.h ../../kernel/axis_kif.h ../../kernel/kprefix.h
 	$(CC) -O2 -Wall -I. -I../../kernel -o $@ kctl/axis-kctl.c
 
 clean:

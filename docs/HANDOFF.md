@@ -1,6 +1,15 @@
 # AXIS handoff
 
-## Next agent: start here (2026-12-16)
+## Dual-stack milestone (2026-12-16, local branch `codex/dual-stack`)
+
+Based on local main `2c81403`. Unreleased. The kernel paths now carry IPv4 and IPv6 inside the tunnel over IPv4 UDP. Update the service and driver together. Both directions use the same longest-prefix lookup (spec 8.6). Install all prefixes before the first handshake, including those of offline peers. Prefix changes require a service restart.
+
+- Linux ARM64 VM, kernel 7.0, two namespaces. `platform/linux/kmod/test/dual-stack.sh` passed against kernel and userspace peers. Across both runs, 54/54 steady-state and post-restart pings succeeded, including 1372-byte IPv6 payloads. Recovery retries are separate. Source ownership, passive peer, UAPI, IPv6 TCP (11.7 and 21.7 Gb/s in one 3 s run each), and peer restart checked.
+- Core tests and v2 vectors passed. macOS kext built and all 69 symbols resolved without loading. Windows services and control tools cross-compiled for both architectures. OpenWrt ARM64 service built. Windows drivers still need WDK builds.
+- Performance: scan only configured slots and avoid repeating the first-use atomic exchange. Isolated IPv4 destination lookup on ARM64, 5 million calls per run, median of three, one /32 per peer, rotating hits, Clang -O2 with separate translation units. At 1/4/16 peers the old and new costs were 7.47/3.20, 12.28/7.21 and 24.55/18.44 ns. Linux VM IPv4 TCP single flow 11.46 to 11.42 Gb/s. Four flows varied widely. Six fixed-port runs per build in A/B/B/A order gave medians 17.74 to 16.88 Gb/s. No end-to-end speedup established.
+- Next: outer IPv6 sockets and endpoint storage, Windows driver builds, hardware acceptance and profiling on separate machines. No running client, router or host driver was changed. Keep the client IPv6 guard until real-device verification.
+
+## Previous handoff (2026-12-16)
 
 `main` = v5 (prerelease, every target released; see `.github/release-notes.md` for what each asset was checked on). Read [AGENTS.md](../AGENTS.md) first; the wording is settled: AXIS is kernel-driven, the userspace path is the reference and fallback.
 
@@ -12,7 +21,7 @@
 2. **Windows: no UAPI.** `axis-tun-win.c` has no state interface on any path; add the equivalent of `/var/run/axis/IFACE.sock` (WireGuard uses a named pipe).
 3. **Linux kernel mode: UAPI not run on hardware** (same `kmode.h` as macOS; built in CI). Run it on the N150.
 4. **Home router still on the userspace fallback** (flag-style command line, built before v4). Build the module against its OpenWrt arm64 kernel and move it to `DataPath = kernel`; per D009 this needs the owner's go-ahead for the device.
-5. **`path_rtt_usec` reads 0 with a single path** (userspace and kernel). Either probes only run with two or more paths (then document it) or the RTT is not filled; hosts currently show no latency.
+5. **Single-path RTT clarified.** `probe_paths` returns for fewer than two paths by design (spec 8.7). The platform guide documents zero as no sample.
 6. **DNS for point-to-point peers on OpenWrt.** dnsmasq with `localservice` ignores queries from a peer on a `/32` point-to-point link (the tunnel peer is "not local"). The owner's router works around it with an nft include that source-NATs DNS arriving on `axis*` to the router's tunnel address. Consider shipping the same in `platform/openwrt/firewall.sh`, or using a subnet address on the interface.
 7. The acceptance batch listed under "Kernel core" below (kext LAN throughput, rekey across 180 s and RESET on every kernel path, Windows ARM64 data).
 8. The Status section names real deployments (machine names, tunnel addresses), which AGENTS.md rules out for this public repository; the owner has not decided yet whether to scrub it.

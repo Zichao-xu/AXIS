@@ -70,16 +70,14 @@ static int find_adapter(NET_LUID *luid) {
     return found;
 }
 
-static int prefix_of(const char *s, SOCKADDR_INET *ip, UINT8 *len) { // a.b.c.d[/n] (IPv4 in this phase)
-    char b[64];
-    snprintf(b, sizeof b, "%s", s);
-    char *sl = strchr(b, '/');
-    int n = 32;
-    if (sl) *sl = 0, n = atoi(sl + 1);
+static int prefix_of(const char *s, SOCKADDR_INET *ip, UINT8 *len) {
+    axis_kif_prefix x = { 0 };
+    if (km_prefix(s, &x)) return -1;
     memset(ip, 0, sizeof *ip);
-    ip->si_family = AF_INET;
-    if (n < 0 || n > 32 || inet_pton(AF_INET, b, &ip->Ipv4.sin_addr) != 1) return -1;
-    *len = (UINT8)n;
+    ip->si_family = x.family == 6 ? AF_INET6 : AF_INET;
+    if (x.family == 6) memcpy(&ip->Ipv6.sin6_addr, x.addr, 16);
+    else memcpy(&ip->Ipv4.sin_addr, x.addr, 4);
+    *len = (UINT8)x.cidr;
     return 0;
 }
 
@@ -88,7 +86,7 @@ static void net_up(conf *cf) {
         MIB_UNICASTIPADDRESS_ROW *r = &g_addr[g_naddr];
         InitializeUnicastIpAddressEntry(r);
         r->InterfaceLuid = g_luid;
-        if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis-tun: Address %s: IPv4 only so far\n", cf->addr[i]); continue; }
+        if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis-tun: Address %s: invalid IP prefix\n", cf->addr[i]); continue; }
         DWORD e = CreateUnicastIpAddressEntry(r);
         if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis-tun: address %s: error %lu\n", cf->addr[i], e);
         else g_naddr++;
@@ -103,7 +101,7 @@ static void net_up(conf *cf) {
             r->InterfaceLuid = g_luid;
             if (prefix_of(t, &r->DestinationPrefix.Prefix, &r->DestinationPrefix.PrefixLength)) continue;
             if (!r->DestinationPrefix.PrefixLength) continue; // never the default route (as on Linux)
-            r->NextHop.si_family = AF_INET, r->Metric = 0, r->Protocol = MIB_IPPROTO_NETMGMT;
+            r->NextHop.si_family = r->DestinationPrefix.Prefix.si_family, r->Metric = 0, r->Protocol = MIB_IPPROTO_NETMGMT;
             DWORD e = CreateIpForwardEntry2(r);
             if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis-tun: route %s: error %lu\n", t, e);
             else g_nroute++;
@@ -186,6 +184,7 @@ static int run(const char *path) {
     axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
     int err = km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0);
     if (err) { fprintf(stderr, "axis-tun: listen port %u: error %d\n", d.port, -err); return 1; }
+    if (km_configure(&k)) { fprintf(stderr, "axis-tun: cannot install kernel peer prefixes\n"); return 1; }
     net_up(&cf);
     fprintf(stderr, "axis-tun: kernel data path, port %u, %d peer(s)\n", d.port, cf.npeers);
     svc_state(SERVICE_RUNNING, 0);

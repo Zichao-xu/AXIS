@@ -53,6 +53,7 @@ void kc_reset(kc *k) {
     kc_kp *gone[KC_PEERS * KC_KEYS];
     int n = 0;
     kc_wtok t = kc_os_wlock(k);
+    kc_st32(&k->npeers, 0);
     for (int i = 0; i < KC_PEERS; i++) {
         kc_peer *p = &k->peer[i];
         kc_st32(&p->naip, 0);
@@ -65,28 +66,35 @@ void kc_reset(kc *k) {
         kc_st64(&p->ep, 0);
         p->tx_packets = p->tx_bytes = p->rx_packets = p->rx_bytes = p->tx_nokey = p->rx_data = 0;
     }
+    kc_os_aip_sync(k); // wait out old readers before slots can be reused
     kc_os_wunlock(k, t);
     while (n) kc_os_retire(k, gone[--n]);
 }
 
 static int set_peer(kc *k, const axis_kif_peer *m) {
     kc_peer *p;
-    uint32_t n = 0, a;
+    uint32_t a;
     int moved = 0;
     kc_wtok t;
     if (m->peer >= KC_PEERS || m->naip > AXIS_KIF_AIPS) return -KC_EINVAL;
+    for (uint32_t i = 0; i < m->naip; i++) {
+        const axis_kif_prefix *x = &m->aip[i];
+        if ((x->family != 4 && x->family != 6) || x->cidr > (x->family == 4 ? 32u : 128u)) return -KC_EINVAL;
+    }
     p = &k->peer[m->peer];
     t = kc_os_wlock(k);
-    kc_st32(&p->naip, 0);
-    kc_os_aip_sync(k);
-    for (uint32_t i = 0; i < m->naip; i++) {
-        uint32_t c = m->aip[i].cidr;
-        if (m->aip[i].family != 4 || c > 32) continue; // IPv4 in this phase
-        p->aip[n].mask = c ? ~0u << (32 - c) : 0;
-        p->aip[n].addr = kc_bswap32(rd32(m->aip[i].addr)) & p->aip[n].mask;
-        n++;
+    // Prefix ownership is static for the life of a configuration. Roaming must
+    // never temporarily expose a more specific route to a default-route peer.
+    if (kc_ld32(&p->naip)) {
+        if (kc_ld32(&p->naip) != m->naip || memcmp(p->aip, m->aip, m->naip * sizeof *p->aip)) {
+            kc_os_wunlock(k, t);
+            return -KC_EINVAL;
+        }
+    } else {
+        memcpy(p->aip, m->aip, m->naip * sizeof *p->aip);
+        kc_st32(&p->naip, m->naip);
+        if (kc_ld32(&k->npeers) <= m->peer) kc_st32(&k->npeers, m->peer + 1);
     }
-    kc_st32(&p->naip, n);
     if (m->ep[0].family == 4) {
         a = rd32(m->ep[0].addr);
         kc_st64(&p->ep, kc_ep(a, m->ep[0].port));
@@ -205,24 +213,29 @@ int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen
     return -KC_EINVAL;
 }
 
-int kc_peer_of(kc *k, uint32_t dst) {
-    uint32_t h = kc_bswap32(dst), best = 0;
+// Spec 8.6: both directions use the same owner. Later configured slots win ties.
+static int owner(kc *k, const uint8_t *addr, unsigned family) {
+    uint32_t count = kc_ld32(&k->npeers), best = 0;
     int pi = -1;
-    for (int i = 0; i < KC_PEERS; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         const kc_peer *p = &k->peer[i];
         uint32_t n = kc_ld32(&p->naip);
-        for (uint32_t j = 0; j < n; j++)
-            if (((h ^ p->aip[j].addr) & p->aip[j].mask) == 0 && (pi < 0 || p->aip[j].mask > best))
-                pi = i, best = p->aip[j].mask;
+        for (uint32_t j = 0; j < n; j++) {
+            const axis_kif_prefix *x = &p->aip[j];
+            uint32_t bytes = x->cidr / 8, bits = x->cidr % 8;
+            if (x->family != family || x->cidr < best) continue;
+            if (bytes == 4 ? rd32(x->addr) != rd32(addr) : bytes && memcmp(x->addr, addr, bytes)) continue;
+            if (bits && ((x->addr[bytes] ^ addr[bytes]) >> (8 - bits))) continue;
+            pi = (int)i, best = x->cidr;
+        }
     }
     return pi;
 }
 
-static int aip_allows(const kc_peer *p, uint32_t src) {
-    uint32_t h = kc_bswap32(src), n = kc_ld32(&p->naip);
-    for (uint32_t j = 0; j < n; j++)
-        if (((h ^ p->aip[j].addr) & p->aip[j].mask) == 0) return 1;
-    return 0;
+int kc_peer_of(kc *k, const uint8_t *ip, uint32_t len) {
+    if (len >= 20 && ip[0] >> 4 == 4) return owner(k, ip + 16, 4);
+    if (len >= 40 && ip[0] >> 4 == 6) return owner(k, ip + 24, 6);
+    return -1;
 }
 
 int kc_peer_ready(kc *k, int pi) {
@@ -286,11 +299,11 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         x->verdict = st == AXIS_EAUTH ? KC_RX_AUTH : KC_RX_BAD;
         return;
     }
-    if (!kc_xchg32(&kp->used, 1)) kc_os_event(k, AXIS_KIF_EV_KEY_USED, lidx, x->src, x->sport, NULL, 0); // key confirmation
+    if (!kc_ld32(&kp->used) && !kc_xchg32(&kp->used, 1)) kc_os_event(k, AXIS_KIF_EV_KEY_USED, lidx, x->src, x->sport, NULL, 0); // key confirmation
     kc_add64(&p->rx_packets, 1);
     // the peer's address follows lane 0 (spec 8.5: other lanes leave from ephemeral ports)
     ep = kc_ep(x->src, x->sport);
-    if (x->lane == 0 && kc_ld64(&p->ep) != ep) {
+    if (x->lane == 0 && (!b.len || w[AXIS_HDR_LEN]) && kc_ld64(&p->ep) != ep) {
         kc_st64(&p->ep, ep);
         kc_os_ep_changed(k, (int)(p - k->peer));
     }
@@ -300,17 +313,16 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         x->verdict = KC_RX_TAKEN;
         return;
     }
-    kc_add64(&p->rx_data, 1);
-    if (b.len < 20 || (w[AXIS_HDR_LEN] >> 4) != 4 || !aip_allows(p, rd32(w + AXIS_HDR_LEN + 12))) {
-        kc_add64(&k->rx_bad, 1); // not IPv4, or a source the peer may not use
-        return;
-    }
-    memcpy(&x->pl, w + AXIS_HDR_LEN + 2, 2); // pl is 0 above: the low half on little-endian hosts
-    x->pl = kc_bswap16((uint16_t)x->pl);
-    if (x->pl < 20 || x->pl > b.len) {
+    const uint8_t *ip = w + AXIS_HDR_LEN;
+    int v6 = ip[0] >> 4 == 6;
+    uint32_t minlen = v6 ? 40u : (ip[0] & 15u) * 4;
+    if ((!v6 && (ip[0] >> 4 != 4 || minlen < 20)) || b.len < minlen ||
+        (x->pl = kc_ip_len(ip)) < minlen || x->pl > b.len ||
+        owner(k, ip + (v6 ? 8 : 12), v6 ? 6 : 4) != (int)(p - k->peer)) {
         kc_add64(&k->rx_bad, 1);
         return;
     }
+    kc_add64(&p->rx_data, 1);
     kc_add64(&p->rx_bytes, x->len);
     x->verdict = KC_RX_DELIVER;
 }
@@ -322,9 +334,10 @@ void kc_open(kc *k, unsigned slot, kc_rx *r, size_t n) {
 
 // One flow keeps one lane on both ends (D006 / D007): a hash of addresses, protocol and ports.
 uint8_t kc_flow_lane(const uint8_t *ip, uint32_t len) {
-    uint32_t h = rd32(ip + 12) * 0x9E3779B1u ^ rd32(ip + 16) * 0x85EBCA77u ^ ip[9];
-    uint32_t hl = (ip[0] & 15) * 4u;
-    if ((ip[9] == 6 || ip[9] == 17) && len >= hl + 4) h ^= rd32(ip + hl) * 0xC2B2AE3Du;
+    int v6 = ip[0] >> 4 == 6;
+    uint32_t proto = ip[v6 ? 6 : 9], hl = v6 ? 40u : (ip[0] & 15) * 4u;
+    uint32_t h = rd32(ip + (v6 ? 20 : 12)) * 0x9E3779B1u ^ rd32(ip + (v6 ? 36 : 16)) * 0x85EBCA77u ^ proto;
+    if ((proto == 6 || proto == 17) && len >= hl + 4) h ^= rd32(ip + hl) * 0xC2B2AE3Du;
     h ^= h >> 15;
     return (uint8_t)(1 + h % (AXIS_LANES - 1));
 }

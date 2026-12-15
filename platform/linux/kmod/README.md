@@ -1,8 +1,10 @@
-# Linux kernel data path (experimental, D009 phase 1)
+# Linux kernel data path (experimental, D009, D011)
 
 An `axis` network device that seals and opens AXIS data packets in the kernel with the core's own `dataplane.c` and AEAD assembly (compiled through `compat/`, a freestanding shim). The handshake stays in userspace; [D009](../../../docs/kb/decisions/D009-linux-kernel-data-path.md) gives the design, measurements and open work.
 
-Phase 1 limits: arm64 (AES + PMULL) and x86-64 (AES-NI + PCLMULQDQ; core self-test at load), IPv4 inner and outer, up to 16 peers, session keys installed by the test tool `axis-kctl` (no handshake, rekey or path set yet), messages other than data are dropped. Wire format as spec version 2.
+ARM64 and x86-64 support up to 16 peers. Use `axis-tun` with `DataPath = kernel` for handshakes and rekeying. The static-key test tool `axis-kctl` bypasses the handshake. Both carry IPv4 and IPv6 inside the tunnel over IPv4 UDP.
+
+Build `axis-tun` and load the matching module in a disposable Linux VM with iperf3 and iproute2. Run `sudo bash test/dual-stack.sh`, then `sudo MODE_B=userspace bash test/dual-stack.sh`. The script checks prefix ownership, state, transfer and restart in temporary network namespaces.
 
 ```sh
 make                      # build/axis.ko and axis-kctl, against the running kernel

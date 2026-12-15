@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 #include "axis_uapi.h"
-#include "axis_kif.h"
+#include "kprefix.h"
 
 struct msg { struct nlmsghdr n; struct genlmsghdr g; char buf[4096]; };
 static int fd, fam;
@@ -104,12 +104,11 @@ int main(int argc, char **argv) {
                 p.ep[0].family = 4, p.ep[0].port = htons((uint16_t)atoi(c + 1)), peer = 1;
             } else if (!strcmp(o, "aip")) {
                 char a[512];
+                if (strlen(v) >= sizeof a) die("allowed prefix list too long");
                 snprintf(a, sizeof a, "%s", v);
-                for (char *t = strtok(a, ","); t && p.naip < AXIS_KIF_AIPS; t = strtok(NULL, ",")) {
-                    char *sl = strchr(t, '/');
-                    p.aip[p.naip].cidr = sl ? (*sl = 0, (uint32_t)atoi(sl + 1)) : 32;
-                    if (inet_pton(AF_INET, t, p.aip[p.naip].addr) != 1) die("aip: A.B.C.D/N");
-                    p.aip[p.naip++].family = 4;
+                for (char *t = strtok(a, ","); t; t = strtok(NULL, ",")) {
+                    if (p.naip == AXIS_KIF_AIPS || km_prefix(t, &p.aip[p.naip])) die("invalid or excess allowed prefix");
+                    p.naip++;
                 }
                 peer = 1;
             } else die("unknown peer option");

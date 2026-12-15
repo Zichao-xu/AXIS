@@ -11,7 +11,7 @@
 
 #include "axis/device.h"
 #include "axis/crypto.h"
-#include "axis_kif.h"
+#include "kprefix.h"
 
 typedef struct km km;
 // a command to the kernel: body of len bytes; reply (if any) copied into reply, up to rlen; 0 or -errno
@@ -24,7 +24,7 @@ struct km {
     char **aips;         // per peer: allowed IPs as configured ("a.b.c.d/n, ...")
     uint64_t *ptx, *prx; // per peer: bytes sent / received, for the status interface
     uint32_t keys[16][3], tx[16];     // local indices installed per peer, and the send key
-    axis_kif_ep ep[16];               // data endpoint last given per peer
+    axis_kif_peer peers[16];          // static allowed prefixes, current data endpoint
     uint64_t rx_data[16], tx_pk[16], nokey[16];
 };
 
@@ -58,12 +58,24 @@ static void km_send(km *k, const axis_out *o) { // a datagram the device built, 
 }
 static void km_emit(void *ctx, const axis_out *o) { km_send((km *)ctx, o); }
 
-static int km_ipv4(const char *s, uint8_t out[4]) { // a.b.c.d, no resolver
-    unsigned v[4];
-    char tail;
-    if (sscanf(s, "%u.%u.%u.%u%c", &v[0], &v[1], &v[2], &v[3], &tail) != 4) return 0;
-    for (int i = 0; i < 4; i++) { if (v[i] > 255) return 0; out[i] = (uint8_t)v[i]; }
-    return 1;
+// Reserve every prefix before the first handshake, including passive peers.
+static int km_configure(km *k) {
+    for (int i = 0; i < k->npeers; i++) {
+        axis_kif_peer *pe = &k->peers[i];
+        char a[512], *sv;
+        pe->peer = (uint32_t)i;
+        if (!k->aips[i] || strlen(k->aips[i]) >= sizeof a) return -1;
+        strcpy(a, k->aips[i]);
+        for (char *t = strtok_r(a, ", ", &sv); t; t = strtok_r(NULL, ", ", &sv)) {
+            if (pe->naip == AXIS_KIF_AIPS || km_prefix(t, &pe->aip[pe->naip])) {
+                fprintf(stderr, "peer %d: invalid AllowedIPs or more than %d prefixes\n", i, AXIS_KIF_AIPS);
+                return -1;
+            }
+            pe->naip++;
+        }
+        if (k->cmd(k, AXIS_KIF_SET_PEER, pe, sizeof *pe, NULL, 0)) return -1;
+    }
+    return 0;
 }
 
 // keys, send key and data endpoint of peer i made equal to the device's view
@@ -101,17 +113,11 @@ static void km_sync(km *k, int i, uint64_t now) {
         if (!k->cmd(k, AXIS_KIF_SET_TX, &t, sizeof t, NULL, 0)) k->tx[i] = tx;
     }
     axis_endpoint pri, sec;
-    axis_kif_peer pe = { .peer = (uint32_t)i };
-    if (axis_device_paths(k->dev, p, 0, &pri, &sec) && !km_ep_of(&pe.ep[0], &pri) && memcmp(&k->ep[i], &pe.ep[0], sizeof pe.ep[0])) {
-        char a[512], *sv;
-        snprintf(a, sizeof a, "%s", k->aips && k->aips[i] ? k->aips[i] : "");
-        for (char *t = strtok_r(a, ", ", &sv); t && pe.naip < AXIS_KIF_AIPS; t = strtok_r(NULL, ", ", &sv)) {
-            char *sl = strchr(t, '/');
-            if (!strchr(t, '.')) continue; // IPv4 in this phase
-            pe.aip[pe.naip].cidr = sl ? (*sl = 0, (uint32_t)atoi(sl + 1)) : 32;
-            if (km_ipv4(t, pe.aip[pe.naip].addr)) pe.aip[pe.naip++].family = 4;
-        }
-        if (!k->cmd(k, AXIS_KIF_SET_PEER, &pe, sizeof pe, NULL, 0)) k->ep[i] = pe.ep[0];
+    axis_kif_peer *pe = &k->peers[i];
+    axis_kif_ep ep;
+    if (axis_device_paths(k->dev, p, 0, &pri, &sec) && !km_ep_of(&ep, &pri) && memcmp(&pe->ep[0], &ep, sizeof ep)) {
+        pe->ep[0] = ep;
+        if (k->cmd(k, AXIS_KIF_SET_PEER, pe, sizeof *pe, NULL, 0)) memset(&pe->ep[0], 0, sizeof ep);
     }
 }
 
@@ -135,8 +141,8 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
         if (kp) {
             if (e->kind == AXIS_KIF_EV_FRAME && axis_is_frame(e->data, e->len))
                 axis_device_frame(k->dev, p, kp, e->data, e->len, &from, now, &out);
-            // a frame comes on lane 0, from the peer's address; KEY_USED may come from a lane's own port
-            axis_device_rx_ok(k->dev, p, kp, e->kind == AXIS_KIF_EV_FRAME ? &from : NULL, now, 0);
+            // Only empty keepalives may roam here. Control frames probe alternate paths (spec 8.5).
+            axis_device_rx_ok(k->dev, p, kp, e->kind == AXIS_KIF_EV_FRAME && !e->len ? &from : NULL, now, 0);
             axis_keypair_put(kp);
         }
     }

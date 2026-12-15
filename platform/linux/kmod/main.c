@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0
 // AXIS Linux kernel data path, phase 1 (D009): an "axis" net device that seals and opens
 // AXIS data packets with the core's dataplane.c. Session keys come from userspace over
-// generic netlink (nl.c); the handshake stays there. Phase 1 limits: IPv4 inner and outer,
+// generic netlink (nl.c); the handshake stays there. Phase 1 limits: IPv4 outer,
 // up to KC_PEERS peers, packets other than data are dropped.
 //
 // Send: each CPU seals on its own lane (cpu % AXIS_LANES), inline in ndo_start_xmit, so
@@ -230,9 +230,10 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
     unsigned lane, w, n;
     int pi;
 
-    if (skb->protocol != htons(ETH_P_IP) || !pskb_network_may_pull(skb, sizeof(struct iphdr)) || !ad->sock)
+    if (!ad->sock || (skb->protocol != htons(ETH_P_IP) && skb->protocol != htons(ETH_P_IPV6)) ||
+        !pskb_network_may_pull(skb, skb->protocol == htons(ETH_P_IP) ? 20 : 40))
         goto drop;
-    pi = kc_peer_of(&ad->k, (u32)ip_hdr(skb)->daddr);
+    pi = kc_peer_of(&ad->k, skb_network_header(skb), skb->protocol == htons(ETH_P_IP) ? 20 : 40);
     if (pi < 0 || !kc_peer_ready(&ad->k, pi)) goto drop; // no key: the service starts a handshake (D011)
     // one inner flow, one lane, on both ends: no reordering inside a flow, and the lanes'
     // outer ports spread flows over the receiver's queues (D007)
@@ -318,7 +319,7 @@ static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     skb_trim(skb, x.pl);
     skb_scrub_packet(skb, true);
     skb->dev = dev;
-    skb->protocol = htons(ETH_P_IP);
+    skb->protocol = htons(skb->data[0] >> 4 == 6 ? ETH_P_IPV6 : ETH_P_IP);
     skb->pkt_type = PACKET_HOST;
     skb->ip_summed = CHECKSUM_UNNECESSARY; // authenticated end to end
     skb->csum_level = ~0;

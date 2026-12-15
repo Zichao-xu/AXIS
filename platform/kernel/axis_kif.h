@@ -37,10 +37,12 @@ typedef struct { /* an IPv4 or IPv6 address and port, network order */
 
 typedef struct { axis_u16 port; axis_u16 pad; axis_u32 version; } axis_kif_dev;
 
+typedef struct { axis_u8 addr[16]; axis_u32 cidr; axis_u16 family; axis_u16 pad; } axis_kif_prefix;
+
 typedef struct {
     axis_u32 peer; /* slot, 0 .. 15 */
     axis_u32 naip;
-    struct { axis_u8 addr[16]; axis_u32 cidr; axis_u16 family; axis_u16 pad; } aip[AXIS_KIF_AIPS];
+    axis_kif_prefix aip[AXIS_KIF_AIPS];
     axis_kif_ep ep[2]; /* data endpoints: primary, secondary (duplicated small packets) */
 } axis_kif_peer;
 

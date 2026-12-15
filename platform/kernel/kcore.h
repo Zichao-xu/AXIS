@@ -47,12 +47,13 @@ typedef struct {
     kc_kp *volatile tx;           /* data is sealed under this one (SET_TX) */
     volatile uint64_t ep;         /* data endpoint: address << 16 | port, as in memory; 0 = none */
     volatile uint32_t naip;
-    struct { uint32_t addr, mask; } aip[AXIS_KIF_AIPS]; /* host order */
+    axis_kif_prefix aip[AXIS_KIF_AIPS];
     volatile uint64_t tx_packets, tx_bytes, rx_packets, rx_bytes, tx_nokey, rx_data;
 } kc_peer;
 
 typedef struct kc {
     kc_peer peer[KC_PEERS];
+    volatile uint32_t npeers; /* highest configured slot + 1 */
     volatile uint64_t rx_other, rx_frames, rx_auth, rx_bad;
 } kc;
 
@@ -64,7 +65,7 @@ typedef struct {
     uint32_t src;    /* sender */
     uint16_t sport;
     uint8_t verdict; /* BAD / AUTH: drop; TAKEN: given to the service as an event; DELIVER: */
-    uint8_t lane;    /* an IPv4 packet of pl bytes at w + AXIS_HDR_LEN, sequence seq on lane */
+    uint8_t lane;    /* an IP packet of pl bytes at w + AXIS_HDR_LEN, sequence seq on lane */
     uint32_t pl;
     uint64_t seq;
 } kc_rx;
@@ -72,11 +73,16 @@ typedef struct {
 int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen); /* 0 or -errno */
 void kc_reset(kc *k);                     /* forget every peer (a new service, or the device goes) */
 void kc_kp_free(kc_kp *kp);
-int kc_peer_of(kc *k, uint32_t dst);      /* longest prefix; -1: none */
+int kc_peer_of(kc *k, const uint8_t *ip, uint32_t len);      /* longest prefix; -1: none */
 int kc_peer_ready(kc *k, int pi);         /* a send key and an endpoint; counts tx_nokey if not */
 size_t kc_seal(kc *k, unsigned slot, int pi, unsigned lane, axis_buf *b, size_t n, uint32_t *addr, uint16_t *port);
 void kc_open(kc *k, unsigned slot, kc_rx *r, size_t n);  /* in one vector section */
 uint8_t kc_flow_lane(const uint8_t *ip, uint32_t len); /* 1 .. AXIS_LANES - 1: lane 0 is the service's */
+
+/* Only use on complete IP headers. IPv6 counts payload, IPv4 counts the header too. */
+static inline uint32_t kc_ip_len(const uint8_t *ip) {
+    return ip[0] >> 4 == 6 ? 40u + ((uint32_t)ip[4] << 8) + ip[5] : ((uint32_t)ip[2] << 8) + ip[3];
+}
 
 /* atomics on the table */
 #if defined(AXIS_NT_KERNEL)
