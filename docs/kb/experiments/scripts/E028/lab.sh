@@ -3,6 +3,7 @@
 set -euo pipefail
 lab=$(realpath "$(dirname "$0")")
 experiment=$lab
+if (( $# > 2 )) || [[ $# == 2 && $2 != --balance ]]; then exit 2; fi
 options=()
 if [[ ${1:-} == --placement || ${1:-} == --fixed ]]; then
     experiment=$lab/../E029
@@ -22,6 +23,9 @@ out=$(mktemp -d)
 echo "Saving measurements in $out"
 make -C "$k"
 patch -F0 -d "$k/build" -p1 <"$experiment/lab.patch"
+if [[ ${2:-} == --balance && $experiment != "$lab" ]]; then
+    patch -F0 -d "$k/build" -p1 <"$lab/../E030/balance.patch"
+fi
 make -C "/lib/modules/$(uname -r)/build" M="$k/build" modules
 
 down() {

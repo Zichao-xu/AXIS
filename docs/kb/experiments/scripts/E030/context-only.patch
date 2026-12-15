@@ -1,0 +1,26 @@
+--- a/main.c
++++ b/main.c
+@@ -220,6 +220,5 @@
+ }
+
+-// Lane worker: one lane's queue in order, on a CPU other than the sender's, so a bulk flow
+-// pipelines (sender: TCP and copy; worker: seal and UDP) as userspace does with threads.
++// Lane worker: drain one lane in order. Keep the worker for both scheduling choices.
+ static void lane_work(struct work_struct *w) {
+     struct axis_txq *q = container_of(w, struct axis_txq, work);
+@@ -232,12 +231,11 @@
+ }
+
+-// Lane l works on online CPU l mod n, or the next one if that is the sender's own CPU, so the
+-// lanes of different flows land on different CPUs. Moving a lane's work item between CPUs keeps
+-// its order: a work item never runs on two CPUs at once and drains one queue.
++// Prefer a separate worker CPU during softirq processing. Otherwise prefer
++// local work. A pending work item may already be running elsewhere.
+ static void lane_kick(struct axis_txq *q) {
+     unsigned n = num_online_cpus(), self = smp_processor_id();
+     int cpu = cpumask_nth(q->lane % n, cpu_online_mask);
+     if (cpu == self && n > 1) cpu = cpumask_nth((q->lane + 1) % n, cpu_online_mask);
+-    if (cpu >= nr_cpu_ids) cpu = self;
++    if (cpu >= nr_cpu_ids || !in_serving_softirq()) cpu = self;
+     queue_work_on(cpu, axis_wq, &q->work);
+ }

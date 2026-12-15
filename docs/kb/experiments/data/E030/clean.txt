@@ -1,0 +1,28 @@
+IPv4 and IPv6 source ownership passed
+outer=4 flows=1
+12739 Mbits/sec
+outer=4 flows=1
+12637 Mbits/sec
+outer=4 flows=1
+9769 Mbits/sec
+outer=4 flows=4
+14271 Mbits/sec
+outer=4 flows=4
+15299 Mbits/sec
+outer=4 flows=4
+16036 Mbits/sec
+inner=6 flows=1 10.9 Gbits/sec
+IPv4 and IPv6 source ownership passed
+outer=6 flows=1
+10090 Mbits/sec
+outer=6 flows=1
+12235 Mbits/sec
+outer=6 flows=1
+13058 Mbits/sec
+outer=6 flows=4
+13057 Mbits/sec
+outer=6 flows=4
+17677 Mbits/sec
+outer=6 flows=4
+15163 Mbits/sec
+inner=6 flows=1 12.3 Gbits/sec

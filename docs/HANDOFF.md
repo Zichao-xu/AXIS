@@ -1,5 +1,26 @@
 # AXIS handoff
 
+## Next milestone — Mesh
+
+Follow the [Mesh plan](mesh.md#development-order) and the
+[Mesh repository](https://github.com/Zichao-xu/AXIS-mesh). The core has
+`axis_device_add_peer`, candidate paths and authenticated path selection.
+The public device API still lacks live peer update and revocation. Start
+with three peers. Keep a transfer between A and B running while adding C,
+updating C's authorized addresses, and revoking C. Check both directions
+for stale routes and keys, verify that C loses access and that A and B
+keep the same session. Check both userspace and kernel state. Membership
+and discovery remain outside the core. This acceptance test is pending.
+
+## Performance closeout (2026-12-16, `codex/dual-stack`, after `9d75c58`)
+
+[E030](kb/experiments/E030-balance.md) retains a one-condition scheduling
+candidate for lab use. Paired TCP rates held and paced CPU fell, but probe
+misses and single-stream tail latency varied. Keep the shipping default
+and move to Mesh. All 117 windows accounted for, 720 byte checks passed,
+14 uninstrumented transfers completed, six core groups passed on macOS
+and Linux ARM64. No physical endpoint acceptance or deployment.
+
 ## Same-CPU TX (2026-12-16, `codex/dual-stack`, after `2a4544a`)
 
 [E029](kb/experiments/E029-same-cpu.md) compares the existing worker,

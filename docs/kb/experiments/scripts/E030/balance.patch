@@ -1,0 +1,23 @@
+--- a/main.c
++++ b/main.c
+@@ -250,7 +250,8 @@
+     int cpu = cpumask_nth(q->lane % n, cpu_online_mask);
+     if (cpu == self && n > 1) cpu = cpumask_nth((q->lane + 1) % n, cpu_online_mask);
+     if (cpu >= nr_cpu_ids) cpu = self;
+-    if (READ_ONCE(mode) == 1) cpu = self;
++    if ((READ_ONCE(mode) == 1 && skb_queue_len(&q->q) == 1) ||
++        (READ_ONCE(mode) == 2 && !in_serving_softirq())) cpu = self;
+     queue_work_on(cpu, axis_wq, &q->work);
+ }
+
+@@ -339,9 +340,7 @@
+             continue;
+         }
+         *ACB(big) = (struct axis_cb){ .origin = smp_processor_id(), .segs = run, .w = w, .n = n, .peer = pi };
+-        if (READ_ONCE(mode) == 2 && skb_queue_empty(&q->q) && !work_busy(&q->work)) {
+-            seal_send(ad, big, lane);
+-        } else if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
++        if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
+             ACB(big)->stamp = ktime_get_ns();
+             skb_queue_tail(&q->q, big);
+             lane_kick(q);
