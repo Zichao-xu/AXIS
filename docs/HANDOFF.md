@@ -21,6 +21,14 @@ userspace modes. See AXIS-mesh branch `codex/mesh-membership` for the
 fixture. Still open are simultaneous initiation, queue saturation during
 edits, non-Linux management and field testing. No production rollout.
 
+Static-mode regression on `8cdee17` with Mesh fixture `f7a647e` in the
+same VM passed five of six initial combinations (kernel or userspace
+peer with IPv4, IPv6 or both). In the kernel pair the second endpoint
+did not match IPv6 at the two-second check during concurrent testing.
+Isolated dual-stack reruns passed twice on this build and twice on
+`ac40857`. Cause unresolved. Keep the failure visible when testing
+simultaneous initiation and path convergence under load.
+
 ## Performance closeout (2026-12-16, `codex/dual-stack`, after `9d75c58`)
 
 [E030](kb/experiments/E030-balance.md) retains a one-condition scheduling
