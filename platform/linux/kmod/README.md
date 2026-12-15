@@ -94,4 +94,18 @@ Each JSON line includes a receiver rate and three concurrent probe results.
 The wait fields are cumulative scheduler delays over a window, in ms.
 See [E024](../../../docs/kb/experiments/E024-application-placement.md).
 
+### Receive steering
+
+On a fresh four-vCPU test pair, use `sudo bash test/cross.sh rps >rps.jsonl`
+instead of placement mode. Run from the module directory and tear down the
+pair afterwards. The clients stay on CPU 0 and servers on CPU 1. During
+each live transfer, both underlay veth devices cycle through four RPS masks:
+`0` (off), `3` (CPUs 0–1), `c` (CPUs 2–3) and `f` (all four).
+The script checks each readback and restores the test setup mask `c`
+on exit. This does not change the host or tunnel interfaces.
+
+Rows include the mask, whole-VM busy fraction and per-CPU NET_RX softirq
+counts. These counts include other activity and are not packet counts.
+See [E025](../../../docs/kb/experiments/E025-receive-steering.md).
+
 Not for deployment. Licensing: the OpenSSL-derived assembly is Apache-2.0; a binary module that links it with GPL-only kernel symbols is not to be distributed. Replace it with GPL-compatible code (CRYPTOGAMS dual-licensed originals or the kernel's own) before shipping binaries.

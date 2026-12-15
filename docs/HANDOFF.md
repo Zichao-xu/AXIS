@@ -1,5 +1,14 @@
 # AXIS handoff
 
+## Receive steering (2026-12-16, local branch `codex/dual-stack`, after `21d0001`)
+
+[E025](kb/experiments/E025-receive-steering.md) adds RPS controls to the
+Linux placement harness. All 48 windows completed, 47 within 1% of target.
+143,812/143,816 replies, 184 missed send slots. Six core groups passed.
+With AXIS bulk, all-core steering improved reply P99 but missed more slots.
+Disabling RPS used less VM CPU. No driver, host or deployment changes.
+Repeat on independent endpoints before selecting a policy.
+
 ## Application placement (2026-12-16, local branch `codex/dual-stack`, after `04282b0`)
 
 [E024](kb/experiments/E024-application-placement.md) crossed application CPU

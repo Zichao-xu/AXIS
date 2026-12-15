@@ -40,7 +40,25 @@ def probe(name):
     print(json.dumps(result))
 
 
-def transfer(index, path, echoes):
+def steer(mask):
+    # Only the disposable underlay, never the host or the tunnel devices.
+    for suffix in "ab":
+        ns = "km" + suffix
+        knob = f"/sys/class/net/v{suffix}/queues/rx-0/rps_cpus"
+        actual = sp.check_output(["ip", "netns", "exec", ns, "sh", "-ec",
+                                  'echo "$1" > "$2"; cat "$2"', "sh", mask, knob], text=True)
+        if int(actual.strip(), 16) != int(mask, 16):
+            raise RuntimeError(f"Unexpected RPS mask in {ns}")
+
+
+def net_rx():
+    for line in Path("/proc/softirqs").read_text().splitlines():
+        if line.lstrip().startswith("NET_RX:"):
+            return list(map(int, line.split()[1:]))
+    raise RuntimeError("Missing NET_RX counters")
+
+
+def transfer(index, path, echoes, rps=False):
     subnet = cross.PATHS[path]
     src, dst = f"10.{subnet}.0.1", f"10.{subnet}.0.2"
     port = 31000 + index * 8
@@ -56,14 +74,20 @@ def transfer(index, path, echoes):
         stack.callback(load.finish, client)
         start = time.monotonic()
         for pos, cell in enumerate(ORDERS[index]):
-            bulk, small = divmod(int(cell), 2)
+            bulk, small = (0, 0) if rps else divmod(int(cell), 2)
             tick = start + 3*pos
             time.sleep(max(0, tick+.55-time.monotonic()))
+            if rps:
+                mask = "03cf"[int(cell)]
+                steer(mask)
             pin(client, 2*bulk)
             pin(sink, 2*bulk+1)
             for echo in echoes.values():
                 os.sched_setaffinity(echo.pid, {2*small+1})
             time.sleep(max(0, tick+1-time.monotonic()))
+            if rps:
+                rx_before = net_rx()
+                t0, idle0 = cross.cpu()
             before = {k: wait_ns(e.pid) for k, e in echoes.items()}
             tasks = {}
             for name in echoes:
@@ -76,7 +100,12 @@ def transfer(index, path, echoes):
                 results[k]["echo_wait_ms"] = (wait_ns(e.pid)-before[k])/1e6
             if time.monotonic() > tick+3.55:
                 raise RuntimeError("Probe overran placement window")
-            rows.append(dict(round=index, background=path, bulk=bulk, small=small, probes=results))
+            row = dict(round=index, background=path, bulk=bulk, small=small, probes=results)
+            if rps:
+                t1, idle1 = cross.cpu()
+                row.update(rps=mask, busy=1-(idle1-idle0)/(t1-t0),
+                           net_rx=[b-a for a, b in zip(rx_before, net_rx())])
+            rows.append(row)
         if client.wait(timeout=5) or sink.wait(timeout=5):
             raise RuntimeError("TCP load failed")
         rx.seek(0)
@@ -89,10 +118,12 @@ def transfer(index, path, echoes):
             print(json.dumps(row), flush=True)
 
 
-def run():
+def run(rps=False):
     paths = list(cross.PATHS)
     with ExitStack() as stack:
         echoes = {}
+        if rps:
+            stack.callback(steer, "c")  # cross.sh starts both interfaces on CPUs 2 and 3
         for path in paths:
             p = load.peer(sys.executable, cross.SCRIPT, "echo", path)
             stack.callback(load.finish, p)
@@ -102,11 +133,15 @@ def run():
         for i in range(len(ORDERS)):
             j = i % len(paths)
             for path in paths[j:] + paths[:j]:
-                transfer(i, path, echoes)
+                transfer(i, path, echoes, rps)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2:
+    if sys.argv[1:] == ["--rps"]:
+        run(rps=True)
+    elif sys.argv[1:] in ([], ["--placement"]):
+        run()
+    elif len(sys.argv) == 2 and sys.argv[1] in cross.PATHS:
         probe(sys.argv[1])
     else:
-        run()
+        raise SystemExit("Expected --placement or --rps")
