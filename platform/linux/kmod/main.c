@@ -303,7 +303,8 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
     // one inner flow, one lane, on both ends: no reordering inside a flow, and the lanes'
     // outer ports spread flows over the receiver's queues (D007)
     // lanes 1..15: lane 0 is the service's, which seals its control frames there (D011)
-    lane = 1 + skb_get_hash(skb) % (AXIS_LANES - 1);
+    // TCP may change the cached skb hash on retransmission. Hash the flow itself (spec 9.1).
+    lane = 1 + __skb_get_hash_symmetric(skb) % (AXIS_LANES - 1);
     q = &ad->txq[lane];
 
     if (!skb_is_gso(skb)) {

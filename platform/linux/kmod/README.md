@@ -27,4 +27,26 @@ sudo ./test/bench.sh axa axb      # latency, TCP, UDP; compare with wga wgb
 python3 test/wirecheck.py x.pcap KEY   # open captured packets with an independent AES-GCM
 ```
 
+### Flow stability and latency under load
+
+Use a dedicated Linux test VM with at least two CPUs, Python 3.11+, iperf3,
+iproute2 and netem. Build the module and `make -C ../../../core build/axis-tun`
+first. Run these tests separately on an idle kmode-netns pair. The lane test
+blocks reverse traffic on the test veth for one second and checks TCP recovery
+and the outgoing DATA lane. Other concurrent traffic invalidates the capture.
+
+```sh
+sudo MODE_B=kernel bash test/kmode-netns.sh
+sudo ip netns exec kma python3 test/lane.py
+sudo ip netns exec kma python3 test/load.py --seconds 5 --pps 100000
+sudo bash test/kmode-netns.sh down
+```
+
+The load test emits JSON lines for idle, one and four TCP streams, then
+64/128/256-byte UDP payloads. The receiver runs on CPU 1. Change `--port`
+between immediate repeats to avoid TCP port reuse. A separate 64-byte UDP
+echo samples RTT every 2 ms. Missed send slots and unanswered probes after
+a 200 ms drain are reported separately. Percentiles include userspace
+scheduling and only count replies. See [E021](../../../docs/kb/experiments/E021-linux-lanes.md).
+
 Not for deployment. Licensing: the OpenSSL-derived assembly is Apache-2.0; a binary module that links it with GPL-only kernel symbols is not to be distributed. Replace it with GPL-compatible code (CRYPTOGAMS dual-licensed originals or the kernel's own) before shipping binaries.

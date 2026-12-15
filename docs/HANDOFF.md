@@ -1,5 +1,25 @@
 # AXIS handoff
 
+## Linux TCP lane stability (2026-12-16, local branch `codex/dual-stack`, after `e5c08fa`)
+
+Unreleased. Linux now derives the lane from the symmetric flow hash. A cached
+skb hash could change during retransmission, violating spec 9.1. No new
+protocol state or production tuning knobs. Keep cross-CPU bulk sealing.
+[Experiment E021](kb/experiments/E021-linux-lanes.md) covers the controls,
+per-flow observations and loaded UDP measurements.
+
+- The old selection changed lanes on 4/32 TCP flows in bulk tests and 6/6
+  reverse-loss trials. The new selection changed lanes on 0/32 and 0/6.
+  Repeated on the uninstrumented module with TCP retransmission checks,
+  all six loss trials passed.
+- Six native core test groups passed. Linux ARM64 VM passed all six
+  underlay/peer combinations, including both cutovers with the same session.
+  196/196 sampled pings including test setup. This excludes recovery attempts.
+- 24 load cases completed. The stable lane fixes an ordering prerequisite.
+  Throughput still varies. Retest single-stream loaded tail latency and probe
+  loss at equal offered rates on separate machines before any rollout.
+  No running client, host driver, or deployment changed.
+
 ## Outer IPv6 (2026-12-16, local branch `codex/dual-stack`, after `ec23fa2`)
 
 Unreleased. Kernel endpoints, handshake events, authenticated roaming and data now carry IPv4 or IPv6. The service owns endpoint changes (D011). Linux uses separate UDP sockets and route caches, macOS and Windows use mapped dual-stack sockets. Explicitly configure both endpoints for failover. Scoped IPv6 endpoints remain unsupported. No host driver or client policy changed.
