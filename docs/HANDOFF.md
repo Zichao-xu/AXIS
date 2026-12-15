@@ -1,5 +1,19 @@
 # AXIS handoff
 
+## Tunnel comparison and lane queues (2026-12-16, `codex/dual-stack`, after `c9b11f0`)
+
+[E026](kb/experiments/E026-vpp.md) records 96 encrypted runs, 24 link controls
+and 36 echo windows. IPv4 single-stream AXIS reached 9.60 Gb/s against
+15.50 on WG-AES. Moving VPP ESP from AF_PACKET to memif increased its
+single-stream median from 4.44 to 10.48 Gb/s in the same VM. The first
+cleartext control failed byte accounting and was replaced.
+[E027](kb/experiments/E027-lane-batches.md) tested 24 windows with one
+change in a scratch module. Grouping lane dequeues reduced lock acquisitions
+but had mixed throughput and worse matched-load P99 in four of six pairs.
+Keep production unchanged. Next measure per-window queue residence, drops
+and slowest-flow throughput on independent endpoints. The [record check](kb/experiments/scripts/E026-check.py)
+passed. All six core groups passed on macOS and Linux ARM64. No deployment.
+
 Archived the [pre-E021 comparison](kb/experiments/E021-baseline.md) on
 `codex/dual-stack` after `e791af0`. All 72 rows match the original iperf3
 records. The measurements cover `e5c08fa`. Repeat on separate endpoints
