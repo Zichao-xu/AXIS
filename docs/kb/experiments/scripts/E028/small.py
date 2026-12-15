@@ -51,7 +51,7 @@ try:
                     d = drops()
                     before = counts()
                     row.update(load.probe(2, 64))
-                    row["gso"] = counts()[0] - before[0]
+                    row["groups" if "--placement" in sys.argv else "gso"] = counts()[0] - before[0]
                     row.update(
                         zip(
                             ["txdrop", "txerr", "rxdrop", "rxerr"],

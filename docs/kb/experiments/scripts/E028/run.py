@@ -6,12 +6,52 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from pathlib import Path
 
 from common import counts, cross, drops, load, setmode
+
+fixed = sys.argv[1:] == ["--fixed"]
+placement = fixed or sys.argv[1:] == ["--placement"]
+fields = (
+    [
+        "groups",
+        "remote",
+        "queued",
+        "wait_ns",
+        "singles",
+        "single_remote",
+        "single_queued",
+        "single_wait_ns",
+    ]
+    if placement
+    else ["gso", "input_bytes", "pages", "gathered", "retained", "direct", "fallback", "singles"]
+)
+
+
+def retrans():
+    head, values = [
+        line.split()
+        for line in Path("/proc/net/snmp").read_text().splitlines()
+        if line.startswith("Tcp:")
+    ]
+    return int(values[head.index("RetransSegs")])
+
+
+def receiver():
+    proc = load.peer("cat", "/proc/net/netstat")
+    data, _ = proc.communicate(timeout=2)
+    assert proc.returncode == 0
+    head, values = [line.split() for line in data.splitlines() if line.startswith("TcpExt:")]
+    return {
+        k: int(values[head.index(k)])
+        for k in ("TCPOFOQueue", "TCPOFODrop", "TCPBacklogDrop", "TCPRcvQDrop")
+    }
 
 
 def one(r, case, order):
     port = 20100 + r * 128 + case * 16
+    if fixed:
+        port += 6000 + 5 * order[0]
     flows = 1 if case == 0 else 4
     setmode(order[0])
     with ExitStack() as stack:
@@ -36,6 +76,8 @@ def one(r, case, order):
         ]
         if case == 2:
             cmd += ["-b", "1250000000"]
+        if fixed:
+            initial = receiver()
         client = sp.Popen(cmd, stdout=sp.DEVNULL)
         stack.callback(load.finish, client)
         start = time.monotonic()
@@ -45,6 +87,8 @@ def one(r, case, order):
             time.sleep(max(0, tick + 0.35 - time.monotonic()))
             setmode(mode)
             time.sleep(max(0, tick + 1 - time.monotonic()))
+            if placement:
+                prior = retrans()
             before = counts()
             d = drops()
             total, idle = cross.cpu()
@@ -53,7 +97,11 @@ def one(r, case, order):
             after = counts()
             assert time.monotonic() < tick + 3.35 and client.poll() is None
             diffs = [b - a for a, b in zip(before, after)]
-            assert diffs[3] > 0
+            assert diffs[0] > 0
+            if placement:
+                result["retrans"] = retrans() - prior
+            else:
+                assert diffs[3] > 0
             rows.append(
                 dict(
                     pair=r,
@@ -61,21 +109,7 @@ def one(r, case, order):
                     position=pos,
                     mode=mode,
                     busy=100 * (1 - (i - idle) / (t - total)),
-                    **dict(
-                        zip(
-                            [
-                                "gso",
-                                "input_bytes",
-                                "pages",
-                                "gathered",
-                                "retained",
-                                "direct",
-                                "fallback",
-                                "singles",
-                            ],
-                            diffs,
-                        )
-                    ),
+                    **dict(zip(fields, diffs)),
                     **dict(
                         zip(
                             ["txdrop", "txerr", "rxdrop", "rxerr"],
@@ -86,6 +120,8 @@ def one(r, case, order):
                 )
             )
         assert client.wait(timeout=6) == sink.wait(timeout=6) == 0
+        if fixed:
+            rows[0].update({k: v - initial[k] for k, v in receiver().items()})
         rx.seek(0)
         intervals = json.load(rx)["intervals"]
         for pos, row in enumerate(rows):
@@ -104,10 +140,14 @@ server = load.peer("taskset", "-c", "1", sys.executable, load.__file__, "--echo"
 try:
     assert server.stdout.readline().strip() == "ready"
     orders = list(itertools.permutations([0, 1, 2]))
-    for r in range(6):
+    for r in range(3 if fixed else 6):
         for j in range(3):
             case = (j + r) % 3
-            one(r, case, orders[(r + 2 * case) % 6])
+            if fixed:
+                for offset in range(3):
+                    one(r, case, [(r + case + offset) % 3])
+            else:
+                one(r, case, orders[(r + 2 * case) % 6])
 finally:
     setmode(0)
     load.finish(server)

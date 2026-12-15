@@ -9,6 +9,7 @@ from pathlib import Path
 if not __debug__:
     raise SystemExit("Run without -O")
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "data/E028"
+placement = "--placement" in sys.argv[2:]
 rows = {}
 for filename, cases in (("rows.jsonl", range(3)), ("small.jsonl", range(3, 5))):
     for line in (root / filename).read_text().splitlines():
@@ -19,11 +20,13 @@ for filename, cases in (("rows.jsonl", range(3)), ("small.jsonl", range(3, 5))):
         assert 0 <= x["lost"] < x["sent"] <= 1000 and 0 < x["p50_ms"] <= x["p99_ms"]
         if c < 3:
             assert list(itertools.permutations(range(3)))[(r + 2 * c) % 6][x["position"]] == m
-            assert 0 < x["slowest"] <= x["gbps"] and x["gso"] > 0 and x["gathered"] > 0
-            assert 0 <= x["retained"] <= x["gathered"] and (x["retained"] > 0) == (m == 1)
-            assert x["direct"] == (x["gathered"] if m == 2 else 0)
+            assert 0 < x["slowest"] <= x["gbps"]
+            if not placement:
+                assert x["gso"] > 0 and x["gathered"] > 0
+                assert 0 <= x["retained"] <= x["gathered"] and (x["retained"] > 0) == (m == 1)
+                assert x["direct"] == (x["gathered"] if m == 2 else 0)
         else:
-            assert x["gso"] == 0
+            assert x["groups" if placement else "gso"] == 0
         if c == 4:
             assert 0 <= x["udp_loss"] < x["udp_total"]
         rows[c, m, r] = x
@@ -49,6 +52,7 @@ for c in range(5):
                     "rxdrop",
                     "txerr",
                     "rxerr",
+                    "retrans",
                     "gso",
                     "udp_loss",
                     "udp_total",
@@ -56,12 +60,16 @@ for c in range(5):
                 if k in v[0]
             ),
         )
-for m in range(3):
-
-    def total(k, m=m):
-        return sum(x[k] for x in rows.values() if x["case"] < 3 and x["mode"] == m)
-
-    print(m, *(f"{k}={total(k)}" for k in ("gathered", "retained", "direct", "fallback")))
+if not placement:
+    for m in range(3):
+        values = [x for x in rows.values() if x["case"] < 3 and x["mode"] == m]
+        print(
+            m,
+            *(
+                f"{k}={sum(x[k] for x in values)}"
+                for k in ("gathered", "retained", "direct", "fallback")
+            ),
+        )
 print("90 windows checked")
 for outer in (4, 6):
     file = root / f"verify{outer}.txt"

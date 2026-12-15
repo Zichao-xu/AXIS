@@ -1,0 +1,70 @@
+--- a/main.c
++++ b/main.c
+@@ -175,7 +175,11 @@
+ struct axis_txs { axis_buf b[AXIS_GSO_MAX]; };
+ static DEFINE_PER_CPU(struct axis_txs, axis_txs); // used with BH off: xmit and the lane workers
+
+-struct axis_cb { struct sk_buff *segs; u32 w; u16 n; u16 peer; };
++static unsigned int mode;
++module_param(mode, uint, 0600);
++static unsigned long samples[4*16];
++module_param_array(samples, ulong, NULL, 0400);
++struct axis_cb { u64 stamp; struct sk_buff *segs; u32 w; u16 n; u16 peer; u16 origin; };
+ #define ACB(skb) ((struct axis_cb *)(skb)->cb)
+
+ static __be16 lane_port(struct axis_kdev *ad, unsigned lane) { // lanes >= 1 leave from their own port (spec 8.5, D007)
+@@ -188,6 +192,13 @@
+     struct axis_txs *t = this_cpu_ptr(&axis_txs);
+     struct axis_cb c = *ACB(skb);
+     unsigned i, len = skb->len;
++    unsigned long *v = samples + 16*smp_processor_id() + (c.n == 1 ? 4 : 0);
++    v[0]++;
++    v[1] += c.origin != smp_processor_id();
++    if (c.stamp) {
++        v[2]++;
++        v[3] += ktime_get_ns() - c.stamp;
++    }
+     axis_kif_ep to;
+     __be32 daddr;
+     __be16 dport;
+@@ -239,6 +250,7 @@
+     int cpu = cpumask_nth(q->lane % n, cpu_online_mask);
+     if (cpu == self && n > 1) cpu = cpumask_nth((q->lane + 1) % n, cpu_online_mask);
+     if (cpu >= nr_cpu_ids) cpu = self;
++    if (READ_ONCE(mode) == 1) cpu = self;
+     queue_work_on(cpu, axis_wq, &q->work);
+ }
+
+@@ -280,8 +292,9 @@
+         }
+         skb_push(s, AXIS_HDR_LEN);
+         skb_put(s, AXIS_TAG_LEN);
+-        *ACB(s) = (struct axis_cb){ .w = s->len, .n = 1, .peer = pi };
++        *ACB(s) = (struct axis_cb){ .origin = smp_processor_id(), .w = s->len, .n = 1, .peer = pi };
+         if (!skb_queue_empty(&q->q) && skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
++            ACB(s)->stamp = ktime_get_ns();
+             skb_queue_tail(&q->q, s);
+             lane_kick(q);
+         } else seal_send(ad, s, lane);
+@@ -325,8 +338,11 @@
+             xmit_list(ad, pi, q, lane, run);
+             continue;
+         }
+-        *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = pi };
+-        if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
++        *ACB(big) = (struct axis_cb){ .origin = smp_processor_id(), .segs = run, .w = w, .n = n, .peer = pi };
++        if (READ_ONCE(mode) == 2 && skb_queue_empty(&q->q) && !work_busy(&q->work)) {
++            seal_send(ad, big, lane);
++        } else if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
++            ACB(big)->stamp = ktime_get_ns();
+             skb_queue_tail(&q->q, big);
+             lane_kick(q);
+         } else seal_send(ad, big, lane); // the worker is behind: the sender does the work
+@@ -543,6 +559,7 @@
+     int err;
+     u8 *scratch;
+     int bad = 1;
++    if (nr_cpu_ids > 4) return -EINVAL;
+     axis_aead_setup();
+     if (axis_aead_impl()[0] == 'n') return -ENODEV; // "none (needs AES-NI and PCLMULQDQ)"
+ #if defined(CONFIG_ARM64)

@@ -1,5 +1,19 @@
 # AXIS handoff
 
+## Same-CPU TX (2026-12-16, `codex/dual-stack`, after `2a4544a`)
+
+[E029](kb/experiments/E029-same-cpu.md) compares the existing worker,
+local scheduling and opportunistic inline sealing. At 5 Gb/s, local
+scheduling cut remote groups from 85.90% to 0.08% and VM busy time from
+30.0% to 20.0%. Missed slots doubled and uncapped single-stream throughput
+fell in five of six pairs. Inline missed 224 probe slots under TCP against
+18 in the reference. No new default or production change. The next test
+should isolate the probe CPU and trace actual producer and worker CPUs
+per lane, including backlog, on independent endpoints. Preserve per-lane
+counter uniqueness, replay checks and ordering.
+All 117 windows accounted for, 720 byte comparisons passed, and all six
+core groups passed on Linux and macOS ARM64. Guest restored. No deployment.
+
 ## TCP segmentation copies (2026-12-16, `codex/dual-stack`, after `bf46797`)
 
 [E028](kb/experiments/E028-tcp-copies.md) tests two alternatives in a
