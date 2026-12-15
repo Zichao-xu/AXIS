@@ -1,5 +1,10 @@
 # AXIS handoff
 
+Archived the [pre-E021 comparison](kb/experiments/E021-baseline.md) on
+`codex/dual-stack` after `e791af0`. All 72 rows match the original iperf3
+records. The measurements cover `e5c08fa`. Repeat on separate endpoints
+with the lane fix before comparing current performance.
+
 ## Receive steering (2026-12-16, local branch `codex/dual-stack`, after `21d0001`)
 
 [E025](kb/experiments/E025-receive-steering.md) adds RPS controls to the
