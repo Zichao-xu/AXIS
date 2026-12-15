@@ -11,7 +11,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-DST = "10.77.0.2"
+SRC, DST = "10.77.0.1", "10.77.0.2"
 PORT = 30001
 CLOCK = time.monotonic_ns
 
@@ -36,7 +36,7 @@ def probe(seconds, flows):
         sockets = []
         for i in range(flows):
             sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
-            sock.bind(("10.77.0.1", PORT + i))
+            sock.bind((SRC, PORT + i))
             sock.connect((DST, PORT))
             ready.register(sock, selectors.EVENT_READ)
             sockets.append(sock)

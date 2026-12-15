@@ -1,5 +1,15 @@
 # AXIS handoff
 
+## Shared-load controls (2026-12-16, local branch `codex/dual-stack`, after `c5dbb2e`)
+
+[E023](kb/experiments/E023-cross-path.md) separates the probe path from
+the bulk path. In six paired rounds at 5 Gb/s, moving TCP from direct veth
+to AXIS increased P99 even for direct UDP probes. All 20 windows completed,
+including two idle controls. 89,947/89,950 replies, 50 missed slots. Six
+core test groups passed. Test tools only. No driver or deployment changes.
+Next isolate CPU placement and repeat on separate endpoints. The shared VM
+cannot establish the cause or device-level latency.
+
 ## Linux loaded response (2026-12-16, local branch `codex/dual-stack`, after `afa500c`)
 
 [E022](kb/experiments/E022-loaded-response.md) adds multi-flow probes,

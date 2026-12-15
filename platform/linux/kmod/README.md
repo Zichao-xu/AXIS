@@ -62,4 +62,23 @@ percentiles do not add up to the RTT percentile. Check actual throughput and
 missed probes alongside P99. Leaving out `--tcp-mbps` runs TCP unpaced.
 See [E022](../../../docs/kb/experiments/E022-loaded-response.md).
 
+### Separate the bulk and probe paths
+
+In the same disposable four-CPU VM, start a fresh kernel pair. Install
+WireGuard tools first. The script adds a temporary kernel WireGuard pair
+and a direct IPv4 route, and sets RPS on both veth interfaces to CPUs 2–3.
+Run once per setup. Teardown removes all three paths.
+
+```sh
+sudo MODE_B=kernel bash test/kmode-netns.sh
+sudo bash test/cross.sh 5000 >cross.jsonl
+sudo bash test/kmode-netns.sh down
+```
+
+Each row carries the actual TCP rate, VM busy fraction and concurrent RTT
+probes on all three paths. The argument is aggregate TCP Mbps. Compare
+like-for-like receiver rates. The direct probe is a control for interference
+shared across paths. It still uses the same VM, veth and traffic generators.
+See [E023](../../../docs/kb/experiments/E023-cross-path.md).
+
 Not for deployment. Licensing: the OpenSSL-derived assembly is Apache-2.0; a binary module that links it with GPL-only kernel symbols is not to be distributed. Replace it with GPL-compatible code (CRYPTOGAMS dual-licensed originals or the kernel's own) before shipping binaries.
