@@ -20,11 +20,10 @@ static inline kc_wtok kc_os_wlock(kc *k) { lck_rw_lock_exclusive(AX_DEV(k)->rw);
 static inline void kc_os_wunlock(kc *k, kc_wtok t) { (void)t; lck_rw_unlock_exclusive(AX_DEV(k)->rw); }
 static inline void kc_os_aip_sync(kc *k) { (void)k; }
 static inline void kc_os_retire(kc *k, kc_kp *kp) { (void)k; kc_kp_free(kp); }
-static inline void kc_os_ep_changed(kc *k, int pi) { (void)k, (void)pi; }
-static inline void kc_os_event(kc *k, uint32_t kind, uint32_t lidx, uint32_t src, uint16_t sport, const void *d, uint32_t len) {
-    ax_event(AX_DEV(k), kind, lidx, src, sport, d, len);
+static inline void kc_os_event(kc *k, uint32_t kind, uint32_t lidx, const axis_kif_ep *from, const void *d, uint32_t len) {
+    ax_event(AX_DEV(k), kind, lidx, from, d, len);
 }
 static inline int kc_os_bind(kc *k, uint16_t port) { return -ax_bind(AX_DEV(k), port); }
-static inline int kc_os_send(kc *k, uint32_t addr, uint16_t port, const void *d, uint32_t len) {
-    return -ax_send(AX_DEV(k), addr, port, d, len);
+static inline int kc_os_send(kc *k, const axis_kif_ep *ep, const void *d, uint32_t len) {
+    return -ax_send(AX_DEV(k), ep, d, len);
 }

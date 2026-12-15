@@ -1,6 +1,15 @@
 # AXIS handoff
 
-## Dual-stack milestone (2026-12-16, local branch `codex/dual-stack`)
+## Outer IPv6 (2026-12-16, local branch `codex/dual-stack`, after `ec23fa2`)
+
+Unreleased. Kernel endpoints, handshake events, authenticated roaming and data now carry IPv4 or IPv6. The service owns endpoint changes (D011). Linux uses separate UDP sockets and route caches, macOS and Windows use mapped dual-stack sockets. Explicitly configure both endpoints for failover. Scoped IPv6 endpoints remain unsupported. No host driver or client policy changed.
+
+- Linux ARM64 VM (four CPUs, kernel 7.0). Ran `platform/linux/kmod/test/dual-stack.sh` for IPv4-only, IPv6-only and dual-stack underlays, each against a kernel peer and a userspace peer. All six passed, including inner IPv4/IPv6, source ownership, status, TCP and peer restart. The dual-stack cases cut IPv4 and then IPv6. Both retained the same handshake timestamp and transferred in both directions after each switch. The final matrix and long run delivered 404/404 sampled pings. During the long run, 191/191 IPv6 pings arrived across automatic rekey (handshake age 77 seconds after 190 seconds). Pings sample the recovered paths, not loss during the cut.
+- Final kernel-to-kernel medians, three fixed-port samples each. IPv4/IPv6 underlays carried 364/370 thousand 64-byte UDP datagrams per second, 12.09/10.79 Gb/s single-stream TCP and 12.62/16.46 Gb/s four-stream TCP. Same inner IPv4 workload, one VM, no physical NIC. The IPv6 route cache raised UDP from 336 to 369 kpps in the isolated comparison. An experiment deferring checksums and keeping GSO fragments reduced IPv6 four-stream TCP from 16.40 to 14.39 Gb/s and was reverted. TCP results vary substantially with CPU placement. A separate single-peer IPv4 four-stream retest ranged from 10.58 to 19.38 Gb/s across six runs (median 18.41 Gb/s).
+- Six native test groups passed. Linux ARM64 module built and exercised. Linux x64 and OpenWrt ARM64 services cross-built. macOS ARM64 kext linked with all 69 symbols resolved, no load. Windows x64 and ARM64 service and control tools cross-compiled. WDK driver builds and device tests remain open.
+- Next steps include comparing against WireGuard on separate devices, running WDK builds and checking both address families on hardware before changing the client guard. Keep the running client untouched. Do not publish the local parent handoff with deployment details.
+
+## Previous inner IPv6 milestone (`ec23fa2`)
 
 Based on local main `2c81403`. Unreleased. The kernel paths now carry IPv4 and IPv6 inside the tunnel over IPv4 UDP. Update the service and driver together. Both directions use the same longest-prefix lookup (spec 8.6). Install all prefixes before the first handshake, including those of offline peers. Prefix changes require a service restart.
 

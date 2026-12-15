@@ -44,7 +44,7 @@ static int kif_cmd(struct sk_buff *skb, struct genl_info *info) {
 }
 
 // An event for the service (softirq or process context). Dropped when nobody listens.
-void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, __be32 src, __be16 sport, const void *data, u32 len) {
+void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, const axis_kif_ep *from, const void *data, u32 len) {
     u32 portid = READ_ONCE(ad->listener);
     size_t sz = offsetof(axis_kif_event, data) + len;
     axis_kif_event *e;
@@ -60,8 +60,7 @@ void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, __be32 src, __be16 
     e = nla_data(a);
     memset(e, 0, offsetof(axis_kif_event, data));
     e->kind = kind, e->local_index = lidx, e->len = len;
-    e->from.family = 4, e->from.port = sport;
-    memcpy(e->from.addr, &src, 4);
+    e->from = *from;
     if (len) memcpy(e->data, data, len);
     genlmsg_end(msg, hdr);
     genlmsg_unicast(dev_net(ad->dev), msg, portid);

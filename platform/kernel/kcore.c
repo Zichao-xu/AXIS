@@ -63,7 +63,8 @@ void kc_reset(kc *k) {
             if (kp) gone[n++] = kp;
             kc_stp(&p->key[j], NULL);
         }
-        kc_st64(&p->ep, 0);
+        axis_kif_ep empty = { 0 };
+        kc_write_ep(k, p, &empty);
         p->tx_packets = p->tx_bytes = p->rx_packets = p->rx_bytes = p->tx_nokey = p->rx_data = 0;
     }
     kc_os_aip_sync(k); // wait out old readers before slots can be reused
@@ -73,10 +74,9 @@ void kc_reset(kc *k) {
 
 static int set_peer(kc *k, const axis_kif_peer *m) {
     kc_peer *p;
-    uint32_t a;
-    int moved = 0;
     kc_wtok t;
-    if (m->peer >= KC_PEERS || m->naip > AXIS_KIF_AIPS) return -KC_EINVAL;
+    if (m->peer >= KC_PEERS || m->naip > AXIS_KIF_AIPS ||
+        (m->ep[0].family && m->ep[0].family != 4 && m->ep[0].family != 6)) return -KC_EINVAL;
     for (uint32_t i = 0; i < m->naip; i++) {
         const axis_kif_prefix *x = &m->aip[i];
         if ((x->family != 4 && x->family != 6) || x->cidr > (x->family == 4 ? 32u : 128u)) return -KC_EINVAL;
@@ -95,13 +95,8 @@ static int set_peer(kc *k, const axis_kif_peer *m) {
         kc_st32(&p->naip, m->naip);
         if (kc_ld32(&k->npeers) <= m->peer) kc_st32(&k->npeers, m->peer + 1);
     }
-    if (m->ep[0].family == 4) {
-        a = rd32(m->ep[0].addr);
-        kc_st64(&p->ep, kc_ep(a, m->ep[0].port));
-        moved = 1;
-    }
+    if (m->ep[0].family) kc_write_ep(k, p, &m->ep[0]);
     kc_os_wunlock(k, t);
-    if (moved) kc_os_ep_changed(k, (int)m->peer);
     return 0;
 }
 
@@ -163,19 +158,15 @@ static int del_key(kc *k, const axis_kif_txkey *m) {
 
 static int get_peer(kc *k, const axis_kif_txkey *m, axis_kif_stats *o) {
     kc_peer *p;
-    uint64_t ep;
     if (m->peer >= KC_PEERS) return -KC_EINVAL;
     p = &k->peer[m->peer];
     memset(o, 0, sizeof *o);
     o->tx_packets = kc_ld64(&p->tx_packets), o->tx_bytes = kc_ld64(&p->tx_bytes);
     o->rx_packets = kc_ld64(&p->rx_packets), o->rx_bytes = kc_ld64(&p->rx_bytes);
     o->tx_nokey = kc_ld64(&p->tx_nokey), o->rx_data = kc_ld64(&p->rx_data);
-    ep = kc_ld64(&p->ep);
-    if (ep) {
-        uint32_t a = kc_ep_addr(ep);
-        o->ep.family = 4, o->ep.port = kc_ep_port(ep);
-        memcpy(o->ep.addr, &a, 4);
-    }
+    kc_wtok t = kc_os_wlock(k);
+    kc_read_ep(k, p, &o->ep);
+    kc_os_wunlock(k, t);
     return 0;
 }
 
@@ -197,8 +188,8 @@ int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen
     case AXIS_KIF_SEND: {
         const axis_kif_send *m = body;
         const uint32_t hd = (uint32_t)offsetof(axis_kif_send, data);
-        if (len < hd || m->len > AXIS_KIF_DATA_MAX || len < hd + m->len || m->to.family != 4) return -KC_EINVAL;
-        return kc_os_send(k, rd32(m->to.addr), m->to.port, m->data, m->len);
+        if (len < hd || m->len > AXIS_KIF_DATA_MAX || len < hd + m->len || (m->to.family != 4 && m->to.family != 6)) return -KC_EINVAL;
+        return kc_os_send(k, &m->to, m->data, m->len);
     }
     case AXIS_KIF_GET_PEER: {
         axis_kif_txkey m;
@@ -240,18 +231,21 @@ int kc_peer_of(kc *k, const uint8_t *ip, uint32_t len) {
 
 int kc_peer_ready(kc *k, int pi) {
     kc_peer *p = &k->peer[pi];
-    if (kc_ldp(&p->tx) && kc_ld64(&p->ep)) return 1;
+    axis_kif_ep ep;
+    kc_read_ep(k, p, &ep);
+    if (kc_ldp(&p->tx) && ep.family) return 1;
     kc_add64(&p->tx_nokey, 1); // the service sees this rise and starts a handshake (D011)
     return 0;
 }
 
 // Seals n packets of one peer on lane; returns how many, and where they go.
-size_t kc_seal(kc *k, unsigned slot, int pi, unsigned lane, axis_buf *b, size_t n, uint32_t *addr, uint16_t *port) {
+size_t kc_seal(kc *k, unsigned slot, int pi, unsigned lane, axis_buf *b, size_t n, axis_kif_ep *to) {
     kc_peer *p = &k->peer[pi];
     kc_kp *kp = kc_ldp(&p->tx);
-    uint64_t ep = kc_ld64(&p->ep), bytes = 0;
+    uint64_t bytes = 0;
     size_t r = 0;
-    if (!kp || !ep) {
+    kc_read_ep(k, p, to);
+    if (!kp || !to->family) {
         kc_add64(&p->tx_nokey, n);
         return 0;
     }
@@ -259,7 +253,6 @@ size_t kc_seal(kc *k, unsigned slot, int pi, unsigned lane, axis_buf *b, size_t 
     for (size_t i = 0; i < r; i++) bytes += b[i].len;
     kc_add64(&p->tx_packets, r);
     kc_add64(&p->tx_bytes, bytes);
-    *addr = kc_ep_addr(ep), *port = kc_ep_port(ep);
     return r;
 }
 
@@ -269,12 +262,11 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
     kc_peer *p = NULL;
     kc_kp *kp = NULL;
     axis_buf b;
-    uint64_t ep;
     x->verdict = KC_RX_BAD;
     if (x->len < 1) return;
     if (w[0] != AXIS_MSG_DATA) { // handshakes, cookies, RESET: the service's (D011)
         kc_add64(&k->rx_other, 1);
-        kc_os_event(k, AXIS_KIF_EV_RAW, 0, x->src, x->sport, w, n);
+        kc_os_event(k, AXIS_KIF_EV_RAW, 0, &x->from, w, n);
         x->verdict = KC_RX_TAKEN;
         return;
     }
@@ -287,7 +279,7 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         if ((kp = find_key(&k->peer[i], lidx))) p = &k->peer[i];
     if (!kp) { // an index we do not hold: maybe a RESET's trigger (the service reads the header)
         kc_add64(&k->rx_other, 1);
-        kc_os_event(k, AXIS_KIF_EV_RAW, 0, x->src, x->sport, w, n);
+        kc_os_event(k, AXIS_KIF_EV_RAW, 0, &x->from, w, n);
         x->verdict = KC_RX_TAKEN;
         return;
     }
@@ -299,17 +291,12 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         x->verdict = st == AXIS_EAUTH ? KC_RX_AUTH : KC_RX_BAD;
         return;
     }
-    if (!kc_ld32(&kp->used) && !kc_xchg32(&kp->used, 1)) kc_os_event(k, AXIS_KIF_EV_KEY_USED, lidx, x->src, x->sport, NULL, 0); // key confirmation
+    if (!kc_ld32(&kp->used) && !kc_xchg32(&kp->used, 1)) kc_os_event(k, AXIS_KIF_EV_KEY_USED, lidx, &x->from, NULL, 0); // key confirmation
     kc_add64(&p->rx_packets, 1);
-    // the peer's address follows lane 0 (spec 8.5: other lanes leave from ephemeral ports)
-    ep = kc_ep(x->src, x->sport);
-    if (x->lane == 0 && (!b.len || w[AXIS_HDR_LEN]) && kc_ld64(&p->ep) != ep) {
-        kc_st64(&p->ep, ep);
-        kc_os_ep_changed(k, (int)(p - k->peer));
-    }
     if (b.len == 0 || w[AXIS_HDR_LEN] == 0) { // keepalive or control frame: the service's
+        if (x->lane) { kc_add64(&k->rx_bad, 1); return; } // service traffic belongs to lane zero
         kc_add64(&k->rx_frames, 1);
-        kc_os_event(k, AXIS_KIF_EV_FRAME, lidx, x->src, x->sport, w + AXIS_HDR_LEN, (uint32_t)b.len);
+        kc_os_event(k, AXIS_KIF_EV_FRAME, lidx, &x->from, w + AXIS_HDR_LEN, (uint32_t)b.len);
         x->verdict = KC_RX_TAKEN;
         return;
     }
@@ -321,6 +308,14 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         owner(k, ip + (v6 ? 8 : 12), v6 ? 6 : 4) != (int)(p - k->peer)) {
         kc_add64(&k->rx_bad, 1);
         return;
+    }
+    // Only an authenticated lane-0 source may move the session. Let the
+    // service update the path set and publish the whole endpoint together.
+    if (!x->lane) {
+        axis_kif_ep ep;
+        kc_read_ep(k, p, &ep);
+        if (memcmp(&ep, &x->from, sizeof ep))
+            kc_os_event(k, AXIS_KIF_EV_ROAM, lidx, &x->from, NULL, 0);
     }
     kc_add64(&p->rx_data, 1);
     kc_add64(&p->rx_bytes, x->len);

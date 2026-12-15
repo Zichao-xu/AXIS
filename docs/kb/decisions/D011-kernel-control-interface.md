@@ -31,6 +31,7 @@ Up (kernel to service), as they happen:
 | `RAW` | a datagram that is not data for a known index: handshakes, cookies, RESET, unknown indices; with its source |
 | `FRAME` | an opened control frame or keepalive (payload starts with 0, or is empty); local index, source |
 | `KEY_USED` | first authenticated packet under a local index (key confirmation for the device) |
+| `ROAM` | authenticated lane-0 data from a different endpoint after source validation, with local index and source |
 
 Polled each tick (10 Hz): per-peer counters drive `axis_device_rx_ok` (liveness) and `axis_device_tx` (rekey on time, handshake on demand when data waited without a key).
 
@@ -45,7 +46,7 @@ Linux: generic netlink (commands as requests, events unicast to the registered s
 
 ## Cost and limits
 
-Our roaming is learned by the peer from lane-0 frames only (tokens, probes, keepalives), not from data; a moved node is found at its next frame. IPv6 and duplication of small packets follow after acceptance.
+As of 2026-12-16, the service publishes a complete IPv4 or IPv6 endpoint with `SET_PEER`. A lane-0 keepalive or accepted lane-0 data can update the endpoint. Probes and tokens travel on alternate paths and do not move the session. Linux uses a sequence lock for endpoint snapshots and separate route caches per address family. Windows and macOS use their existing table locks. The service and driver must be updated together. Scoped addresses and kernel duplication of small packets remain open.
 
 ## Results, Linux (2026-12-13, VM: kernel 7.0 aarch64, two network namespaces; `platform/linux/kmod/test/kmode-netns.sh`)
 

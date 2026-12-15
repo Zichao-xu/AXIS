@@ -80,7 +80,12 @@ $(OUT)/x86/test_vectors: $(SRC) $(ASM_X86) tests/test_vectors.c
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) -DAXIS_TEST_RNG $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_vectors.c
 
-test: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
+$(OUT)/test_kif: tests/test_kif.c tools/conf.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INC) -o $@ $<
+
+test: $(OUT)/test_kif $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
+	$(OUT)/test_kif
 	$(OUT)/test_core
 	$(OUT)/test_offload
 	$(OUT)/test_hs

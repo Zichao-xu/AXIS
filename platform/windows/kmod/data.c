@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // AXIS data path in the Windows driver (D010 step 2): IP packets from the stack are sealed with
 // the core's dataplane.c and sent over WSK; datagrams from WSK are opened and indicated up.
-// Up to 16 peers, IPv4 transport; sends and receives in batches (one extended-state section and one WSK /
+// Up to 16 peers, dual-stack transport; sends and receives in batches (one extended-state section and one WSK /
 // NDIS call per batch). Keys come from the service (D011, ioctl.c); what the data path does not
 // handle goes up to it as events: handshakes, unknown indices, keepalives and control frames.
 #include <ndis.h>
@@ -176,9 +176,8 @@ static BOOLEAN TxRound(AXIS_TXR *R)
 
     ULONG N = 0, K = 0;
     size_t Sealed = 0;
-    SOCKADDR_IN To = { .sin_family = AF_INET };
-    uint32_t Addr = 0;
-    uint16_t Port = 0;
+    SOCKADDR_IN6 To = { .sin6_family = AF_INET6 };
+    axis_kif_ep Ep = { 0 };
     for (ULONG c = First; c != End; c++, N++) {
         ULONG Slot = c % AXIS_TXR_SLOTS;
         UCHAR *W = R->Mem + (SIZE_T)Slot * AXIS_TXR_SLOT;
@@ -187,10 +186,11 @@ static BOOLEAN TxRound(AXIS_TXR *R)
     ExAcquireSpinLockSharedAtDpcLevel(&A->Lock);
     LONG64 T0 = AxisNow();
     if (K) // no send key: kc_seal counts it, the service starts a handshake (D011)
-        Sealed = kc_seal(&A->K, AXIS_KP_CPU(), Pi, R->Lane, R->Buf, K, &Addr, &Port);
+        Sealed = kc_seal(&A->K, AXIS_KP_CPU(), Pi, R->Lane, R->Buf, K, &Ep);
     AxisProf(A, AXIS_P_TX_SEAL, T0, Sealed);
     ExReleaseSpinLockSharedFromDpcLevel(&A->Lock);
-    To.sin_addr.s_addr = Addr, To.sin_port = Port;
+    To.sin6_port = Ep.port;
+    axis_ep_unpack(&To.sin6_addr, &Ep);
     InterlockedAdd64(&A->TxDrops, (LONG64)(N - Sealed));
     LONG64 Bytes = 0;
     for (size_t i = 0; i < Sealed; i++) {
@@ -264,7 +264,7 @@ static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
     kc_rx R[AXIS_RX_BATCH];
     ULONG Ok = 0;
     for (ULONG i = 0; i < N; i++)
-        R[i] = (kc_rx){ .w = It[i].W, .len = It[i].Len, .src = It[i].From.sin_addr.s_addr, .sport = It[i].From.sin_port };
+        R[i] = (kc_rx){ .w = It[i].W, .len = It[i].Len, .from = It[i].From };
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
     kc_open(&A->K, AXIS_KP_CPU(), R, N);
     ExReleaseSpinLockShared(&A->Lock, Irql);
@@ -528,7 +528,8 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
     USHORT Touched = 0;
     for (; Ind; Ind = Ind->Next) {
         ULONG Len = (ULONG)Ind->Buffer.Length;
-        if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET || Len < 1 ||
+        if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET6 ||
+            ((SOCKADDR_IN6 *)Ind->RemoteAddress)->sin6_scope_id || Len < 1 ||
             Len > 65535 || !ReadAcquire(&A->Running)) {
             InterlockedIncrement64(&A->RxDrops);
             continue;
@@ -542,7 +543,9 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
             if (W) ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
-        It[N].W = W, It[N].Len = Len, It[N].From = *(SOCKADDR_IN *)Ind->RemoteAddress;
+        SOCKADDR_IN6 *From = (SOCKADDR_IN6 *)Ind->RemoteAddress;
+        It[N].W = W, It[N].Len = Len;
+        axis_ep_pack(&It[N].From, &From->sin6_addr, From->sin6_port);
         if (++N == AXIS_RX_BATCH)
             Touched |= RxQueue(A, It, N), N = 0;
     }

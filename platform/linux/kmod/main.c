@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0
-// AXIS Linux kernel data path, phase 1 (D009): an "axis" net device that seals and opens
-// AXIS data packets with the core's dataplane.c. Session keys come from userspace over
-// generic netlink (nl.c); the handshake stays there. Phase 1 limits: IPv4 outer,
-// up to KC_PEERS peers, packets other than data are dropped.
-//
-// Send: each CPU seals on its own lane (cpu % AXIS_LANES), inline in ndo_start_xmit, so
-// senders share no counter and need no reorder queue (D006 lanes, D009).
-// Receive: inline in the UDP encap hook, then GRO through gro_cells.
+// AXIS IPv4/IPv6 net device. The service supplies session keys over
+// generic netlink. Flow lanes send UDP batches, receive uses GRO cells.
 #include <linux/module.h>
 #include <linux/netdevice.h>
 #include <linux/ip.h>
@@ -21,6 +15,9 @@
 #include <net/rtnetlink.h>
 #include <net/ip_tunnels.h>
 #include <net/udp.h>
+#include <net/ip6_route.h>
+#include <net/ip6_checksum.h>
+#include <net/ip6_tunnel.h>
 
 #include "axis_k.h"
 
@@ -38,7 +35,7 @@ static struct workqueue_struct *axis_wq;
 
 // room for the outer headers in front and the tag behind; linear, writable
 static int make_room(struct sk_buff *skb, struct net_device *dev) {
-    int head = AXIS_HDR_LEN + sizeof(struct udphdr) + sizeof(struct iphdr) + LL_RESERVED_SPACE(dev);
+    int head = AXIS_HDR_LEN + sizeof(struct udphdr) + sizeof(struct ipv6hdr) + LL_RESERVED_SPACE(dev);
     int dh = max_t(int, head - (int)skb_headroom(skb), 0);
     int dt = max_t(int, AXIS_TAG_LEN - (int)skb_tailroom(skb), 0);
     if (skb_is_nonlinear(skb) && skb_linearize(skb)) return -ENOMEM;
@@ -57,7 +54,11 @@ static struct rtable *route(struct axis_kdev *ad, int pi, __be32 daddr, __be16 d
             return NULL;
         }
         *saddr = fl.saddr;
-        dst_cache_set_ip4(&ad->dst[pi], &rt->dst, *saddr);
+        const axis_kif_ep *ep = &ad->k.peer[pi].ep;
+        read_seqlock_excl_bh(&ad->endpoints);
+        if (ep->family == 4 && ep->port == dport && !memcmp(ep->addr, &daddr, 4))
+            dst_cache_set_ip4(&ad->dst[pi], &rt->dst, *saddr);
+        read_sequnlock_excl_bh(&ad->endpoints);
     }
     return rt;
 }
@@ -92,26 +93,83 @@ static void udp_out_gso(struct axis_kdev *ad, int pi, __be32 daddr, __be16 dport
     iptunnel_xmit(ad->sock->sk, rt, skb, saddr, daddr, IPPROTO_UDP, 0, ip4_dst_hoplimit(&rt->dst), 0, false, 0);
 }
 
-// A datagram from the service, sent as is from the listening port (handshakes, cookies, RESET,
-// the device's sealed frames: D011).
-int axis_kdev_send(struct axis_kdev *ad, __be32 daddr, __be16 dport, const void *data, u32 len) {
-    struct sock *sk = ad->sock ? ad->sock->sk : NULL;
-    struct flowi4 fl = { .daddr = daddr, .flowi4_proto = IPPROTO_UDP, .fl4_dport = dport };
-    unsigned head = LL_MAX_HEADER + sizeof(struct iphdr) + sizeof(struct udphdr);
-    struct sk_buff *skb;
-    struct rtable *rt;
-    if (!sk) return -ENOTCONN;
-    fl.fl4_sport = htons(ad->port);
-    rt = ip_route_output_flow(sock_net(sk), &fl, sk);
-    if (IS_ERR(rt)) return PTR_ERR(rt);
-    skb = alloc_skb(head + len, GFP_KERNEL);
-    if (!skb) { ip_rt_put(rt); return -ENOMEM; }
-    skb_reserve(skb, head);
-    skb_put_data(skb, data, len);
-    local_bh_disable();
-    udp_tunnel_xmit_skb(rt, sk, skb, fl.saddr, daddr, 0, ip4_dst_hoplimit(&rt->dst), 0, htons(ad->port), dport, false, false, 0);
-    local_bh_enable();
+// IPv6 requires a UDP checksum. Prepare the pseudo-header for the NIC or
+// software segmentation so each UDP segment gets its own checksum.
+static int udp_out6(struct axis_kdev *ad, int pi, const axis_kif_ep *to, struct sk_buff *skb,
+                    unsigned w, unsigned n, __be16 sport) {
+#if IS_ENABLED(CONFIG_IPV6)
+    struct sock *sk = ad->sock6 ? ad->sock6->sk : NULL;
+    struct flowi6 fl = { .flowi6_proto = IPPROTO_UDP, .fl6_sport = sport, .fl6_dport = to->port };
+    struct dst_entry *dst;
+    struct udphdr *uh;
+    struct ipv6hdr *ip;
+    if (!sk) { kfree_skb(skb); return -EAFNOSUPPORT; }
+    memcpy(&fl.daddr, to->addr, 16);
+    dst = dst_cache_get_ip6(&ad->dst6[pi], &fl.saddr);
+    if (!dst) {
+        dst = ip6_dst_lookup_flow(sock_net(sk), sk, &fl, NULL);
+        if (IS_ERR(dst)) { kfree_skb(skb); return PTR_ERR(dst); }
+        // A queued packet for a previous endpoint must not seed the new cache.
+        read_seqlock_excl_bh(&ad->endpoints);
+        if (!memcmp(to, &ad->k.peer[pi].ep, sizeof *to))
+            dst_cache_set_ip6(&ad->dst6[pi], dst, &fl.saddr);
+        read_sequnlock_excl_bh(&ad->endpoints);
+    }
+    if (dst->dev == ad->dev || skb_cow_head(skb, LL_RESERVED_SPACE(dst->dev) + dst->header_len +
+                                             sizeof(*ip) + sizeof(*uh))) {
+        dst_release(dst);
+        kfree_skb(skb);
+        return -EHOSTUNREACH;
+    }
+    skb_dst_drop(skb);
+    skb_dst_set(skb, dst);
+    skb->dev = NULL;
+    skb->mark = 0;
+    uh = skb_push(skb, sizeof *uh);
+    skb_reset_transport_header(skb);
+    uh->source = sport, uh->dest = to->port, uh->len = htons(skb->len);
+    uh->check = ~csum_ipv6_magic(&fl.saddr, &fl.daddr, skb->len, IPPROTO_UDP, 0);
+    skb->ip_summed = CHECKSUM_PARTIAL;
+    skb->csum_start = skb_transport_header(skb) - skb->head;
+    skb->csum_offset = offsetof(struct udphdr, check);
+    if (n > 1) {
+        skb_shinfo(skb)->gso_size = w;
+        skb_shinfo(skb)->gso_type = SKB_GSO_UDP_L4;
+        skb_shinfo(skb)->gso_segs = n;
+    }
+    ip = skb_push(skb, sizeof *ip);
+    skb_reset_network_header(skb);
+    ip6_flow_hdr(ip, 0, 0);
+    ip->nexthdr = IPPROTO_UDP;
+    ip->hop_limit = ip6_dst_hoplimit(dst);
+    ip->saddr = fl.saddr, ip->daddr = fl.daddr;
+    skb->protocol = htons(ETH_P_IPV6);
+    ip6tunnel_xmit(sk, skb, NULL, 0);
     return 0;
+#else
+    kfree_skb(skb);
+    return -EAFNOSUPPORT;
+#endif
+}
+
+// Handshakes and control frames run in process context.
+int axis_kdev_send(struct axis_kdev *ad, const axis_kif_ep *to, const void *data, u32 len) {
+    struct sockaddr_in v4 = { .sin_family = AF_INET, .sin_port = to->port };
+    struct sockaddr_in6 v6 = { .sin6_family = AF_INET6, .sin6_port = to->port };
+    struct socket *sock = to->family == 6 ? ad->sock6 : ad->sock;
+    struct kvec vec = { .iov_base = (void *)data, .iov_len = len };
+    struct msghdr msg = { .msg_flags = MSG_DONTWAIT };
+    int ret;
+    if (!sock) return -EAFNOSUPPORT;
+    if (to->family == 6) {
+        memcpy(&v6.sin6_addr, to->addr, 16);
+        msg.msg_name = &v6, msg.msg_namelen = sizeof v6;
+    } else {
+        memcpy(&v4.sin_addr, to->addr, 4);
+        msg.msg_name = &v4, msg.msg_namelen = sizeof v4;
+    }
+    ret = kernel_sendmsg(sock, &msg, &vec, 1, len);
+    return ret < 0 ? ret : 0;
 }
 
 struct axis_txs { axis_buf b[AXIS_GSO_MAX]; };
@@ -130,15 +188,22 @@ static void seal_send(struct axis_kdev *ad, struct sk_buff *skb, unsigned lane) 
     struct axis_txs *t = this_cpu_ptr(&axis_txs);
     struct axis_cb c = *ACB(skb);
     unsigned i, len = skb->len;
-    u32 daddr;
-    u16 dport;
+    axis_kif_ep to;
+    __be32 daddr;
+    __be16 dport;
 
     for (i = 0; i < c.n; i++) {
         unsigned seg = min(c.w, len - i * c.w);
         t->b[i].data = skb->data + i * c.w, t->b[i].len = seg - AXIS_OVERHEAD, t->b[i].cap = seg;
     }
-    if (kc_seal(&ad->k, smp_processor_id(), c.peer, lane, t->b, c.n, &daddr, &dport) < c.n) goto drop;
+    if (kc_seal(&ad->k, smp_processor_id(), c.peer, lane, t->b, c.n, &to) < c.n) goto drop;
     dev_sw_netstats_tx_add(ad->dev, c.n, len);
+    if (to.family == 6) {
+        if (udp_out6(ad, c.peer, &to, skb, c.w, c.n, lane_port(ad, lane))) DEV_STATS_INC(ad->dev, tx_errors);
+        goto done;
+    }
+    memcpy(&daddr, to.addr, 4);
+    dport = to.port;
     if (c.n > 1) udp_out_gso(ad, c.peer, (__be32)daddr, (__be16)dport, skb, c.w, c.n, lane_port(ad, lane));
     else udp_out(ad, c.peer, (__be32)daddr, (__be16)dport, skb, lane_port(ad, lane));
     goto done;
@@ -188,14 +253,14 @@ static struct sk_buff *gather(struct net_device *dev, struct sk_buff *segs, unsi
         i++, total += s->len + AXIS_OVERHEAD;
     }
     if (i < 2) return NULL;
-    head = LL_RESERVED_SPACE(dev) + sizeof(struct iphdr) + sizeof(struct udphdr) + 32;
+    head = LL_RESERVED_SPACE(dev) + sizeof(struct ipv6hdr) + sizeof(struct udphdr) + 32;
     big = alloc_skb(head + total, GFP_ATOMIC);
     if (!big) return NULL;
     skb_reserve(big, head);
     skb_list_walk_safe(segs, s, next) {
         u8 *at = skb_put(big, s->len + AXIS_OVERHEAD);
         if (s->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(s)) { kfree_skb(big); return NULL; }
-        skb_copy_bits(s, 0, at + AXIS_HDR_LEN, s->len);
+        if (skb_copy_bits(s, 0, at + AXIS_HDR_LEN, s->len)) { kfree_skb(big); return NULL; }
     }
     *n = i;
     return big;
@@ -310,7 +375,9 @@ static int axis_udp_recv(struct sock *sk, struct sk_buff *skb) {
     dev = ad->dev;
     if (skb_linearize(skb) || skb->len < sizeof(struct udphdr) + 1) goto drop;
     x = (kc_rx){ .w = skb->data + sizeof(struct udphdr), .len = skb->len - sizeof(struct udphdr),
-                 .src = (u32)ip_hdr(skb)->saddr, .sport = (u16)udp_hdr(skb)->source };
+                 .from = { .family = sk->sk_family == AF_INET6 ? 6 : 4, .port = udp_hdr(skb)->source } };
+    if (x.from.family == 6) memcpy(x.from.addr, &ipv6_hdr(skb)->saddr, 16);
+    else memcpy(x.from.addr, &ip_hdr(skb)->saddr, 4);
     kc_open(&ad->k, smp_processor_id(), &x, 1); // events for the service go out from here (D011)
     if (x.verdict == KC_RX_TAKEN) { consume_skb(skb); return 0; }
     if (x.verdict == KC_RX_AUTH) DEV_STATS_INC(dev, rx_crc_errors);
@@ -334,23 +401,33 @@ drop:
     return 0;
 }
 
-int axis_kdev_bind(struct axis_kdev *ad, u16 port) {
-    struct udp_port_cfg pc = { .family = AF_INET, .local_ip.s_addr = htonl(INADDR_ANY),
-                               .local_udp_port = htons(port) };
+static void setup_socket(struct axis_kdev *ad, struct socket *sock) {
     struct udp_tunnel_sock_cfg tc = { .sk_user_data = ad, .encap_type = 1, .encap_rcv = axis_udp_recv };
-    struct socket *sock;
-    int err = udp_sock_create(dev_net(ad->dev), &pc, &sock);
-    if (err) return err;
-    if (ad->sock) {
-        udp_tunnel_sock_release(ad->sock);
-        synchronize_net();
-    }
     // the second parameter became struct sock * in later 7.0 builds: pick by the function's type
     setup_udp_tunnel_sock(dev_net(ad->dev),
                           _Generic(&setup_udp_tunnel_sock,
                                    void (*)(struct net *, struct socket *, struct udp_tunnel_sock_cfg *): sock,
                                    default: sock->sk),
                           &tc);
+}
+
+int axis_kdev_bind(struct axis_kdev *ad, u16 port) {
+    struct udp_port_cfg pc = { .family = AF_INET, .local_udp_port = htons(port) };
+    struct socket *sock, *sock6 = NULL;
+    int err;
+    if (ad->sock) return ad->port == port ? 0 : -EBUSY;
+    err = udp_sock_create(dev_net(ad->dev), &pc, &sock);
+    if (err) return err;
+#if IS_ENABLED(CONFIG_IPV6)
+    pc.family = AF_INET6;
+    pc.ipv6_v6only = pc.use_udp6_tx_checksums = pc.use_udp6_rx_checksums = 1;
+    err = udp_sock_create(dev_net(ad->dev), &pc, &sock6);
+    if (err && err != -EAFNOSUPPORT) { sock_release(sock); return err; }
+    if (!err) setup_socket(ad, sock6);
+    else sock6 = NULL;
+#endif
+    setup_socket(ad, sock);
+    ad->sock6 = sock6;
     ad->sock = sock;
     ad->port = port;
     return 0;
@@ -367,13 +444,17 @@ static void axis_free_res(struct axis_kdev *ad) {
         ad->rxl = NULL;
     }
     kc_reset(&ad->k);
-    for (int i = 0; i < KC_PEERS; i++) dst_cache_destroy(&ad->dst[i]);
+    for (int i = 0; i < KC_PEERS; i++) {
+        dst_cache_destroy(&ad->dst[i]);
+        dst_cache_destroy(&ad->dst6[i]);
+    }
     gro_cells_destroy(&ad->gro);
 }
 
 static int axis_dev_init(struct net_device *dev) {
     struct axis_kdev *ad = netdev_priv(dev);
     ad->dev = dev;
+    seqlock_init(&ad->endpoints);
     ad->rxl = kvzalloc(AXIS_LANES * sizeof(*ad->rxl), GFP_KERNEL);
     if (!ad->rxl) return -ENOMEM;
     for (int l = 0; l < AXIS_LANES; l++) {
@@ -382,7 +463,7 @@ static int axis_dev_init(struct net_device *dev) {
         hrtimer_setup(&ad->rxl[l].timer, rx_gap, CLOCK_MONOTONIC, HRTIMER_MODE_REL_SOFT);
     }
     for (int i = 0; i < KC_PEERS; i++)
-        if (dst_cache_init(&ad->dst[i], GFP_KERNEL)) goto fail;
+        if (dst_cache_init(&ad->dst[i], GFP_KERNEL) || dst_cache_init(&ad->dst6[i], GFP_KERNEL)) goto fail;
     if (gro_cells_init(&ad->gro, dev)) goto fail;
     for (int l = 0; l < AXIS_LANES; l++) {
         skb_queue_head_init(&ad->txq[l].q);
@@ -405,6 +486,7 @@ static void axis_uninit(struct net_device *dev) {
             kfree_skb(skb);
         }
     }
+    if (ad->sock6) udp_tunnel_sock_release(ad->sock6), ad->sock6 = NULL;
     if (ad->sock) udp_tunnel_sock_release(ad->sock), ad->sock = NULL;
     synchronize_net();
     axis_free_res(ad);
@@ -424,7 +506,7 @@ static void axis_setup(struct net_device *dev) {
     dev->header_ops = NULL;
     dev->hard_header_len = 0;
     dev->addr_len = 0;
-    dev->needed_headroom = AXIS_HDR_LEN + sizeof(struct udphdr) + sizeof(struct iphdr) + 32;
+    dev->needed_headroom = AXIS_HDR_LEN + sizeof(struct udphdr) + sizeof(struct ipv6hdr) + 32;
     dev->needed_tailroom = AXIS_TAG_LEN;
     dev->type = ARPHRD_NONE;
     dev->flags = IFF_POINTOPOINT | IFF_NOARP;
@@ -436,7 +518,7 @@ static void axis_setup(struct net_device *dev) {
     dev->hw_enc_features |= AXIS_FEATURES;
     dev->mtu = AXIS_KMTU;
     dev->min_mtu = 576;
-    dev->max_mtu = 65535 - AXIS_OVERHEAD - sizeof(struct udphdr) - sizeof(struct iphdr);
+    dev->max_mtu = 65535 - AXIS_OVERHEAD - sizeof(struct udphdr) - sizeof(struct ipv6hdr);
     dev->needs_free_netdev = true;
 }
 

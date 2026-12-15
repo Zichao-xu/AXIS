@@ -39,12 +39,7 @@ int main(int argc, char **argv) {
         char ep[64], aips[512], *ctx = NULL;
         if (hex(argv[2], k.tx) || hex(argv[3], k.rx)) return die("keys: 64 hex digits");
         k.local_index = t.local_index = strtoul(argv[4], NULL, 0), k.remote_index = strtoul(argv[5], NULL, 0);
-        strncpy_s(ep, sizeof ep, argv[6], _TRUNCATE);
-        char *c = strrchr(ep, ':');
-        if (!c) return die("endpoint: IP:PORT");
-        *c = 0;
-        if (inet_pton(AF_INET, ep, pe.ep[0].addr) != 1) return die("endpoint: IP:PORT");
-        pe.ep[0].family = 4, pe.ep[0].port = htons((unsigned short)atoi(c + 1));
+        if (strcpy_s(ep, sizeof ep, argv[6]) || km_endpoint(ep, &pe.ep[0])) return die("endpoint: IP:PORT or [IP]:PORT");
         if (strlen(argv[7]) >= sizeof aips) return die("allowed prefix list too long");
         strncpy_s(aips, sizeof aips, argv[7], _TRUNCATE);
         for (char *t2 = strtok_s(aips, ",", &ctx); t2; t2 = strtok_s(NULL, ",", &ctx)) {
@@ -57,11 +52,11 @@ int main(int argc, char **argv) {
         SecureZeroMemory(&k, sizeof k);
     } else if (!strcmp(argv[1], "listen")) { // events as they come
         static axis_kif_event e;
-        static const char *kind[] = { "?", "raw", "frame", "key_used" };
+        static const char *kind[] = { "?", "raw", "frame", "key_used", "roam" };
         while ((ok = DeviceIoControl(h, AXIS_IOC_GET_EVENT, NULL, 0, &e, sizeof e, &got, NULL)) != 0) {
-            char a[INET_ADDRSTRLEN] = "";
-            inet_ntop(AF_INET, e.from.addr, a, sizeof a);
-            printf("%s index=%u from=%s:%u len=%u type=%u\n", kind[e.kind < 4 ? e.kind : 0], e.local_index, a, ntohs(e.from.port),
+            char a[64];
+            km_ep_str(&e.from, a, sizeof a);
+            printf("%s index=%u from=%s len=%u type=%u\n", kind[e.kind <= AXIS_KIF_EV_ROAM ? e.kind : 0], e.local_index, a,
                    e.len, e.len ? e.data[0] : 0);
             fflush(stdout);
         }
@@ -75,11 +70,15 @@ int main(int argc, char **argv) {
         AXIS_IOC_STATS_OUT o = { 0 };
         ok = DeviceIoControl(h, AXIS_IOC_GET_STATS, NULL, 0, &o, sizeof o, &got, NULL);
         if (ok) {
-            char a[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &o.EpAddr, a, sizeof a);
-            printf("listen_port=%u\nendpoint=%s:%u\ntx_packets=%llu tx_bytes=%llu tx_drops=%llu\n"
+            axis_kif_txkey q = { 0 };
+            axis_kif_stats st = { 0 };
+            char a[64];
+            if (!DeviceIoControl(h, AXIS_IOC_KIF(AXIS_KIF_GET_PEER), &q, sizeof q, &st, sizeof st, &got, NULL))
+                return die("cannot read peer endpoint");
+            km_ep_str(&st.ep, a, sizeof a);
+            printf("listen_port=%u\nendpoint=%s\ntx_packets=%llu tx_bytes=%llu tx_drops=%llu\n"
                    "rx_packets=%llu rx_bytes=%llu rx_drops=%llu rx_auth_fail=%llu rx_other=%llu rx_coalesced=%llu\n",
-                   o.Port, a, ntohs(o.EpPort), o.TxPackets, o.TxBytes, o.TxDrops, o.RxPackets, o.RxBytes, o.RxDrops,
+                   o.Port, a, o.TxPackets, o.TxBytes, o.TxDrops, o.RxPackets, o.RxBytes, o.RxDrops,
                    o.RxAuthFail, o.RxOther, o.RxCoalesced);
         }
     } else if (!strcmp(argv[1], "prof")) { // per-stage cost since the last "prof"

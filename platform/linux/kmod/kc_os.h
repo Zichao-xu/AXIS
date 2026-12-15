@@ -22,11 +22,30 @@ static inline void kc_os_retire(kc *k, kc_kp *kp) {
     BUILD_BUG_ON(sizeof(struct rcu_head) > sizeof(kp->os_link));
     call_rcu((struct rcu_head *)(void *)kp->os_link, kc_os_kp_rcu);
 }
-static inline void kc_os_event(kc *k, u32 kind, u32 lidx, u32 src, u16 sport, const void *d, u32 len) {
-    axis_nl_event(AX_KDEV(k), kind, lidx, (__be32)src, (__be16)sport, d, len);
+static inline void kc_os_event(kc *k, u32 kind, u32 lidx, const axis_kif_ep *from, const void *d, u32 len) {
+    axis_nl_event(AX_KDEV(k), kind, lidx, from, d, len);
 }
-static inline void kc_os_ep_changed(kc *k, int pi) { dst_cache_reset(&AX_KDEV(k)->dst[pi]); }
 static inline int kc_os_bind(kc *k, u16 port) { return axis_kdev_bind(AX_KDEV(k), port); }
-static inline int kc_os_send(kc *k, u32 addr, u16 port, const void *d, u32 len) {
-    return axis_kdev_send(AX_KDEV(k), (__be32)addr, (__be16)port, d, len);
+static inline int kc_os_send(kc *k, const axis_kif_ep *to, const void *d, u32 len) {
+    return axis_kdev_send(AX_KDEV(k), to, d, len);
+}
+
+// Readers can run in softirq context. Publish address and port in one snapshot.
+static inline void kc_read_ep(kc *k, kc_peer *p, axis_kif_ep *out) {
+    seqlock_t *lock = &AX_KDEV(k)->endpoints;
+    unsigned seq;
+    do {
+        seq = read_seqbegin(lock);
+        *out = p->ep;
+    } while (read_seqretry(lock, seq));
+}
+static inline void kc_write_ep(kc *k, kc_peer *p, const axis_kif_ep *in) {
+    seqlock_t *lock = &AX_KDEV(k)->endpoints;
+    write_seqlock_bh(lock);
+    if (in->family) {
+        dst_cache_reset(&AX_KDEV(k)->dst[p - k->peer]);
+        dst_cache_reset(&AX_KDEV(k)->dst6[p - k->peer]);
+    }
+    p->ep = *in;
+    write_sequnlock_bh(lock);
 }

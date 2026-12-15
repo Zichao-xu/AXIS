@@ -27,13 +27,28 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 enum { AXIS_KIF_SET_DEV = 1, AXIS_KIF_SET_PEER, AXIS_KIF_ADD_KEY, AXIS_KIF_SET_TX, AXIS_KIF_DEL_KEY, AXIS_KIF_SEND,
        AXIS_KIF_GET_PEER };
 /* up: kernel to service */
-enum { AXIS_KIF_EV_RAW = 1, AXIS_KIF_EV_FRAME, AXIS_KIF_EV_KEY_USED };
+enum { AXIS_KIF_EV_RAW = 1, AXIS_KIF_EV_FRAME, AXIS_KIF_EV_KEY_USED, AXIS_KIF_EV_ROAM };
 
 typedef struct { /* an IPv4 or IPv6 address and port, network order */
     axis_u16 family; /* 4 or 6; 0 = none */
     axis_u16 port;
     axis_u8 addr[16]; /* IPv4 in the first 4 bytes */
 } axis_kif_ep;
+
+/* Dual-stack sockets use mapped IPv4. Keep exactly one KIF representation. */
+static inline void axis_ep_pack(axis_kif_ep *ep, const void *addr, axis_u16 port) {
+    const axis_u8 *a = (const axis_u8 *)addr;
+    unsigned i = 0;
+    while (i < 10 && !a[i]) i++;
+    ep->family = i == 10 && a[10] == 255 && a[11] == 255 ? 4 : 6;
+    ep->port = port;
+    for (i = 0; i < 16; i++) ep->addr[i] = ep->family == 6 ? a[i] : i < 4 ? a[12+i] : 0;
+}
+static inline void axis_ep_unpack(void *addr, const axis_kif_ep *ep) {
+    axis_u8 *a = (axis_u8 *)addr;
+    for (unsigned i = 0; i < 16; i++)
+        a[i] = ep->family == 6 ? ep->addr[i] : i < 10 ? 0 : i < 12 ? 255 : ep->addr[i-12];
+}
 
 typedef struct { axis_u16 port; axis_u16 pad; axis_u32 version; } axis_kif_dev;
 

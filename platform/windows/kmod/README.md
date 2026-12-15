@@ -16,7 +16,7 @@ axis-tun /installtunnelservice C:\path\wg0.conf
 `wg0.conf` is wg-quick's format (see `platform/axis.conf.example`); the service is
 `AxisTunnel$wg0`, starts at boot and logs to `%ProgramData%\AXIS\wg0.log`. `axis-tun -f wg0.conf`
 runs it in the foreground instead. Remove with `axis-tun /uninstalltunnelservice wg0`, then
-`uninstall.ps1`. Up to 16 peers. The current source supports IPv4 and IPv6 inside the tunnel over IPv4 UDP. Windows IPv6 device validation is pending.
+`uninstall.ps1`. Up to 16 peers. The current source supports IPv4 and IPv6 inside the tunnel over either IPv4 or IPv6 UDP. Windows IPv6 device validation is pending.
 
 Build: the driver with the WDK (`axis.vcxproj`, see `.github/workflows/windows-driver.yml`),
 `axis-tun.exe` with `make -C core win` (zig + nasm).

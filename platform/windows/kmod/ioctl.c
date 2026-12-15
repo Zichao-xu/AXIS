@@ -31,7 +31,7 @@ static ULONG EvCopy(PIRP Irp, const axis_kif_event *E, ULONG Size)
 }
 
 // IRQL <= DISPATCH_LEVEL
-VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const SOCKADDR_IN *From, const VOID *Data, ULONG Len)
+VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const axis_kif_ep *From, const VOID *Data, ULONG Len)
 {
     if (Len > AXIS_KIF_DATA_MAX)
         return;
@@ -42,7 +42,7 @@ VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const SOCKADDR_IN 
     Ev->Size = Size;
     Ev->E.kind = Kind, Ev->E.local_index = LocalIndex, Ev->E.len = Len;
     if (From)
-        Ev->E.from.family = 4, Ev->E.from.port = From->sin_port, RtlCopyMemory(Ev->E.from.addr, &From->sin_addr, 4);
+        Ev->E.from = *From;
     if (Len)
         RtlCopyMemory(Ev->E.data, Data, Len);
     PIRP Irp = NULL;
@@ -184,7 +184,15 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT Dev, PIRP Irp)
                 O->TxPackets = A->TxPackets, O->RxPackets = A->RxPackets, O->TxBytes = A->TxBytes, O->RxBytes = A->RxBytes;
                 O->TxDrops = A->TxDrops, O->RxDrops = A->RxDrops, O->RxOther = A->RxOther, O->RxAuthFail = A->RxAuthFail;
                 O->RxCoalesced = A->RxCoalesced;
-                O->EpAddr = kc_ep_addr(kc_ld64(&A->K.peer[0].ep)), O->EpPort = kc_ep_port(kc_ld64(&A->K.peer[0].ep)), O->Port = A->Port;
+                // Legacy stats have room for IPv4 only. GET_PEER carries both families.
+                KIRQL EpLock = ExAcquireSpinLockShared(&A->Lock);
+                const axis_kif_ep *Ep = &A->K.peer[0].ep;
+                O->EpAddr = 0, O->EpPort = 0, O->Port = A->Port;
+                if (Ep->family == 4) {
+                    RtlCopyMemory(&O->EpAddr, Ep->addr, 4);
+                    O->EpPort = Ep->port;
+                }
+                ExReleaseSpinLockShared(&A->Lock, EpLock);
                 Info = sizeof(*O);
                 break;
             case AXIS_IOC_GET_PROF:

@@ -61,9 +61,11 @@ static char *trim(char *t) {
     return t;
 }
 
-static void append(char *dst, size_t cap, const char *v) {
+static int append(char *dst, size_t cap, const char *v) {
     size_t n = strlen(dst);
+    if (n + (n != 0) + strlen(v) >= cap) return -1;
     snprintf(dst + n, cap - n, "%s%s", n ? "," : "", v);
+    return 0;
 }
 
 // wg-quick's format. [Interface] PrivateKey, ListenPort, Address (comma lists, repeatable),
@@ -102,11 +104,8 @@ static int load_conf(const char *path, conf *cf) {
             fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (parse_key(v, p->pub)) goto bad; }
         else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
-        else if (sec == 2 && !strcasecmp(k, "Endpoint")) append(p->eps, sizeof p->eps, v);
-        else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) {
-            if (strlen(p->aips) + (*p->aips != 0) + strlen(v) >= sizeof p->aips) goto bad;
-            append(p->aips, sizeof p->aips, v);
-        }
+        else if (sec == 2 && !strcasecmp(k, "Endpoint")) { if (append(p->eps, sizeof p->eps, v)) goto bad; }
+        else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) { if (append(p->aips, sizeof p->aips, v)) goto bad; }
         else if (sec == 2 && !strcasecmp(k, "PersistentKeepalive")) p->keepalive = strcasecmp(v, "off") ? atoi(v) : 0;
         else goto bad;
     }
@@ -120,3 +119,23 @@ bad:
     return -1;
 }
 
+// HOST:PORT or [V6]:PORT. Both socket APIs accept IPv4-mapped addresses.
+static int resolve(const char *hostport, struct sockaddr_in6 *out) {
+    char buf[256], *h = buf;
+    if (strlen(hostport) >= sizeof buf) return -1;
+    memcpy(buf, hostport, strlen(hostport) + 1);
+    char *c = strrchr(h, ':');
+    if (!c || c == h || !c[1]) return -1;
+    *c++ = 0;
+    if (*h != '[' && strchr(h, ':')) return -1;
+    if (*h == '[') {
+        char *end = strchr(++h, ']');
+        if (!end || end == h || end[1]) return -1;
+        *end = 0;
+    }
+    struct addrinfo hint = { .ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL }, *r;
+    if (getaddrinfo(h, c, &hint, &r)) return -1;
+    memcpy(out, r->ai_addr, sizeof *out);
+    freeaddrinfo(r);
+    return 0;
+}

@@ -127,23 +127,6 @@ static void svc_state(DWORD state, DWORD code) {
     SetServiceStatus(g_svc, &st);
 }
 
-static int resolve(const char *hostport, struct sockaddr_in6 *out) { // HOST:PORT, IPv4 (mapped)
-    char h[256];
-    snprintf(h, sizeof h, "%s", hostport);
-    char *c = strrchr(h, ':');
-    if (!c) return -1;
-    *c = 0;
-    struct addrinfo hint = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *r;
-    if (getaddrinfo(h, c + 1, &hint, &r)) return -1;
-    struct sockaddr_in *v4 = (struct sockaddr_in *)r->ai_addr;
-    memset(out, 0, sizeof *out);
-    out->sin6_family = AF_INET6, out->sin6_port = v4->sin_port;
-    ((uint8_t *)&out->sin6_addr)[10] = ((uint8_t *)&out->sin6_addr)[11] = 0xff;
-    memcpy((uint8_t *)&out->sin6_addr + 12, &v4->sin_addr, 4);
-    freeaddrinfo(r);
-    return 0;
-}
-
 static int run(const char *path) {
     static conf cf;
     static axis_device dev;
@@ -166,7 +149,7 @@ static int run(const char *path) {
         for (char *h = strtok_s(eps, ", ", &sv); h; h = strtok_s(NULL, ", ", &sv), first = 0) {
             struct sockaddr_in6 sa;
             axis_endpoint e;
-            if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
+            if (resolve(h, &sa) || sa.sin6_scope_id) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
             memset(&e, 0, sizeof e);
             e.len = sizeof sa, memcpy(e.b, &sa, sizeof sa);
             if (first) dp->ep = e, dp->have_ep = 1;

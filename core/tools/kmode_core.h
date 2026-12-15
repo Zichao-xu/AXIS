@@ -33,17 +33,18 @@ static int km_ep_of(axis_kif_ep *o, const axis_endpoint *e) {
     memset(o, 0, sizeof *o);
     if (e->len != sizeof sa) return -1;
     memcpy(&sa, e->b, sizeof sa);
-    if (!IN6_IS_ADDR_V4MAPPED(&sa.sin6_addr)) return -1; // IPv4 in this phase
-    o->family = 4, o->port = sa.sin6_port;
-    memcpy(o->addr, (const uint8_t *)&sa.sin6_addr + 12, 4);
+    if (sa.sin6_scope_id) return -1;
+    axis_ep_pack(o, &sa.sin6_addr, sa.sin6_port);
     return 0;
 }
 static void km_ep_from(axis_endpoint *e, const axis_kif_ep *o) {
     struct sockaddr_in6 sa;
     memset(&sa, 0, sizeof sa);
     sa.sin6_family = AF_INET6, sa.sin6_port = o->port;
-    ((uint8_t *)&sa.sin6_addr)[10] = ((uint8_t *)&sa.sin6_addr)[11] = 0xff;
-    memcpy((uint8_t *)&sa.sin6_addr + 12, o->addr, 4);
+#ifdef __APPLE__
+    sa.sin6_len = sizeof sa;
+#endif
+    axis_ep_unpack(&sa.sin6_addr, o);
     memset(e, 0, sizeof *e);
     e->len = sizeof sa;
     memcpy(e->b, &sa, sizeof sa);
@@ -141,8 +142,8 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
         if (kp) {
             if (e->kind == AXIS_KIF_EV_FRAME && axis_is_frame(e->data, e->len))
                 axis_device_frame(k->dev, p, kp, e->data, e->len, &from, now, &out);
-            // Only empty keepalives may roam here. Control frames probe alternate paths (spec 8.5).
-            axis_device_rx_ok(k->dev, p, kp, e->kind == AXIS_KIF_EV_FRAME && !e->len ? &from : NULL, now, 0);
+            int roam = e->kind == AXIS_KIF_EV_ROAM || (e->kind == AXIS_KIF_EV_FRAME && !e->len);
+            axis_device_rx_ok(k->dev, p, kp, roam ? &from : NULL, now, 0);
             axis_keypair_put(kp);
         }
     }

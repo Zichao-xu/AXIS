@@ -68,12 +68,6 @@ static int hex(const char *s, uint8_t *out) {
     return 0;
 }
 static void die(const char *w) { fprintf(stderr, "axis-kctl: %s\n", w); exit(1); }
-static void ep_str(const axis_kif_ep *e, char *s, size_t n) {
-    char a[INET_ADDRSTRLEN] = "-";
-    if (e->family == 4) inet_ntop(AF_INET, e->addr, a, sizeof a);
-    snprintf(s, n, "%s:%u", a, ntohs(e->port));
-}
-
 int main(int argc, char **argv) {
     if (argc < 3) die("usage: IFACE port PORT | IFACE peer SLOT [tx HEX rx HEX lidx N ridx N] [ep A:P] [aip CIDR,...] | IFACE show SLOT | IFACE listen");
     fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC);
@@ -98,10 +92,10 @@ int main(int argc, char **argv) {
             else if (!strcmp(o, "ridx")) k.remote_index = (uint32_t)strtoul(v, 0, 0), keys |= 8;
             else if (!strcmp(o, "ep")) {
                 char a[64];
+                if (strlen(v) >= sizeof a) die("endpoint too long");
                 snprintf(a, sizeof a, "%s", v);
-                char *c = strrchr(a, ':');
-                if (!c || (*c = 0, inet_pton(AF_INET, a, p.ep[0].addr) != 1)) die("ep: ADDR:PORT");
-                p.ep[0].family = 4, p.ep[0].port = htons((uint16_t)atoi(c + 1)), peer = 1;
+                if (km_endpoint(a, &p.ep[0])) die("ep: ADDR:PORT or [ADDR]:PORT");
+                peer = 1;
             } else if (!strcmp(o, "aip")) {
                 char a[512];
                 if (strlen(v) >= sizeof a) die("allowed prefix list too long");
@@ -129,7 +123,7 @@ int main(int argc, char **argv) {
             axis_kif_stats *s = attr(&r, AXIS_A_MSG, &len);
             if (!s || len < (int)sizeof *s) die("short reply");
             char e[64];
-            ep_str(&s->ep, e, sizeof e);
+            km_ep_str(&s->ep, e, sizeof e);
             printf("endpoint=%s\ntx_packets=%llu tx_bytes=%llu tx_nokey=%llu\nrx_packets=%llu rx_bytes=%llu rx_data=%llu\n", e,
                    (unsigned long long)s->tx_packets, (unsigned long long)s->tx_bytes, (unsigned long long)s->tx_nokey,
                    (unsigned long long)s->rx_packets, (unsigned long long)s->rx_bytes, (unsigned long long)s->rx_data);
@@ -137,15 +131,15 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[2], "listen")) {
         axis_kif_dev d = { .port = 0, .version = AXIS_KIF_VERSION };
         if ((err = cmd(ifi, AXIS_KIF_SET_DEV, &d, sizeof d, &r))) goto out;
-        static const char *kind[] = { "?", "raw", "frame", "key_used" };
+        static const char *kind[] = { "?", "raw", "frame", "key_used", "roam" };
         for (;;) {
             if (recv(fd, &r, sizeof r, 0) < 0) die("recv");
             if (r.n.nlmsg_type != fam || r.g.cmd != AXIS_CMD_EVENT) continue;
             axis_kif_event *e = attr(&r, AXIS_A_MSG, NULL);
             char f[64];
             if (!e) continue;
-            ep_str(&e->from, f, sizeof f);
-            printf("%s lidx=%u from=%s len=%u type=%u\n", kind[e->kind < 4 ? e->kind : 0], e->local_index, f, e->len,
+            km_ep_str(&e->from, f, sizeof f);
+            printf("%s lidx=%u from=%s len=%u type=%u\n", kind[e->kind <= AXIS_KIF_EV_ROAM ? e->kind : 0], e->local_index, f, e->len,
                    e->len ? e->data[0] : 0);
             fflush(stdout);
         }
