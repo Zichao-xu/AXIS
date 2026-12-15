@@ -1,5 +1,15 @@
 # AXIS handoff
 
+## Mesh Linux package (2026-12-16, `codex/live-membership`)
+
+Both musl targets failed to compile the managed socket timeout because
+`struct timeval` was incomplete. Include its header explicitly. No
+protocol change. Six macOS core suites passed. Both static Linux binaries
+built with Zig and passed the Mesh CLI lab (eight bidirectional checks
+each). ARM64 ran in a Linux VM. The x86-64 tunnel ran under QEMU user
+emulation. Native x86-64 and field acceptance remain open. The existing
+signedness warning in CMSG_NXTHDR remains.
+
 ## Linux live membership (2026-12-16, `codex/live-membership`)
 
 The previous service rejected writes and allocated only startup peers.
