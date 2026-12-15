@@ -1,5 +1,24 @@
 # AXIS handoff
 
+## Next agent: start here (2026-12-16)
+
+`main` = v5 (prerelease, every target released; see `.github/release-notes.md` for what each asset was checked on). Read [AGENTS.md](../AGENTS.md) first; the wording is settled: AXIS is kernel-driven, the userspace path is the reference and fallback.
+
+**First daily use of a kernel path (2026-12-14).** Xtrim (the owner's macOS client) now has an AXIS exit that runs `axis-tun` from a pinned release (Xtrim `platforms/macos/vendor/fetch-axis.sh`, version + SHA256) with a userspace/kernel switch. On the owner's M3 Pro, through Xtrim: the kext (`DataPath = kernel`) carries the full tunnel to the home router: handshake, `get=1` state, routes on `axis0`, DNS, outbound guard dormant. The userspace path was checked the same way, including recovery from `kill -9` of `axis-tun` (about 4 s). After every AXIS release that changes `axis-tun`, Xtrim needs a re-pin.
+
+**Open items, in order:**
+
+1. **kext: no IPv6 on `axisN`.** Adding an IPv6 address fails (`SIOCAIFADDR`: no such interface): only the IPv4 protocol is attached. Xtrim works around it (IPv4 only, public IPv6 blocked). Attach IPv6 in the kext for parity with utun.
+2. **Windows: no UAPI.** `axis-tun-win.c` has no state interface on any path; add the equivalent of `/var/run/axis/IFACE.sock` (WireGuard uses a named pipe).
+3. **Linux kernel mode: UAPI not run on hardware** (same `kmode.h` as macOS; built in CI). Run it on the N150.
+4. **Home router still on the userspace fallback** (flag-style command line, built before v4). Build the module against its OpenWrt arm64 kernel and move it to `DataPath = kernel`; per D009 this needs the owner's go-ahead for the device.
+5. **`path_rtt_usec` reads 0 with a single path** (userspace and kernel). Either probes only run with two or more paths (then document it) or the RTT is not filled; hosts currently show no latency.
+6. **DNS for point-to-point peers on OpenWrt.** dnsmasq with `localservice` ignores queries from a peer on a `/32` point-to-point link (the tunnel peer is "not local"). The owner's router works around it with an nft include that source-NATs DNS arriving on `axis*` to the router's tunnel address. Consider shipping the same in `platform/openwrt/firewall.sh`, or using a subnet address on the interface.
+7. The acceptance batch listed under "Kernel core" below (kext LAN throughput, rekey across 180 s and RESET on every kernel path, Windows ARM64 data).
+8. The Status section names real deployments (machine names, tunnel addresses), which AGENTS.md rules out for this public repository; the owner has not decided yet whether to scrub it.
+
+**Working with the owner's machines:** ask before running anything kernel-side on the owner's Mac (the kext is experimental and can panic it), and never touch the owner's running Xtrim (its service, exit or app) while testing: test with your own instances, throwaway keys and loopback, as done for v5.
+
 ## Direction
 
 AXIS is the connection core; products are built around it. The first use is replacing WireGuard on the owner's own devices with static peer configuration, as WireGuard is used today. Daily use on real devices is the acceptance AXIS still lacks, and it produces the roaming data the path set will be designed from.
