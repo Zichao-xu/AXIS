@@ -1,5 +1,15 @@
 # AXIS handoff
 
+## Application placement (2026-12-16, local branch `codex/dual-stack`, after `04282b0`)
+
+[E024](kb/experiments/E024-application-placement.md) crossed application CPU
+pairs on live connections. All 48 windows were within 1% of 5 Gb/s.
+143,834 of 143,842 probes got replies, 158 missed their send slots.
+Six core test groups passed. Separating applications cut scheduler wait
+but did not consistently improve AXIS P99. No production changes or
+deployment. Next vary RPS at fixed application placement and verify on
+independent endpoints.
+
 ## Shared-load controls (2026-12-16, local branch `codex/dual-stack`, after `c5dbb2e`)
 
 [E023](kb/experiments/E023-cross-path.md) separates the probe path from

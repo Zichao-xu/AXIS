@@ -81,4 +81,17 @@ like-for-like receiver rates. The direct probe is a control for interference
 shared across paths. It still uses the same VM, veth and traffic generators.
 See [E023](../../../docs/kb/experiments/E023-cross-path.md).
 
+### Application CPU placement
+
+On a fresh four-vCPU pair as above, replace the cross-path command with
+`sudo bash test/cross.sh placement >placement.jsonl`. Use a threaded iperf3
+(one worker per stream) and Linux scheduler statistics. This mode tests all
+four combinations of application CPU pairs during each live connection.
+A value of 0 in `bulk` or `small` means CPUs 0 and 1, a value of 1 means
+CPUs 2 and 3. The first CPU runs the client and the second the server.
+The driver, interrupts and other kernel work can still use either pair.
+Each JSON line includes a receiver rate and three concurrent probe results.
+The wait fields are cumulative scheduler delays over a window, in ms.
+See [E024](../../../docs/kb/experiments/E024-application-placement.md).
+
 Not for deployment. Licensing: the OpenSSL-derived assembly is Apache-2.0; a binary module that links it with GPL-only kernel symbols is not to be distributed. Replace it with GPL-compatible code (CRYPTOGAMS dual-licensed originals or the kernel's own) before shipping binaries.

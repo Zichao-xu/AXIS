@@ -21,4 +21,5 @@ done
 for n in 77 78 79; do
     ip netns exec kma ping -q -c 3 -i .2 -W 1 10.$n.0.2 >&2
 done
+if [[ ${1:-} == placement ]]; then exec ip netns exec kma python3 test/placement.py; fi
 ip netns exec kma python3 test/cross.py "${1:-5000}"
