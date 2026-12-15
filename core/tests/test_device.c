@@ -203,6 +203,33 @@ static int opens(axis_keypair *rx, const uint8_t *pk) { // an 18-byte payload (a
 }
 
 int main(void) {
+    // Removing a non-tail peer must not invalidate unrelated keys or leave
+    // a receiver index attached to the next occupant of the slot.
+    {
+        reset(4);
+        axis_device *d = &N[0].d;
+        axis_dpeer *a = know(0, 1, 1), *b = know(0, 2, 1);
+        know(1, 0, 0), know(2, 0, 0);
+        send_data(0, 1), send_data(0, 2), deliver();
+        CHECK(a->cur && b->cur);
+        uint32_t idx = a->cur->kp.local_index;
+        axis_dpeer *owner = NULL;
+        axis_keypair *held = axis_device_rx(d, idx, T, &owner);
+        CHECK(held && owner == a && axis_device_remove_peer(d, 0) != 0);
+        axis_keypair_put(held);
+        axis_slot *unchanged = b->cur;
+        CHECK(!axis_device_remove_peer(d, 0) && axis_device_remove_peer(d, 0) != 0);
+        CHECK(!axis_device_rx(d, idx, T, &owner) && !know(0, 2, 1));
+        CHECK(know(0, 3, 1) == a && !a->cur && !axis_device_rx(d, idx, T, &owner));
+        CHECK(b->cur == unchanged && send_data(0, 2) == 1);
+        deliver();
+        CHECK(N[2].got_data == 1);
+        send_data(0, 3);
+        CHECK(a->hs.stage && !axis_device_remove_peer(d, 0));
+        deliver();
+        CHECK(a->removed && !a->cur);
+    }
+
     // 1. on demand: A knows B's address, B only A's key
     reset(2);
     know(0, 1, 1), know(1, 0, 0);

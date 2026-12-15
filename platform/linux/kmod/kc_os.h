@@ -5,6 +5,7 @@
 #pragma once
 #include <linux/rcupdate.h>
 #include "axis_k.h"
+#define KC_LIVE_PEERS 1 // RTNL writers, synchronize_net readers and generation-tagged queues
 
 typedef int kc_wtok;
 #define AX_KDEV(k) container_of(k, struct axis_kdev, k)

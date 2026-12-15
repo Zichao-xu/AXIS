@@ -72,7 +72,7 @@ static int append(char *dst, size_t cap, const char *v) {
 // Table (off = add no routes); AXIS's own Lanes, Workers, Duplicate (off = no small-packet
 // copies). [Peer] PublicKey, PresharedKey, Endpoint (several = paths, D008), AllowedIPs,
 // PersistentKeepalive. DNS, MTU, Pre/Post hooks belong to whoever brings the interface up.
-static int load_conf(const char *path, conf *cf) {
+static int load_conf_mode(const char *path, conf *cf, int managed) {
     FILE *f = fopen(path, "r");
     if (!f) { perror(path); return -1; }
     struct stat st;
@@ -110,7 +110,8 @@ static int load_conf(const char *path, conf *cf) {
         else goto bad;
     }
     fclose(f);
-    if (cf->has_priv && cf->npeers) return 0;
+    if (cf->has_priv && (managed ? !cf->npeers : cf->npeers)) return 0;
+    if (managed) { fprintf(stderr, "%s: managed mode needs a private key and no static peers\n", path); return -1; }
     fprintf(stderr, "%s: needs [Interface] PrivateKey and at least one [Peer]\n", path);
     return -1;
 bad:
@@ -118,6 +119,8 @@ bad:
     fclose(f);
     return -1;
 }
+
+static inline int load_conf(const char *path, conf *cf) { return load_conf_mode(path, cf, 0); }
 
 // HOST:PORT or [V6]:PORT. Both socket APIs accept IPv4-mapped addresses.
 static int resolve(const char *hostport, struct sockaddr_in6 *out) {

@@ -72,7 +72,7 @@ void kc_reset(kc *k) {
     while (n) kc_os_retire(k, gone[--n]);
 }
 
-static int set_peer(kc *k, const axis_kif_peer *m) {
+static int set_peer(kc *k, const axis_kif_peer *m, int edit) {
     kc_peer *p;
     kc_wtok t;
     if (m->peer >= KC_PEERS || m->naip > AXIS_KIF_AIPS ||
@@ -83,7 +83,30 @@ static int set_peer(kc *k, const axis_kif_peer *m) {
     }
     p = &k->peer[m->peer];
     t = kc_os_wlock(k);
-    // Prefix ownership is static for the life of a configuration. Roaming must
+    // Managed peers have disjoint prefixes. First close admission and wait
+    // for old producers. Invalidate their queued plaintext before reusing a slot.
+    if (edit) {
+        kc_st32(&p->naip, 0);
+        kc_os_aip_sync(k);
+        kc_st32(&p->generation, kc_ld32(&p->generation) + 1);
+        if (!m->naip) {
+            axis_kif_ep empty = { 0 };
+            kc_stp(&p->tx, NULL);
+            for (int j = 0; j < KC_KEYS; j++) {
+                kc_kp *kp = kc_ldp(&p->key[j]);
+                kc_stp(&p->key[j], NULL);
+                if (kp) kc_os_retire(k, kp);
+            }
+            kc_write_ep(k, p, &empty);
+        }
+        kc_os_aip_sync(k);
+        if (!m->naip) {
+            p->tx_packets = p->tx_bytes = p->rx_packets = p->rx_bytes = p->tx_nokey = p->rx_data = 0;
+            kc_os_wunlock(k, t);
+            return 0;
+        }
+    }
+    // Prefix ownership stays fixed on ordinary SET_PEER. Roaming must
     // never temporarily expose a more specific route to a default-route peer.
     if (kc_ld32(&p->naip)) {
         if (kc_ld32(&p->naip) != m->naip || memcmp(p->aip, m->aip, m->naip * sizeof *p->aip)) {
@@ -181,7 +204,10 @@ int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen
         kc_reset(k);
         return kc_os_bind(k, m->port);
     }
-    case AXIS_KIF_SET_PEER: NEED(axis_kif_peer); return set_peer(k, body);
+    case AXIS_KIF_SET_PEER: NEED(axis_kif_peer); return set_peer(k, body, 0);
+#ifdef KC_LIVE_PEERS
+    case AXIS_KIF_EDIT_PEER: NEED(axis_kif_peer); return set_peer(k, body, 1);
+#endif
     case AXIS_KIF_ADD_KEY: NEED(axis_kif_key); return add_key(k, body);
     case AXIS_KIF_SET_TX: NEED(axis_kif_txkey); return set_tx(k, body);
     case AXIS_KIF_DEL_KEY: NEED(axis_kif_txkey); return del_key(k, body);

@@ -175,7 +175,7 @@ int axis_kdev_send(struct axis_kdev *ad, const axis_kif_ep *to, const void *data
 struct axis_txs { axis_buf b[AXIS_GSO_MAX]; };
 static DEFINE_PER_CPU(struct axis_txs, axis_txs); // used with BH off: xmit and the lane workers
 
-struct axis_cb { struct sk_buff *segs; u32 w; u16 n; u16 peer; };
+struct axis_cb { struct sk_buff *segs; u32 w, generation; u16 n; u16 peer; };
 #define ACB(skb) ((struct axis_cb *)(skb)->cb)
 
 static __be16 lane_port(struct axis_kdev *ad, unsigned lane) { // lanes >= 1 leave from their own port (spec 8.5, D007)
@@ -196,6 +196,7 @@ static void seal_send(struct axis_kdev *ad, struct sk_buff *skb, unsigned lane) 
         unsigned seg = min(c.w, len - i * c.w);
         t->b[i].data = skb->data + i * c.w, t->b[i].len = seg - AXIS_OVERHEAD, t->b[i].cap = seg;
     }
+    if (c.generation != READ_ONCE(ad->k.peer[c.peer].generation)) goto drop;
     if (kc_seal(&ad->k, smp_processor_id(), c.peer, lane, t->b, c.n, &to) < c.n) goto drop;
     dev_sw_netstats_tx_add(ad->dev, c.n, len);
     if (to.family == 6) {
@@ -280,7 +281,7 @@ static void xmit_list(struct axis_kdev *ad, int pi, struct axis_txq *q, unsigned
         }
         skb_push(s, AXIS_HDR_LEN);
         skb_put(s, AXIS_TAG_LEN);
-        *ACB(s) = (struct axis_cb){ .w = s->len, .n = 1, .peer = pi };
+        *ACB(s) = (struct axis_cb){ .generation = READ_ONCE(ad->k.peer[pi].generation), .w = s->len, .n = 1, .peer = pi };
         if (!skb_queue_empty(&q->q) && skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
             skb_queue_tail(&q->q, s);
             lane_kick(q);
@@ -325,7 +326,7 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
             xmit_list(ad, pi, q, lane, run);
             continue;
         }
-        *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = pi };
+        *ACB(big) = (struct axis_cb){ .generation = READ_ONCE(ad->k.peer[pi].generation), .segs = run, .w = w, .n = n, .peer = pi };
         if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
             skb_queue_tail(&q->q, big);
             lane_kick(q);

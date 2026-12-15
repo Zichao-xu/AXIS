@@ -170,11 +170,13 @@ static int kmode_run(tun_ctx *c, const char *name, int port, const char *addr, c
     for (int i = 0; i < nr; i++) route_add(ifn, routes[i]);
     // the same UAPI socket as the userspace path, open before the line below (callers wait for it):
     // the device layer, counters and path set live here, so get=1 answers the same keys
+    c->manager = &k;
     int uapi = uapi_open(ifn);
     static void *uargs[2];
     pthread_t uth;
     uargs[0] = c, uargs[1] = (void *)(intptr_t)uapi;
     int userve = uapi >= 0 && !pthread_create(&uth, NULL, uapi_serve, uargs);
+    if (c->managed && !userve) { km_close(&t); return 1; }
     fprintf(stderr, "axis-tun: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);
     uint64_t now = now_ns(), next_tick = now;
     pthread_mutex_lock(&c->smu);
@@ -197,8 +199,8 @@ static int kmode_run(tun_ctx *c, const char *name, int port, const char *addr, c
             next_tick = now + 100000000ULL;
         }
     }
-    km_close(&t);
     if (userve) pthread_join(uth, NULL);
+    km_close(&t);
     if (uapi >= 0) {
         struct sockaddr_un ua;
         uapi_path(ifn, &ua);

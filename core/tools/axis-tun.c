@@ -73,6 +73,9 @@ static void die(const char *m) { perror(m); exit(1); }
 
 typedef struct {
     axis_device dev;
+    int managed;
+    struct km *manager;
+    pthread_rwlock_t membership;
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
     int npeers, force_load, offload, gso, gro, dup;
@@ -561,13 +564,22 @@ static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 a
 
 // WireGuard's UAPI "get" (wireguard.com/xplatform), read-only: the same keys without the
 // private key, protocol_version=2, and the paths (D008) as path_endpoint / _state / _rtt_usec
+#ifdef __linux__
+static int live_request(tun_ctx *c, FILE *in);
+#endif
 static void uapi_get(tun_ctx *c, FILE *o) {
     static const char *st[] = {"none", "new", "up", "down"};
     char ep[96], tmp[512], *sv;
     fprintf(o, "listen_port=%d\n", c->port);
+    if (c->managed) {
+        fprintf(o, "local_public_key=");
+        for (int k = 0; k < 32; k++) fprintf(o, "%02x", c->dev.id.pub[k]);
+        fputc('\n', o);
+    }
     pthread_mutex_lock(&c->smu);
     for (int i = 0; i < c->npeers; i++) {
         axis_dpeer *p = &c->dev.peers[i];
+        if (p->removed) continue;
         uint64_t hs = p->cur ? p->cur->born_ns : 0; // CLOCK_REALTIME, as now_ns()
         fprintf(o, "public_key=");
         for (int k = 0; k < 32; k++) fprintf(o, "%02x", p->hs.pub[k]);
@@ -621,10 +633,19 @@ static void *uapi_serve(void *arg) {
         int fd = accept(ls, NULL, NULL), fd2 = fd >= 0 ? dup(fd) : -1;
         FILE *in = fd >= 0 ? fdopen(fd, "r") : NULL, *out = fd2 >= 0 ? fdopen(fd2, "w") : NULL;
         char op[16];
+        if (fd >= 0 && c->managed) {
+            struct timeval timeout = { .tv_sec = 2 };
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+        }
         while (in && out && fgets(op, sizeof op, in)) {
             int get = !strcmp(op, "get=1\n") && fgetc(in) == '\n';
             if (get) uapi_get(c, out);
-            fprintf(out, "errno=%d\n\n", get ? 0 : !strcmp(op, "set=1\n") ? EOPNOTSUPP : EINVAL); // no runtime changes yet
+            int err = get ? 0 : !strcmp(op, "set=1\n") ? EOPNOTSUPP : EINVAL;
+#ifdef __linux__
+            if (c->managed && !strcmp(op, "peer=1\n")) err = live_request(c, in);
+#endif
+            fprintf(out, "errno=%d\n\n", err);
             fflush(out);
             if (!get) break;
         }
@@ -886,6 +907,16 @@ static void tx_deliver(pjob *h) {
     atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
 }
 
+// Managed reference mode runs crypto inline. No job or cached key survives
+// the read section, so the writer can safely reclaim a peer without moving others.
+static void live_done(tun_ctx *c) {
+    for (int d = 0; d < 2; d++) for (int i = 0; i < 8; i++) {
+        aead_slot *s = &t_aead[d][i];
+        if (s->used) axis_aead_wipe(&s->a), s->used = 0;
+    }
+    pthread_rwlock_unlock(&c->membership);
+}
+
 static void *tx_source(void *arg) {
     tun_ctx *c = ((void **)arg)[0];
     int l = (int)(intptr_t)((void **)arg)[1], sat = 0;
@@ -901,6 +932,7 @@ static void *tx_source(void *arg) {
         txjob *j = (txjob *)pring_acquire(r);
         int drained;
         size_t n = tun_read(c, l, j, &drained), bytes = 0, m = 0;
+        if (c->managed) pthread_rwlock_rdlock(&c->membership);
         if (n) PROF_BATCH();
         PROF_LAP(PS_TUNRD, n);
         for (size_t i = 0; i < n; i++) {
@@ -925,6 +957,7 @@ static void *tx_source(void *arg) {
         }
         PROF_LAP(PS_KEY, n);
         if (j->nruns) pring_submit_auto(r, &j->h, &g_pool, &g_load); // else the job stays free
+        if (c->managed) live_done(c);
     }
     PROF_DUMP(nm, PS_SEAL);
     return NULL;
@@ -1006,7 +1039,11 @@ static void *rx_source(void *arg) {
     pring *ring = &g_rxr[r].r;
     PROF_START();
     while (!g_stop) {
-        if (r == 0) ticks(c);
+        if (r == 0) {
+            if (c->managed) pthread_rwlock_rdlock(&c->membership);
+            ticks(c);
+            if (c->managed) pthread_rwlock_unlock(&c->membership);
+        }
         int ready = wait_in(c->rs[r], r ? 500 : 100); // source 0 also runs the device ticks
         PROF_LAP(PS_WAIT, 0);
         if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
@@ -1017,6 +1054,7 @@ static void *rx_source(void *arg) {
         for (int i = 0; i < got; i++) bytes += j->mlen[i];
         pload_mark(&g_load, &sat, got == want && bytes >= BURST);
         if (got <= 0) continue;
+        if (c->managed) pthread_rwlock_rdlock(&c->membership);
         PROF_BATCH();
         ADD(c->rx_msg, (uint64_t)got), ADD(c->rx_by, bytes);
         for (int i = 0; i < got; i++) // datagrams -> packets (a GRO burst holds several)
@@ -1063,6 +1101,7 @@ static void *rx_source(void *arg) {
         }
         PROF_LAP(PS_DEMUX, n);
         pring_submit_auto(ring, &j->h, &g_pool, &g_load);
+        if (c->managed) live_done(c);
     }
     PROF_DUMP(nm, PS_OPEN);
     return NULL;
@@ -1075,6 +1114,9 @@ static void *rx_source(void *arg) {
 #include "kmode.h" // kernel data path (D011, D012)
 #endif
 
+#ifdef __linux__
+#include "live.h"
+#endif
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "genkey")) return genkey(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
@@ -1085,7 +1127,8 @@ int main(int argc, char **argv) {
     char *routes[64];
     int nr = 0, opt, np = 0, keepalive = 0, dup = 1;
     int kernel_mode = 0;
-    while ((opt = getopt(argc, argv, "f:k:K:s:l:a:P:Ldj:c:A:M:")) != -1) {
+    while ((opt = getopt(argc, argv, "Rf:k:K:s:l:a:P:Ldj:c:A:M:")) != -1) {
+        if (opt == 'R') { c.managed = 1; continue; }
         if (opt == 'M') { kernel_mode = !strcmp(optarg, "kernel"); continue; }
         if (opt == 'f') conff = optarg;
         else if (opt == 'k') keyf = optarg;
@@ -1101,7 +1144,7 @@ int main(int argc, char **argv) {
         else if (opt == 'A') keepalive = atoi(optarg);
     }
     if (conff) {
-        if (load_conf(conff, &cf)) return 2;
+        if (load_conf_mode(conff, &cf, c.managed)) return 2;
     } else if (keyf && np && addr && paddr) { // the flags, turned into the same configuration
         cf.workers--, cf.dup = dup, cf.npeers = np;
         load_hex(keyf, cf.priv, 32);
@@ -1124,7 +1167,7 @@ int main(int argc, char **argv) {
         }
         axis_wipe(psk, 32);
     } else {
-        fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE | show IFACE | -f CONF |\n"
+        fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE | show IFACE | [-R] -f CONF |\n"
                         "       -k KEYFILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT]\n"
                         "       [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n");
         return 2;
@@ -1132,7 +1175,21 @@ int main(int argc, char **argv) {
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
     cf.kernel |= kernel_mode;
-    if (axis_device_init(&c.dev, cf.priv, (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
+    if (c.managed) {
+#ifdef __linux__
+        if (!conff || !cf.table_off || (!cf.kernel && cf.workers > 0)) {
+            fprintf(stderr, "axis-tun: -R requires -f, Table=off and no userspace crypto pool\n");
+            return 2;
+        }
+        cf.workers = 0;
+        if (pthread_rwlock_init(&c.membership, NULL)) return 1;
+        signal(SIGPIPE, SIG_IGN);
+#else
+        fprintf(stderr, "axis-tun: managed peer changes require Linux\n");
+        return 2;
+#endif
+    }
+    if (axis_device_init(&c.dev, cf.priv, c.managed ? 16 : (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
     c.dev.export_keys = cf.kernel; // the kernel data path gets the session keys (D011)
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < np; i++) {
@@ -1193,6 +1250,7 @@ int main(int argc, char **argv) {
     }
     for (int i = 0; i < nr; i++) route_add(ifn, routes[i]); // a prefix that already has a route (say, the LAN we are on) keeps it
     int uapi = uapi_open(ifn);
+    if (c.managed && uapi < 0) return 1;
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",

@@ -68,6 +68,7 @@ void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, const axis_kif_ep *
 
 static const struct genl_small_ops axis_ops[] = {
     { .cmd = AXIS_KIF_SET_DEV, .doit = kif_cmd, .flags = GENL_UNS_ADMIN_PERM },
+    { .cmd = AXIS_KIF_EDIT_PEER, .doit = kif_cmd, .flags = GENL_UNS_ADMIN_PERM },
     { .cmd = AXIS_KIF_SET_PEER, .doit = kif_cmd, .flags = GENL_UNS_ADMIN_PERM },
     { .cmd = AXIS_KIF_ADD_KEY, .doit = kif_cmd, .flags = GENL_UNS_ADMIN_PERM },
     { .cmd = AXIS_KIF_SET_TX, .doit = kif_cmd, .flags = GENL_UNS_ADMIN_PERM },

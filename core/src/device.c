@@ -269,6 +269,18 @@ int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers) {
     return d->peers && d->index ? 0 : -1;
 }
 
+int axis_device_remove_peer(axis_device *d, size_t i) {
+    if (i >= d->npeers || d->peers[i].removed) return -1;
+    axis_dpeer *p = &d->peers[i];
+    for (int k = 0; k < AXIS_PEER_SLOTS; k++) if (p->slots[k].in_use && held(&p->slots[k])) return -1;
+    cancel_pending(d, p);
+    for (int k = 0; k < AXIS_PEER_SLOTS; k++) slot_wipe(d, &p->slots[k]);
+    axis_peer_wipe(&p->hs);
+    axis_wipe(p, sizeof *p);
+    p->removed = 1;
+    return 0;
+}
+
 void axis_device_free(axis_device *d) {
     for (size_t i = 0; i < d->npeers; i++) {
         for (int k = 0; k < AXIS_PEER_SLOTS; k++) slot_wipe(d, &d->peers[i].slots[k]);
@@ -280,21 +292,25 @@ void axis_device_free(axis_device *d) {
 }
 
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep) {
-    if (d->npeers == d->maxpeers || !memcmp(pub, d->id.pub, 32)) return NULL;
-    for (size_t i = 0; i < d->npeers; i++)
-        if (!memcmp(d->peers[i].hs.pub, pub, 32)) return NULL;
-    axis_dpeer *p = &d->peers[d->npeers];
+    size_t slot = d->npeers;
+    if (!memcmp(pub, d->id.pub, 32)) return NULL;
+    for (size_t i = 0; i < d->npeers; i++) {
+        if (d->peers[i].removed) { if (slot == d->npeers) slot = i; }
+        else if (!memcmp(d->peers[i].hs.pub, pub, 32)) return NULL;
+    }
+    if (slot == d->maxpeers) return NULL;
+    axis_dpeer *p = &d->peers[slot];
     memset(p, 0, sizeof *p);
-    if (axis_peer_init(&p->hs, &d->id, pub, psk)) return NULL;
+    if (axis_peer_init(&p->hs, &d->id, pub, psk)) { axis_wipe(p, sizeof *p); p->removed = 1; return NULL; }
+    if (slot == d->npeers) d->npeers++;
     axis_hash(p->cookie_key, "cookie--", 8, pub, 32);
     if (ep) set_ep(p, ep);
-    d->npeers++;
     return p;
 }
 
 static axis_dpeer *find_peer(axis_device *d, const uint8_t pub[32]) {
     for (size_t i = 0; i < d->npeers; i++)
-        if (!memcmp(d->peers[i].hs.pub, pub, 32)) return &d->peers[i];
+        if (!d->peers[i].removed && !memcmp(d->peers[i].hs.pub, pub, 32)) return &d->peers[i];
     return NULL;
 }
 
@@ -445,6 +461,7 @@ void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const ax
 
 axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     out->len = 0;
+    if (p->removed) return NULL;
     axis_slot *c = alive(p->cur, now) ? p->cur : NULL;
     int due = !c && !p->conf_pending;
     if (c) {
@@ -536,7 +553,7 @@ static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_emit emi
 void axis_device_tick(axis_device *d, uint64_t now, axis_emit emit, void *ctx) {
     if (!d->start_ns) d->start_ns = now ? now : 1;
     maintain(d, now);
-    for (size_t i = 0; i < d->npeers; i++) peer_tick(d, &d->peers[i], now, emit, ctx);
+    for (size_t i = 0; i < d->npeers; i++) if (!d->peers[i].removed) peer_tick(d, &d->peers[i], now, emit, ctx);
 }
 
 int axis_device_add_path(axis_device *d, axis_dpeer *p, const axis_endpoint *ep) {

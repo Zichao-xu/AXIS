@@ -82,6 +82,7 @@ static int km_configure(km *k) {
 // keys, send key and data endpoint of peer i made equal to the device's view
 static void km_sync(km *k, int i, uint64_t now) {
     axis_dpeer *p = &k->dev->peers[i];
+    if (p->removed) return;
     axis_slot *want[3] = { p->cur, p->prev, p->next };
     for (int j = 0; j < 3; j++) { // keys the device dropped
         if (!k->keys[i][j]) continue;
@@ -155,6 +156,7 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
 static void km_tick(km *k, uint64_t now) {
     for (int i = 0; i < k->npeers; i++) {
         axis_dpeer *p = &k->dev->peers[i];
+        if (p->removed) continue;
         axis_kif_txkey q = { .peer = (uint32_t)i };
         axis_kif_stats st, *s = &st;
         if (k->cmd(k, AXIS_KIF_GET_PEER, &q, sizeof q, &st, sizeof st)) continue;

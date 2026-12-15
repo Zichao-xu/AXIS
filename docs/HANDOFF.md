@@ -1,16 +1,25 @@
 # AXIS handoff
 
-## Next milestone — Mesh
+## Linux live membership (2026-12-16, `codex/live-membership`)
 
-Follow the [Mesh plan](mesh.md#development-order) and the
-[Mesh repository](https://github.com/Zichao-xu/AXIS-mesh). The core has
-`axis_device_add_peer`, candidate paths and authenticated path selection.
-The public device API still lacks live peer update and revocation. Start
-with three peers. Keep a transfer between A and B running while adding C,
-updating C's authorized addresses, and revoking C. Check both directions
-for stale routes and keys, verify that C loses access and that A and B
-keep the same session. Check both userspace and kernel state. Membership
-and discovery remain outside the core. This acceptance test is pending.
+The previous service rejected writes and allocated only startup peers.
+The kernel rejected replacement of an occupied prefix set. The owner
+approved a principle 11 exception for the necessary peer management
+code only. The existing 1,300/3,500 line limits remain exceeded. No
+wire, cipher, nonce or replay rule changed.
+
+[Managed Linux interfaces](mesh.md#linux-peer-management) start empty.
+The service applies one root request at a time. Removal drains userspace
+jobs, retires keys and releases a stable slot. Kernel edits close prefix
+admission and invalidate queued packets from the previous generation.
+Mesh owns policy, persistence and OS routes.
+
+Core suites passed on macOS and Linux ARM64. The Mesh three-node lab
+on Linux exercised add, dual-stack reassignment, revocation, retry and
+readmission on one interface with a continuous A–B stream in kernel and
+userspace modes. See AXIS-mesh branch `codex/mesh-membership` for the
+fixture. Still open are simultaneous initiation, queue saturation during
+edits, non-Linux management and field testing. No production rollout.
 
 ## Performance closeout (2026-12-16, `codex/dual-stack`, after `9d75c58`)
 

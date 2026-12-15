@@ -45,7 +45,7 @@ typedef struct {
     kc_kp *volatile key[KC_KEYS]; /* received under any of them */
     kc_kp *volatile tx;           /* data is sealed under this one (SET_TX) */
     axis_kif_ep ep;              /* updated by the service under the writer lock */
-    volatile uint32_t naip;
+    volatile uint32_t naip, generation;
     axis_kif_prefix aip[AXIS_KIF_AIPS];
     volatile uint64_t tx_packets, tx_bytes, rx_packets, rx_bytes, tx_nokey, rx_data;
 } kc_peer;

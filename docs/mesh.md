@@ -52,3 +52,31 @@ Probes run only between authorized peers and on test networks, with packet and b
 ## References
 
 [STUN](https://www.rfc-editor.org/rfc/rfc8489.html) · [NAT behavior discovery](https://www.rfc-editor.org/rfc/rfc5780.html) · [ICE](https://www.rfc-editor.org/rfc/rfc8445.html) · [ICE TCP candidates](https://www.rfc-editor.org/rfc/rfc6544.html) · [NAT-PMP](https://www.rfc-editor.org/rfc/rfc6886.html) · [PCP](https://www.rfc-editor.org/rfc/rfc6887.html) · [TURN](https://www.rfc-editor.org/rfc/rfc8656.html) · [CustHub](https://github.com/Zichao-xu/custhub)
+
+## Linux peer management
+
+Experimental. Start `axis-tun -R -f FILE.conf` on a dedicated interface
+with a private key, `Table=off` and no static peers. Managed userspace
+requires synchronous crypto (`Workers=0`). Kernel mode requires a matching
+module. The default service keeps its read-only interface.
+
+Use the local Unix socket as root. Read `get=1` and check
+`local_public_key` before applying edits. Each request ends in a blank
+line and returns `errno=0` on success. The single-peer request is
+
+```text
+peer=1
+PUBLIC_KEY ENDPOINT PREFIXES
+
+```
+
+Use 64 hex digits for the public key. For a new peer supply a numeric
+IP and port (bracket IPv6) or `-` for a passive peer. Use `-` as the
+endpoint on prefix replacement to preserve session state. Prefixes are
+comma-separated disjoint non-default CIDRs. Use `- -` after the public
+key to revoke. Up to 16 peers fit, each with up to 16 prefixes and
+511 bytes of prefix text. Provision local addresses separately.
+
+One manager owns all routes and peer changes. Check both device and
+route state after applying a snapshot. A multi-peer update can fail
+partway. Retry from verified policy before reporting success.
