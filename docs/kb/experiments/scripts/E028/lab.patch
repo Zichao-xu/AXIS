@@ -1,0 +1,131 @@
+--- a/main.c
++++ b/main.c
+@@ -175,7 +175,14 @@
+ struct axis_txs { axis_buf b[AXIS_GSO_MAX]; };
+ static DEFINE_PER_CPU(struct axis_txs, axis_txs); // used with BH off: xmit and the lane workers
+
+-struct axis_cb { struct sk_buff *segs; u32 w; u16 n; u16 peer; };
++static unsigned int mode;
++module_param(mode, uint, 0600);
++// Four lab CPUs. Counts: GSO inputs, bytes, paged bytes, gathered bytes,
++// retained page bytes, direct input bytes, fallback packets, singles.
++static unsigned long samples[4*16];
++module_param_array(samples, ulong, NULL, 0400);
++#define COUNT(i, n) (samples[16*smp_processor_id()+(i)] += (n))
++struct axis_cb { bool direct; struct sk_buff *segs; u32 w; u16 n; u16 peer; };
+ #define ACB(skb) ((struct axis_cb *)(skb)->cb)
+
+ static __be16 lane_port(struct axis_kdev *ad, unsigned lane) { // lanes >= 1 leave from their own port (spec 8.5, D007)
+@@ -187,6 +194,7 @@
+ static void seal_send(struct axis_kdev *ad, struct sk_buff *skb, unsigned lane) {
+     struct axis_txs *t = this_cpu_ptr(&axis_txs);
+     struct axis_cb c = *ACB(skb);
++    struct sk_buff *src = c.direct ? c.segs : NULL;
+     unsigned i, len = skb->len;
+     axis_kif_ep to;
+     __be32 daddr;
+@@ -194,6 +202,8 @@
+
+     for (i = 0; i < c.n; i++) {
+         unsigned seg = min(c.w, len - i * c.w);
++        t->b[i].source = src ? src->data : NULL;
++        if (src) src = src->next;
+         t->b[i].data = skb->data + i * c.w, t->b[i].len = seg - AXIS_OVERHEAD, t->b[i].cap = seg;
+     }
+     if (kc_seal(&ad->k, smp_processor_id(), c.peer, lane, t->b, c.n, &to) < c.n) goto drop;
+@@ -244,12 +254,13 @@
+
+ // Segments of one GSO packet copied into one buffer, as the plaintext of one UDP GSO packet.
+ // NULL if they do not fit that shape (equal sizes, the last may be shorter).
+-static struct sk_buff *gather(struct net_device *dev, struct sk_buff *segs, unsigned *w, unsigned *n) {
++static struct sk_buff *gather(struct net_device *dev, struct sk_buff *segs, unsigned *w, unsigned *n, bool *direct) {
+     struct sk_buff *s, *next, *big;
+     unsigned total = 0, head, i = 0;
+     *w = segs->len + AXIS_OVERHEAD;
+     skb_list_walk_safe(segs, s, next) {
+         if (i == AXIS_GSO_MAX || (next && s->len + AXIS_OVERHEAD != *w) || s->len + AXIS_OVERHEAD > *w) return NULL;
++        if (skb_is_nonlinear(s)) *direct = false;
+         i++, total += s->len + AXIS_OVERHEAD;
+     }
+     if (i < 2) return NULL;
+@@ -260,6 +271,9 @@
+     skb_list_walk_safe(segs, s, next) {
+         u8 *at = skb_put(big, s->len + AXIS_OVERHEAD);
+         if (s->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(s)) { kfree_skb(big); return NULL; }
++        COUNT(3, s->len);
++        COUNT(4, s->data_len);
++        if (*direct) { COUNT(5, s->len); continue; }
+         if (skb_copy_bits(s, 0, at + AXIS_HDR_LEN, s->len)) { kfree_skb(big); return NULL; }
+     }
+     *n = i;
+@@ -292,7 +306,7 @@
+     struct axis_kdev *ad = netdev_priv(dev);
+     struct sk_buff *segs;
+     struct axis_txq *q;
+-    unsigned lane, w, n;
++    unsigned lane, w, n, trial;
+     int pi;
+
+     if (!ad->sock || (skb->protocol != htons(ETH_P_IP) && skb->protocol != htons(ETH_P_IPV6)) ||
+@@ -308,24 +322,29 @@
+     q = &ad->txq[lane];
+
+     if (!skb_is_gso(skb)) {
++        COUNT(7, 1);
+         skb_mark_not_on_list(skb);
+         xmit_list(ad, pi, q, lane, skb);
+         return NETDEV_TX_OK;
+     }
+-    segs = skb_gso_segment(skb, 0);
++    trial = skb_is_gso_tcp(skb) ? READ_ONCE(mode) : 0;
++    COUNT(0, 1); COUNT(1, skb->len); COUNT(2, skb->data_len);
++    segs = skb_gso_segment(skb, trial == 1 ? NETIF_F_SG : 0);
+     if (IS_ERR_OR_NULL(segs)) goto drop;
+     consume_skb(skb);
+     while (segs) { // runs of at most AXIS_GSO_MAX segments, each one UDP GSO packet
+         struct sk_buff *run = segs, *last = segs, *big;
++        bool direct = trial == 2;
+         unsigned k = 1;
+         while (k < AXIS_GSO_MAX && last->next) last = last->next, k++;
+         segs = last->next, last->next = NULL;
+-        big = gather(dev, run, &w, &n);
++        big = gather(dev, run, &w, &n, &direct);
+         if (!big) {
++            COUNT(6, k);
+             xmit_list(ad, pi, q, lane, run);
+             continue;
+         }
+-        *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = pi };
++        *ACB(big) = (struct axis_cb){ .direct = direct, .segs = run, .w = w, .n = n, .peer = pi };
+         if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
+             skb_queue_tail(&q->q, big);
+             lane_kick(q);
+@@ -543,6 +562,7 @@
+     int err;
+     u8 *scratch;
+     int bad = 1;
++    if (nr_cpu_ids > 4) return -EINVAL;
+     axis_aead_setup();
+     if (axis_aead_impl()[0] == 'n') return -ENODEV; // "none (needs AES-NI and PCLMULQDQ)"
+ #if defined(CONFIG_ARM64)
+--- a/include/axis/dataplane.h
++++ b/include/axis/dataplane.h
+@@ -60,6 +60,7 @@
+     uint8_t *data;
+     uint32_t len;
+     uint32_t cap;
++    const uint8_t *source;
+ } axis_buf;
+
+ enum { AXIS_OK = 0, AXIS_EFORMAT = 1, AXIS_EINDEX = 2, AXIS_EREPLAY = 3, AXIS_EAUTH = 4, AXIS_EEXHAUSTED = 5 };
+--- a/dataplane.c
++++ b/dataplane.c
+@@ -61,7 +61,7 @@
+         h[0] = AXIS_MSG_DATA, h[1] = AXIS_PROTOCOL_VERSION, h[2] = h[3] = 0;
+         put32(h + 4, kp->remote_index);
+         put64(h + 8, ctr);
+-        axis_aead_seal(tx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
++        axis_aead_seal(tx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, b->source ? b->source : h + AXIS_HDR_LEN, len,
+                        h + AXIS_HDR_LEN + len);
+         b->len = len + AXIS_OVERHEAD;
+     }

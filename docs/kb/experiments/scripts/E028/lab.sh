@@ -1,0 +1,43 @@
+#!/bin/bash
+# Run from the repository root in a disposable, otherwise idle four-CPU VM.
+set -euo pipefail
+lab=$(realpath "$(dirname "$0")")
+k=$PWD/platform/linux/kmod
+test "$(cat /sys/devices/system/cpu/possible)" = 0-3
+test -x core/build/axis-tun
+test ! -e /sys/module/axis
+test -z "$(sudo ip netns)"
+for f in /tmp/km{a,b}.{key,log}; do
+    [[ ! -e $f && ! -L $f ]] || exit 1
+done
+out=$(mktemp -d)
+echo "Saving measurements in $out"
+make -C "$k"
+patch -F0 -d "$k/build" -p1 <"$lab/lab.patch"
+make -C "/lib/modules/$(uname -r)/build" M="$k/build" modules
+
+down() {
+    sudo bash "$k/test/kmode-netns.sh" down
+    sudo rm -f /tmp/km{a,b}.{key,log}
+}
+cleanup() {
+    down
+    if [[ -d /sys/module/axis ]]; then sudo rmmod axis; fi
+}
+trap cleanup EXIT
+sudo env MODE_B=kernel bash -c 'umask 077; cd platform/linux/kmod; bash test/kmode-netns.sh'
+for i in a b; do
+    sudo ip -n "km$i" link set axis0 mtu 1420
+    sudo ip netns exec "km$i" sh -c "echo c >/sys/class/net/v$i/queues/rx-0/rps_cpus"
+done
+for script in run small; do
+    name=$script
+    if [[ $script == run ]]; then name=rows; fi
+    sudo ip netns exec kma python3 -B "$lab/$script.py" >"$out/$name.jsonl"
+done
+down
+for outer in 4 6; do
+    sudo env OUTER="$outer" CHECK="$lab/integrity.py" bash "$lab/verify.sh" >"$out/verify$outer.log"
+    test "$(grep -c '^pass ' "$out/verify$outer.log")" = 24
+done
+python3 "$lab/report.py" "$out"

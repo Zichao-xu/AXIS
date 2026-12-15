@@ -1,5 +1,18 @@
 # AXIS handoff
 
+## TCP segmentation copies (2026-12-16, `codex/dual-stack`, after `bf46797`)
+
+[E028](kb/experiments/E028-tcp-copies.md) tests two alternatives in a
+disposable kernel build. Page references covered 96.34% of gathered bytes.
+Paired receiver throughput rose 2.6% on one stream and 2.2% on four.
+At 5 Gb/s echo P99 rose in four of six pairs. Direct AEAD input skipped
+the gather copy but missed 81 echo slots under TCP against 11 for the
+reference. Neither clears the small-packet requirement. Keep production
+unchanged. Repeat the page flag alone on independent hosts with isolated
+probes and queue timing before reconsidering it. All 90 windows were
+accounted for, 720 round trips matched across IPv4/IPv6 and peer restart,
+and six core groups passed on both macOS and Linux ARM64. No deployment.
+
 ## Tunnel comparison and lane queues (2026-12-16, `codex/dual-stack`, after `c9b11f0`)
 
 [E026](kb/experiments/E026-vpp.md) records 96 encrypted runs, 24 link controls
