@@ -30,6 +30,9 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#ifdef AXIS_MESH_ENGINE
+#include <sys/time.h>
+#endif
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/uio.h>
@@ -72,6 +75,9 @@ typedef struct {
     axis_device dev;
     int listener;
     pthread_t status_thread;
+#ifdef AXIS_MESH_ENGINE
+    pthread_rwlock_t membership;
+#endif
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
     int npeers, force_load, offload, gso, gro, dup;
@@ -512,6 +518,9 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
 enum { STATUS_CLIENTS = 4 }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
 #include "status.h"
+#ifdef AXIS_MESH_ENGINE
+#include "live.h"
+#endif
 
 static void uapi_path(const char *ifn, struct sockaddr_un *a) {
     memset(a, 0, sizeof *a);
@@ -542,7 +551,11 @@ static void *uapi_serve(void *arg) {
     pipe_setname("uapi");
     static status_reply reply;
     struct pollfd fds[1 + STATUS_CLIENTS] = {{.fd = c->listener, .events = POLLIN}};
+#ifdef AXIS_MESH_ENGINE
+    char op[1 + STATUS_CLIENTS][256];
+#else
     char op[1 + STATUS_CLIENTS][7];
+#endif
     size_t used[1 + STATUS_CLIENTS] = {0};
     for (int i = 1; i <= STATUS_CLIENTS; i++) fds[i].fd = -1;
     int next = 1;
@@ -554,7 +567,26 @@ static void *uapi_serve(void *arg) {
             ssize_t n = recv(fd, op[i] + used[i], sizeof op[i] - used[i], MSG_DONTWAIT);
             if (n > 0) {
                 used[i] += (size_t)n;
+#ifdef AXIS_MESH_ENGINE
+                size_t len = used[i];
+                if (len < 7) continue;
+                if (!memcmp(op[i], "peer=2\n", 7)) {
+                    int complete = !memcmp(op[i] + len - 2, "\n\n", 2);
+                    if (!complete && len < sizeof op[i]) continue;
+                    op[i][len - 2] = 0;
+                    int err = complete && len > 9 && !memchr(op[i]+7, 0, len-9)
+                        ? live_request(c, fd, op[i] + 7) : EINVAL;
+                    axis_wipe(op[i], sizeof op[i]);
+                    reply.len = 0;
+                    emit(&reply, "errno=%d\n\n", err);
+                    send(fd, reply.buf, reply.len, MSG_NOSIGNAL | MSG_DONTWAIT);
+                    close(fd);
+                    fds[i].fd = -1;
+                    continue;
+                }
+#else
                 if (used[i] < sizeof op[i]) continue;
+#endif
                 int get = status_request(&reply, op[i], used[i]);
                 used[i] = 0;
                 if (get) {
@@ -832,6 +864,18 @@ static void tx_deliver(pjob *h) {
     atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
 }
 
+#ifdef AXIS_MESH_ENGINE
+// Managed reference mode runs crypto inline. No job or cached key survives
+// the read section, so the writer can safely reclaim a peer without moving others.
+static void live_done(tun_ctx *c) {
+    for (int d = 0; d < 2; d++) for (int i = 0; i < 8; i++) {
+        aead_slot *s = &t_aead[d][i];
+        if (s->used) axis_aead_wipe(&s->a), s->used = 0;
+    }
+    pthread_rwlock_unlock(&c->membership);
+}
+
+#endif
 static void *tx_source(void *arg) {
     tun_ctx *c = ((void **)arg)[0];
     int l = (int)(intptr_t)((void **)arg)[1], sat = 0;
@@ -847,6 +891,9 @@ static void *tx_source(void *arg) {
         txjob *j = (txjob *)pring_acquire(r);
         int drained;
         size_t n = tun_read(c, l, j, &drained), bytes = 0, m = 0;
+#ifdef AXIS_MESH_ENGINE
+        pthread_rwlock_rdlock(&c->membership);
+#endif
         if (n) PROF_BATCH();
         PROF_LAP(PS_TUNRD, n);
         for (size_t i = 0; i < n; i++) {
@@ -871,6 +918,9 @@ static void *tx_source(void *arg) {
         }
         PROF_LAP(PS_KEY, n);
         if (j->nruns) pring_submit_auto(r, &j->h, &g_pool, &g_load); // else the job stays free
+#ifdef AXIS_MESH_ENGINE
+        live_done(c);
+#endif
     }
     PROF_DUMP(nm, PS_SEAL);
     return NULL;
@@ -952,7 +1002,15 @@ static void *rx_source(void *arg) {
     pring *ring = &g_rxr[r].r;
     PROF_START();
     while (!g_stop) {
+#ifdef AXIS_MESH_ENGINE
+        if (r == 0) {
+            pthread_rwlock_rdlock(&c->membership);
+            ticks(c);
+            pthread_rwlock_unlock(&c->membership);
+        }
+#else
         if (r == 0) ticks(c);
+#endif
         int ready = wait_in(c->rs[r], r ? 500 : 100); // source 0 also runs the device ticks
         PROF_LAP(PS_WAIT, 0);
         if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
@@ -963,6 +1021,9 @@ static void *rx_source(void *arg) {
         for (int i = 0; i < got; i++) bytes += j->mlen[i];
         pload_mark(&g_load, &sat, got == want && bytes >= BURST);
         if (got <= 0) continue;
+#ifdef AXIS_MESH_ENGINE
+        pthread_rwlock_rdlock(&c->membership);
+#endif
         PROF_BATCH();
         ADD(c->rx_msg, (uint64_t)got), ADD(c->rx_by, bytes);
         for (int i = 0; i < got; i++) // datagrams -> packets (a GRO burst holds several)
@@ -1009,6 +1070,9 @@ static void *rx_source(void *arg) {
         }
         PROF_LAP(PS_DEMUX, n);
         pring_submit_auto(ring, &j->h, &g_pool, &g_load);
+#ifdef AXIS_MESH_ENGINE
+        live_done(c);
+#endif
     }
     PROF_DUMP(nm, PS_OPEN);
     return NULL;
@@ -1041,15 +1105,21 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
 #endif
 
 int main(int argc, char **argv) {
-    if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
-    int result = pq_dispatch(argc, argv);
-    if (result >= 0) return result;
-    if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     static tun_ctx c;
     static conf cf;
     const char *conff = NULL, *addr = NULL, *paddr = NULL;
     char *routes[64];
-    int nr = 0, opt, np, kernel_mode = 0;
+    int nr = 0, np, kernel_mode = 0;
+#ifdef AXIS_MESH_ENGINE
+    if (argc != 2 || strcmp(argv[1], "-R") || live_init(&cf) ||
+        pthread_rwlock_init(&c.membership, NULL)) return 2;
+    const size_t capacity = 16;
+#else
+    int opt;
+    if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
+    int result = pq_dispatch(argc, argv);
+    if (result >= 0) return result;
+    if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     while ((opt = getopt(argc, argv, "f:LM:")) != -1) {
         if (opt == 'M') kernel_mode = !strcmp(optarg, "kernel");
         else if (opt == 'L') c.force_load = 1;
@@ -1064,10 +1134,12 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (load_conf(conff, &cf)) return 2;
+    const size_t capacity = (size_t)cf.npeers;
+#endif
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
     cf.kernel |= kernel_mode;
-    if (axis_device_init(&c.dev, cf.priv, (size_t)np)) { fprintf(stderr, "bad private key\n"); return 1; }
+    if (axis_device_init(&c.dev, cf.priv, capacity)) { fprintf(stderr, "bad private key\n"); return 1; }
     c.dev.export_keys = cf.kernel; // the kernel data path gets the session keys (D011)
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < np; i++) {
@@ -1123,6 +1195,9 @@ int main(int argc, char **argv) {
     char *ifn = c.ifn;
     tun_open(&c, ifn, sizeof c.ifn);
     interface_ready(&c, addr, paddr, &cf, routes, nr);
+#ifdef AXIS_MESH_ENGINE
+    if (c.listener < 0) return 1;
+#endif
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",

@@ -35,7 +35,7 @@ SSL_INC :=
 SSL_LIB := -lcrypto
 LIBS :=
 endif
-PQ := -DAXIS_MANAGED_PQ -I../third_party/mldsa-native/mldsa
+PQ := -I../third_party/mldsa-native/mldsa
 TUN_HEADERS := ../platform/kernel/axis_kif.h tools/pair.h src/auth.c include/axis/auth.h tools/conf.h tools/kmode.h tools/kmode_core.h tools/status.h
 NATIVE := $(SRC) $(ASM_PQ) $(ASM_NATIVE)
 

@@ -2,6 +2,8 @@
 
 Download **`axis-<os>-<arch>.zip`** and extract the entire directory. Run `axis` (Windows: `axis.exe`) for the dashboard, press **m** for actions, or use `axis status` for a snapshot. Keep the companion `axis-tun` executable beside the client.
 
+Linux ZIPs include Mesh. Keep the lib directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client. Use fresh enrollment for Mesh format 4.
+
 | Platform | ARM64 | AMD64 |
 | --- | --- | --- |
 | macOS | `axis-darwin-arm64.zip` | `axis-darwin-amd64.zip` |

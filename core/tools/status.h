@@ -29,7 +29,13 @@ static void status_get(status_reply *o, int port, axis_device *dev, int npeers, 
     static const char *st[] = {"none", "new", "up", "down"};
     char ep[96], tmp[512], *sv;
     emit(o, "listen_port=%d\n", port);
+#ifdef AXIS_MESH_ENGINE
+    emit(o, "local_public_key=");
+    for (int k = 0; k < 32; k++) emit(o, "%02x", dev->id.pub[k]);
+    emit(o, "\n");
+#endif
     for (int i = 0; i < npeers; i++) {
+        if (dev->peers[i].removed) continue;
         axis_dpeer *p = &dev->peers[i];
         uint64_t hs = p->cur ? epoch + p->cur->born_ns : 0;
         emit(o, "public_key=");

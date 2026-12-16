@@ -20,12 +20,30 @@ axis status           # Print one snapshot.
 axis up -f FILE       # Start a foreground tunnel.
 ```
 
+On Linux the same client includes [Mesh](mesh/README.md). Keep the extracted
+`lib` directory with the client. Run `axis mesh` for commands or press **m**
+then **M** in the dashboard. For a small Linux or OpenWrt installation,
+the native Mesh archive also works without the terminal application.
+
+## Build from one checkout
+
+| Command | Output |
+| --- | --- |
+| `make` | Local terminal client and engine under `core/build`, including Mesh on Linux |
+| `make test` | Core, terminal and Mesh unit checks |
+| `make mesh` | Static Linux arm64 and amd64 archives in `mesh/native/build/pq/packages` |
+| `make packages` | Twelve [Linux and OpenWrt packages](packages/README.md) on a Linux builder |
+
+The [client](app/README.md), [Mesh](mesh/native/README.md#build) and
+[distribution tools](packages/README.md) share this source tree. No sibling
+checkout is needed. Mesh handles membership and discovery outside the core.
+
 ## Documentation
 
 - [Terminal client](app/README.md) — local CLI and live terminal view
 - [Protocol specification](docs/spec/axis-v3.md) and [test vectors](docs/spec/axis-v3-vectors.txt)
 - [Design principles](docs/PRINCIPLES.md) and [review guide](docs/REVIEW.md)
-- [Platform integrations and deployment files](platform/README.md), [Mesh plan](docs/mesh.md), [App plan](docs/app.md)
+- [Platform integrations and deployment files](platform/README.md), [Mesh implementation](mesh/README.md), [Mesh design](docs/mesh.md), [App plan](docs/app.md)
 - [Research notes](docs/kb/README.md), including the [cryptography survey](docs/kb/03-cryptography.md), and [experiments](lab/)
 
 ## Third-party code

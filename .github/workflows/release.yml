@@ -111,10 +111,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: src
-          sparse-checkout: |
-            app
-            platform
-            .github
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.15.2 }
+      - name: Build static Mesh archives from the same source
+        run: make -C src mesh
       - uses: actions/setup-go@v6
         with:
           go-version-file: src/app/go.mod
@@ -133,7 +133,8 @@ jobs:
           version=dev
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
           bash src/app/package.sh "$version"
-          sha256sum axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
+          cp src/mesh/native/build/pq/packages/axis-mesh-linux-*.tar.gz .
+          sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
@@ -144,6 +145,6 @@ jobs:
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag == '' && startsWith(github.ref, 'refs/tags/v')
         run: >
-          gh release create "$GITHUB_REF_NAME" axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          gh release create "$GITHUB_REF_NAME" axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --title "AXIS $GITHUB_REF_NAME" --prerelease
           --notes-file src/.github/release-notes.md

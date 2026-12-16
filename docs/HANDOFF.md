@@ -1,5 +1,40 @@
 # AXIS handoff
 
+## Unified checkout (2026-12-17, codex/unified-axis)
+
+Develop the [terminal](../app/README.md), [Mesh](../mesh/README.md) and
+[distribution scripts](../packages/README.md) in AXIS. The original
+histories are retained separately on local codex/archive-mesh (7d823fc)
+and codex/archive-packages (6dfd2cc). The integrated snapshot omits the
+legacy feed, bundled binaries and installers. No public repository was
+archived or changed. No release, feed update or deployment.
+
+The Linux ZIP includes a private Mesh executable and its own engine link.
+The standalone and Mesh builds share axis-tun.c and the v3 core. The
+AXIS_MESH_ENGINE build receives a seed and IPv4 address through a private
+pipe, uses inline crypto and accepts root-only peer changes. Standalone
+profiles still require signed pairing. The managed userspace edits were
+adapted from a3c91a6. The separate experimental kernel changes were not
+imported. Mesh remains Linux-only and the checklist stays at 20/48.
+
+A clean source export built the local Mac client and both static Mesh
+archives. Six core suites, Go tests, race checks, vet and three Mesh tests
+passed. Six ZIPs passed integrity checks with rebuilt engines and existing
+Windows driver fixtures. All twelve unsigned native packages matched the
+input binaries. OpenWrt APK installs used disposable roots and a dependency
+stub. In the Linux arm64 VM the extracted ZIP passed 46 pairing checks,
+interactive menu tests including three-member signing and verification,
+bidirectional standalone traffic, 17-member enrollment plus hub, eight LAN
+checks and seven WAN scenarios (base, dual, v6, reverse, remap, roam,
+reflexive). No residual namespaces or sockets.
+
+Open work includes hosted CI, independent signing and feed validation,
+hardware and public-network tests, and runtime acceptance on other targets.
+The Linux CMSG_NXTHDR signedness warning persists. The private Mesh build
+also reports unused standalone entry points. The earlier remap timestamp
+anomaly remains unexplained.
+
+
 ## AXIS wire v3 (2026-12-17, codex/axis-cli)
 
 The owner approved revising principle 3 after reviewing loss of the independent classical fallback. Read [the v3 specification](spec/axis-v3.md) first. This supersedes the v2 assumptions below. Pairing and transport both depend on ML-KEM-768. With recorded envelopes and traffic, breaking that KEM can defeat both. The v3 model reproduces that failure. No new out-of-band secret is required. Use a distinct pair key for each peer and re-enroll all endpoints. Replace kernel drivers with the matching version. Old SET_DEV ignored the version field so command 9 now replaces command 1. The two AXIS branches share identical handshake source, model and vectors.
