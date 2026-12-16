@@ -66,7 +66,28 @@ static void append(char *dst, size_t cap, const char *v) {
     snprintf(dst + n, cap - n, "%s%s", n ? "," : "", v);
 }
 
-// wg-quick's format. [Interface] PrivateKey, ListenPort, Address (comma lists, repeatable),
+#include "pair.h"
+typedef struct {
+    pq_pair pair;
+    uint8_t pin[32];
+    int present, pub;
+} pairing;
+static int finish_peer(peer_cfg *pc, const pq_identity *id, pairing *rec) {
+    if (!pc) return 0;
+    uint8_t pub[32], secret[32];
+    if (!rec->present || !rec->pub || pq_open(id, &rec->pair, rec->pin, pub, secret)) return -1;
+    int bad = memcmp(pub, pc->pub, 32);
+    if (pc->has_psk)
+        axis_kdf(pc->psk, NULL, NULL, secret, pc->psk, 32);
+    else
+        memcpy(pc->psk, secret, 32);
+    pc->has_psk = 1;
+    axis_wipe(secret, 32);
+    memset(rec, 0, sizeof *rec);
+    return bad;
+}
+
+// wg-quick's format. [Interface] PQIdentity, ListenPort, Address (comma lists, repeatable),
 // Table (off = add no routes); AXIS's own Lanes, Workers, Duplicate (off = no small-packet
 // copies). [Peer] PublicKey, PresharedKey, Endpoint (several = paths, D008), AllowedIPs,
 // PersistentKeepalive. DNS, MTU, Pre/Post hooks belong to whoever brings the interface up.
@@ -75,22 +96,41 @@ static int load_conf(const char *path, conf *cf) {
     if (!f) { perror(path); return -1; }
     struct stat st;
     if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
-    char line[1024];
+    char line[PQ_LINE];
+    pq_identity id={0}; pairing rec={0};
     int sec = 0, ln = 0;
     peer_cfg *p = NULL;
     memset(cf, 0, sizeof *cf);
     cf->dup = 1, cf->workers = -1;
     while (fgets(line, sizeof line, f)) {
         ln++;
+        if (!strchr(line, '\n') && !feof(f)) goto bad;
         if (strchr(line, '#')) *strchr(line, '#') = 0;
         char *t = trim(line), *eq, *k, *v, *sv;
         if (!*t) continue;
-        if (!strcasecmp(t, "[Interface]")) { sec = 1; continue; }
-        if (!strcasecmp(t, "[Peer]")) { if (cf->npeers == 16) goto bad; p = &cf->peer[cf->npeers++], sec = 2; continue; }
+        if (!strcasecmp(t, "[Interface]")) {
+            if (sec) goto bad;
+            sec = 1;
+            continue;
+        }
+        if (!strcasecmp(t, "[Peer]")) {
+            if (!cf->has_priv || cf->npeers == 16 || finish_peer(p, &id, &rec)) goto bad;
+            p = &cf->peer[cf->npeers++], sec = 2;
+            continue;
+        }
         if (!sec || !(eq = strchr(t, '='))) goto bad;
         *eq = 0, k = trim(t), v = trim(eq + 1);
-        if (sec == 1 && !strcasecmp(k, "PrivateKey")) { if (parse_key(v, cf->priv)) goto bad; cf->has_priv = 1; }
-        else if (sec == 1 && !strcasecmp(k, "ListenPort")) cf->port = atoi(v);
+        if (sec == 1 && !strcasecmp(k, "PQIdentity")) {
+            if (cf->has_priv || pq_decode(v, &id, sizeof id)) goto bad;
+            memcpy(cf->priv, id.x, 32);
+            cf->has_priv = 1;
+        } else if (sec == 2 && !strcasecmp(k, "PQPeer")) {
+            if (rec.present || strlen(v) != 64 + 2 * sizeof rec.pair || parse_hex(v, rec.pin, 32) ||
+                pq_decode(v + 64, &rec.pair, sizeof rec.pair))
+                goto bad;
+            rec.present = 1;
+        } else if (sec == 1 && !strcasecmp(k, "ListenPort"))
+            cf->port = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Address"))
             for (char *a = strtok_r(v, ", ", &sv); a; a = strtok_r(NULL, ", ", &sv)) { if (cf->naddr < 8) snprintf(cf->addr[cf->naddr++], 64, "%s", a); }
         else if (sec == 1 && !strcasecmp(k, "Table")) cf->table_off = !strcasecmp(v, "off");
@@ -100,20 +140,32 @@ static int load_conf(const char *path, conf *cf) {
         else if (sec == 1 && !strcasecmp(k, "DataPath")) cf->kernel = !strcasecmp(v, "kernel");
         else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
             fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
-        else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (parse_key(v, p->pub)) goto bad; }
-        else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
+        else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (rec.pub++ || parse_key(v, p->pub)) goto bad; }
+        else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (p->has_psk || parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
         else if (sec == 2 && !strcasecmp(k, "Endpoint")) append(p->eps, sizeof p->eps, v);
         else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) append(p->aips, sizeof p->aips, v);
         else if (sec == 2 && !strcasecmp(k, "PersistentKeepalive")) p->keepalive = strcasecmp(v, "off") ? atoi(v) : 0;
         else goto bad;
     }
+    if (ferror(f) || finish_peer(p, &id, &rec)) goto bad;
+    axis_wipe(&id, sizeof id);
+    axis_wipe(line, sizeof line);
     fclose(f);
     if (cf->has_priv && cf->npeers) return 0;
-    fprintf(stderr, "%s: needs [Interface] PrivateKey and at least one [Peer]\n", path);
+    fprintf(stderr, "%s: needs [Interface] PQIdentity and at least one [Peer]\n", path);
     return -1;
 bad:
-    fprintf(stderr, "%s:%d: cannot parse\n", path, ln);
+    axis_wipe(&id, sizeof id);
+    axis_wipe(line, sizeof line);
+    axis_wipe(cf, sizeof *cf);
+    fprintf(stderr, "%s:%d: invalid configuration or PQ pairing. Use axis init and axis pair\n", path, ln);
     fclose(f);
     return -1;
 }
 
+static int check_profile(const char *path) {
+    conf config;
+    int failed = load_conf(path, &config);
+    axis_wipe(&config, sizeof config);
+    return failed ? 2 : 0;
+}

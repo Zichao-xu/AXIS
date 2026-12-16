@@ -280,6 +280,9 @@ void axis_device_free(axis_device *d) {
 }
 
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep) {
+#ifdef AXIS_MANAGED_PQ
+    if (!psk || !axis_ct_compare(psk, (uint8_t[32]){0}, 32)) return NULL;
+#endif
     if (d->npeers == d->maxpeers || !memcmp(pub, d->id.pub, 32)) return NULL;
     for (size_t i = 0; i < d->npeers; i++)
         if (!memcmp(d->peers[i].hs.pub, pub, 32)) return NULL;

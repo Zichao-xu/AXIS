@@ -279,7 +279,7 @@ static int svc_install(const char *conf_path) {
     char full[MAX_PATH], exe[MAX_PATH], name[128], svc[160], disp[200], cmd[3 * MAX_PATH];
     static conf probe;
     if (!GetFullPathNameA(conf_path, sizeof full, full, NULL) || load_conf(full, &probe)) return 2; // a bad file fails here, not at boot
-    axis_wipe(probe.priv, 32);
+    axis_wipe(&probe, sizeof probe);
     GetModuleFileNameA(NULL, exe, sizeof exe);
     name_of(full, name, sizeof name);
     snprintf(svc, sizeof svc, "AxisTunnel$%s", name), snprintf(disp, sizeof disp, "AXIS Tunnel: %s", name);
@@ -320,6 +320,9 @@ static int svc_uninstall(const char *name) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
+    int result = pq_dispatch(argc, argv);
+    if (result >= 0) return result;
     if (argc == 3 && !_stricmp(argv[1], "show")) return show(argv[2]);
     g_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (argc == 3 && !strcmp(argv[1], "-f")) {

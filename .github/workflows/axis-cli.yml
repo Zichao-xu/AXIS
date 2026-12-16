@@ -24,6 +24,7 @@ jobs:
         run: |
           make -C core -j2 linux-x86
           (cd app && go build -o ../core/build/x86/axis .)
+          python3 app/pairing_test.py core/build/x86/axis
           sudo bash app/traffic.sh core/build/x86/axis
           sudo python3 app/actions_test.py core/build/x86/axis
   terminal:
@@ -38,5 +39,6 @@ jobs:
           brew list openssl@3 >/dev/null || brew install openssl@3
           make -C core -j2 build/axis-tun
           (cd app && go build -o ../core/build/axis .)
+          python3 app/pairing_test.py core/build/axis
           sudo /usr/bin/python3 app/smoke.py core/build/axis
           sudo /usr/bin/python3 app/actions_test.py core/build/axis

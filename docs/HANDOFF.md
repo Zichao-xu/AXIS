@@ -6,6 +6,14 @@ AXIS is the connection core; products are built around it. The first use is repl
 
 AXIS is kernel-driven: the kernel data path is the main line on every platform. The owner decided on 2026-12-12 to build kernel data paths now rather than after the protocol freeze ([D009](kb/decisions/D009-linux-kernel-data-path.md) Linux, [D010](kb/decisions/D010-windows-kernel-data-path.md) Windows, [D012](kb/decisions/D012-shared-kernel-core.md) one kernel core and the macOS kext); the handshake stays in userspace (`axis-tun`, [D011](kb/decisions/D011-kernel-control-interface.md)). The userspace data path is the reference implementation and the fallback until each platform's kernel path is accepted on real devices (wording settled by the owner, 2026-12-14). Mesh (discovery, traversal, relays) and App come after.
 
+## Standalone PQ pairing (2026-12-17, codex/axis-cli)
+
+CLI and TUI use a matching sibling engine. This branch reuses the ML-DSA-44 glue from codex/pq-auth. Standalone devices pin each other's public cards through independent fingerprint comparison. One party signs both identities and two independent ML-KEM-768 envelopes for a fresh root. The engine verifies the pin and signature, decrypts its own envelope and binds the signed record to the v2 PSK with the existing KDF. Optional extra PSKs mix in afterwards. The v2 packet layout and kernel interface are unchanged. See [pairing and migration](../app/README.md#manage-a-local-profile). Upgrade installed service binaries too. The general-purpose library and reference vectors retain their original modes.
+
+Local checks passed on macOS arm64 and Linux arm64 VM. Six core suites including ML-DSA interop, Go race tests and vet, 45 offline checks per OS, cross-OS pair import, live PTY menu tests, macOS utun handshake, Linux temporary systemd service, bidirectional TUN traffic (6/6), namespace tests (userspace 2/2, mixed 5/5, kernel 5/5) and both status paths passed. ProVerif returned true for both v2 authentication queries with DH_BROKEN and PSK. This assumes a private PSK and does not model enrollment. The offline checks run in terminal CI.
+
+All six desktop CLI and engine targets built. Windows on both architectures, Intel macOS, Linux x86-64 and physical routers still need runtime acceptance. OpenWrt and launchd templates were syntax checked only. Linux builds retain a signedness warning in CMSG_NXTHDR. No production deployment or published release. Review the enrollment construction before production use.
+
 ## AXIS packaging (2026-12-16, codex/axis-cli)
 
 Use AXIS for product display, `axis` for the user command and `axis-tun` for the existing engine and service. Tagged builds inject the release tag into `axis version`. The six primary ZIPs include both programs. Compatibility downloads and service identifiers stay unchanged.

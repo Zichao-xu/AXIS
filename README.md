@@ -2,7 +2,7 @@
 
 AXIS is an embeddable encrypted IP tunnel. It carries IP packets over UDP, combines X25519 and ML-KEM-768 to establish session keys, and protects traffic with AES-256-GCM.
 
-Configure each peer with the other’s public key and allowed IP ranges. Give the initiating peer an endpoint, then send packets through the tunnel interface. AXIS handles handshakes, key rotation, and endpoint roaming.
+For standalone use, [pair the devices](app/README.md#manage-a-local-profile) with ML-DSA-44 signed identity cards and ML-KEM-768, then set allowed IP ranges. Legacy profiles require re-enrollment. Give the initiating peer an endpoint, then send packets through the tunnel interface. AXIS handles handshakes, key rotation, and endpoint roaming.
 
 **The connection is the invariant. Machines and paths are variables.**
 

@@ -105,3 +105,7 @@ void axis_kdf(uint8_t *o1, uint8_t *o2, uint8_t *o3, const uint8_t ck[AXIS_HASH_
     }
     axis_wipe(t, sizeof t), axis_wipe(prev, sizeof prev);
 }
+
+void axis_sha3(uint8_t out[32], const uint8_t *data, size_t len) {
+    axis_mlk_sha3_256(out, data, len);
+}

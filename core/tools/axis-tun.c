@@ -11,15 +11,12 @@
 //   axis-tun genkey FILE      # new identity: private key to FILE (0600), prints the public key
 //   axis-tun pubkey FILE      # prints the public key of FILE
 //   axis-tun show IFACE       # live state of a running tunnel (like `wg show`)
-//   axis-tun -f CONF          # configuration in wg-quick's format (see load_conf), or the flags:
-//   axis-tun -k FILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSK_FILE]
-//            [-l PORT] [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP
-//     HOST may be [IPv6]; sockets are dual-stack. -L: always "under load" (forces cookies).
-//     -j / -c: lanes / crypto workers (default from the core count). -A: persistent keepalive.
+//   axis-tun -f CONF          # signed offline pairing, see pair.h
+//     -L forces cookies. Use Lanes, Workers and PersistentKeepalive in the profile.
 //     Each PREFIX other than a default route gets a route into the tunnel unless one exists
 //     (the LAN we are on keeps its own). The first HOST is looked up again while handshakes
 //     stall. Several HOST:PORT are paths to the peer (D008): probed, and traffic moves off one
-//     that goes down; small packets also go on a second live path unless -d.
+//     that goes down; small packets also go on a second live path unless Duplicate is off.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -496,48 +493,6 @@ static void udp_send(tun_ctx *c, txjob *j, int s, const struct sockaddr_in6 *to,
 // keys and control (shared)
 // ---------------------------------------------------------------------------------------
 #include "conf.h"
-
-static void load_hex(const char *path, uint8_t *out, size_t n) {
-    FILE *f = fopen(path, "r");
-    if (!f) die(path);
-    char s[256] = {0};
-    if (!fgets(s, sizeof s, f)) die("read key");
-    fclose(f);
-    if (parse_hex(s, out, n)) { fprintf(stderr, "%s must hold %zu hex chars\n", path, 2 * n); exit(1); }
-    axis_wipe(s, sizeof s);
-}
-
-static void print_hex(const uint8_t *p, size_t n) {
-    for (size_t i = 0; i < n; i++) printf("%02x", p[i]);
-    printf("\n");
-}
-
-// new identity: the private key goes only to the file, the public key to stdout
-static int genkey(const char *path) {
-    axis_identity id;
-    if (axis_identity_generate(&id)) die("randomness");
-    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) die(path);
-    char h[66];
-    for (int i = 0; i < 32; i++) snprintf(h + 2 * i, 3, "%02x", id.priv[i]);
-    h[64] = '\n';
-    if (write(fd, h, 65) != 65) die("write key");
-    close(fd);
-    axis_wipe(h, sizeof h);
-    print_hex(id.pub, 32);
-    axis_wipe(&id, sizeof id);
-    return 0;
-}
-
-static int pubkey(const char *path) {
-    uint8_t priv[32];
-    axis_identity id;
-    load_hex(path, priv, 32);
-    if (axis_identity_init(&id, priv)) die("bad key");
-    print_hex(id.pub, 32);
-    axis_wipe(priv, 32), axis_wipe(&id, sizeof id);
-    return 0;
-}
 
 static uint64_t now_ns(void) {
     struct timespec t;
@@ -1082,57 +1037,29 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
 #endif
 
 int main(int argc, char **argv) {
-    if (argc == 3 && !strcmp(argv[1], "genkey")) return genkey(argv[2]);
-    if (argc == 3 && !strcmp(argv[1], "pubkey")) return pubkey(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
+    int result = pq_dispatch(argc, argv);
+    if (result >= 0) return result;
     if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     static tun_ctx c;
     static conf cf;
-    const char *keyf = NULL, *addr = NULL, *paddr = NULL, *pskf = NULL, *conff = NULL, *peers[16];
+    const char *conff = NULL, *addr = NULL, *paddr = NULL;
     char *routes[64];
-    int nr = 0, opt, np = 0, keepalive = 0, dup = 1;
-    int kernel_mode = 0;
-    while ((opt = getopt(argc, argv, "f:k:K:s:l:a:P:Ldj:c:A:M:")) != -1) {
-        if (opt == 'M') { kernel_mode = !strcmp(optarg, "kernel"); continue; }
-        if (opt == 'f') conff = optarg;
-        else if (opt == 'k') keyf = optarg;
-        else if (opt == 'K' && np < 16) peers[np++] = optarg;
-        else if (opt == 's') pskf = optarg;
-        else if (opt == 'l') cf.port = atoi(optarg);
-        else if (opt == 'a') addr = optarg;
-        else if (opt == 'P') paddr = optarg;
+    int nr = 0, opt, np, kernel_mode = 0;
+    while ((opt = getopt(argc, argv, "f:LM:")) != -1) {
+        if (opt == 'M') kernel_mode = !strcmp(optarg, "kernel");
         else if (opt == 'L') c.force_load = 1;
-        else if (opt == 'd') dup = 0;
-        else if (opt == 'j') cf.lanes = atoi(optarg);
-        else if (opt == 'c') cf.workers = atoi(optarg) + 1; // + 1: 0 means "not given" until below
-        else if (opt == 'A') keepalive = atoi(optarg);
-    }
-    if (conff) {
-        if (load_conf(conff, &cf)) return 2;
-    } else if (keyf && np && addr && paddr) { // the flags, turned into the same configuration
-        cf.workers--, cf.dup = dup, cf.npeers = np;
-        load_hex(keyf, cf.priv, 32);
-        uint8_t psk[32];
-        if (pskf) load_hex(pskf, psk, 32);
-        for (int i = 0; i < np; i++) { // PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX,...]
-            peer_cfg *pc = &cf.peer[i];
-            char spec[256];
-            snprintf(spec, sizeof spec, "%s", peers[i]);
-            char *eq = strchr(spec, '='), *at = strchr(spec, '@');
-            if (eq) *eq++ = 0;
-            if (at) *at++ = 0;
-            if (strlen(spec) != 64 || parse_hex(spec, pc->pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
-            if (pskf) memcpy(pc->psk, psk, 32), pc->has_psk = 1;
-            snprintf(pc->eps, sizeof pc->eps, "%s", at ? at : "");
-            snprintf(pc->aips, sizeof pc->aips, "%s", eq ? eq : np == 1 ? "0.0.0.0/0,::/0" : ""); // the only peer: everything
-            pc->keepalive = keepalive;
+        else if (opt == 'f' && !conff) conff = optarg;
+        else {
+            fprintf(stderr, "AXIS: use a paired profile with -f. Raw key flags are disabled.\n");
+            return 2;
         }
-        axis_wipe(psk, 32);
-    } else {
-        fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE | show IFACE | -f CONF |\n"
-                        "       -k KEYFILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT]\n"
-                        "       [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n");
+    }
+    if (!conff || optind != argc) {
+        fprintf(stderr, "usage: axis-tun -f PROFILE [-M kernel] [-L] | show IFACE | init FILE | pair PROFILE CARD OUTPUT\n");
         return 2;
     }
+    if (load_conf(conff, &cf)) return 2;
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
     cf.kernel |= kernel_mode;

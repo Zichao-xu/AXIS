@@ -18,6 +18,8 @@ def query(name):
 with tempfile.TemporaryDirectory() as tmp:
     keys = [Path(tmp, str(i)) for i in range(2)]
     pubs = [sp.check_output([exe, "genkey", k]).decode().strip() for k in keys]
+    pair = Path(tmp, "pair")
+    sp.check_call([exe, "pair", keys[0], str(keys[1])+".pub", pair])
     socks = [socket.socket(type=socket.SOCK_DGRAM) for k in keys]
     for s in socks:
         s.bind(("127.0.0.1", 0))
@@ -26,13 +28,16 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         for i, key in enumerate(keys):
             cfg = Path(tmp, f"ax{Path(tmp).name[-6:]}{i}.conf")
+            keytext,pin,record = sp.check_output([exe, "pq-import", key, str(keys[1-i])+".pub", pair], text=True).splitlines()
+            assert keytext == pubs[1-i]
             cfg.write_text(f"""[Interface]
-PrivateKey = {key.read_text().strip()}
+PQIdentity = {key.read_text().strip()}
 ListenPort = {ports[i]}
 Table = off
 DataPath = {"kernel" if i else "userspace"}
 [Peer]
 PublicKey = {pubs[1-i]}
+PQPeer = {pin}{record}
 AllowedIPs = 192.0.2.1/32
 Endpoint = 127.0.0.1:{ports[1-i]}
 PersistentKeepalive = 1

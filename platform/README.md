@@ -46,16 +46,16 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 
 | File | Installs as | Purpose |
 | --- | --- | --- |
-| [`openwrt/axis.init`](openwrt/axis.init) | `/etc/init.d/axis` | procd service, respawned on exit |
+| [`openwrt/axis.init`](openwrt/axis.init) | `/etc/init.d/axis` | procd service using `/etc/axis/axis0.conf` |
 | [`openwrt/firewall.sh`](openwrt/firewall.sh) | run once | zone `axis`, forwarding to lan and wan, inbound UDP port |
-| [`macos/axis-tun.plist`](macos/axis-tun.plist) | `/Library/LaunchDaemons/com.adams.axis-tun.plist` | launchd daemon, restarted on exit, log `/var/log/axis-tun.log` |
-| [`axis.conf.example`](axis.conf.example) | `/etc/axis/axis0.conf` (0600) | configuration for `axis up -f`, in wg-quick's format |
+| [`macos/axis-tun.plist`](macos/axis-tun.plist) | `/Library/LaunchDaemons/com.adams.axis-tun.plist` | launchd daemon using `/usr/local/etc/axis/axis0.conf`, log `/var/log/axis-tun.log` |
+| [`axis.conf.example`](axis.conf.example) | `/etc/axis/axis0.conf` (0600) | paired profile for `axis up -f` |
 
 ## Interface to a host application
 
 `axis-tun` follows WireGuard's split between the tunnel and whoever owns the host's network:
 
-- **Configuration**: `axis up -f FILE` starts the engine, which reads wg-quick's format (`[Interface]`, `[Peer]`). AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
+- **Configuration**: `axis up -f FILE` starts the engine, which validates [signed pairs](../app/README.md#manage-a-local-profile) in `[Interface]` and `[Peer]` sections. AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
 - **Data path**: `DataPath = kernel` hands the data path to the platform's kernel path (module, driver or kext) and keeps the handshake, timers and path set in `axis-tun`; without it, `axis-tun` carries packets itself (the fallback).
 - **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
 - **State**. Run `axis show IFACE` as root on Linux or macOS. Both data paths listen on `/var/run/axis/IFACE.sock`. Run `axis show NAME` as an administrator on Windows, using the configuration filename without its directory or `.conf` suffix. The foreground process and service use the local named pipe `\\.\pipe\axis\NAME` (Administrators and SYSTEM).
