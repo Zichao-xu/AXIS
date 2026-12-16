@@ -103,13 +103,19 @@ static int load_conf_mode(const char *path, conf *cf, int managed) {
         else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
             fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (parse_key(v, p->pub)) goto bad; }
-        else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
+        else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (p->has_psk || parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
         else if (sec == 2 && !strcasecmp(k, "Endpoint")) { if (append(p->eps, sizeof p->eps, v)) goto bad; }
         else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) { if (append(p->aips, sizeof p->aips, v)) goto bad; }
         else if (sec == 2 && !strcasecmp(k, "PersistentKeepalive")) p->keepalive = strcasecmp(v, "off") ? atoi(v) : 0;
         else goto bad;
     }
     fclose(f);
+    for (int i = 0; i < cf->npeers; i++) {
+        if (!cf->peer[i].has_psk) {
+            fprintf(stderr, "%s: each peer needs its own nonzero PresharedKey\n", path);
+            return -1;
+        }
+    }
     if (cf->has_priv && (managed ? !cf->npeers : cf->npeers)) return 0;
     if (managed) { fprintf(stderr, "%s: managed mode needs a private key and no static peers\n", path); return -1; }
     fprintf(stderr, "%s: needs [Interface] PrivateKey and at least one [Peer]\n", path);

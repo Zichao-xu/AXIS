@@ -1,17 +1,17 @@
-# 审阅指南（AXIS v1 核心，2026-12-11）
+# 审阅指南（AXIS v3）
 
-AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量子混合握手，数据面支持多核。目前只有核心，没有 NAT 穿透、中继和配置分发。
+AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量子握手，数据面支持多核。目前只有核心，没有 NAT 穿透、中继和配置分发。
 
 ## 从哪里读
 
 | 顺序 | 文件 | 内容 |
 |---|---|---|
-| 1 | `docs/spec/axis-v2.md` | 协议规范，也是审阅的基准，约 300 行 |
+| 1 | `docs/spec/axis-v3.md` | 协议规范，也是审阅的基准，约 300 行 |
 | 2 | `docs/kb/decisions/D005-handshake-organization-proposal.md` | 握手为什么是 3 条消息、无状态响应方，以及形式化验证的结果 |
 | 3 | `docs/kb/decisions/D006-*.md`, `D007-*.md` | 按车道的计数器、自适应多核数据面 |
 | 4 | `core/src/handshake.c`（255 行）、`device.c`（约 420 行）、`dataplane.c`、`allowedips.c` | 核心实现 |
 | 5 | `core/tools/axis-tun.c`、`core/tools/pipe.h` | 隧道工具与多线程流水线 |
-| 6 | `formal/axis_hs3.pvm` | ProVerif 模型（`formal/run.sh` 跑全部场景） |
+| 6 | `formal/axis_v3.pvm` | ProVerif 模型（`formal/run.sh` 跑全部场景） |
 
 构建与测试：`cd core && make test`。macOS（AArch64）、Linux AArch64、Linux x86_64 均可（Linux 需 `libssl-dev`；OpenSSL < 3.5 时跳过 ML-KEM 互通）。会跑 AEAD 与 OpenSSL 互通、TSO/GRO、握手篡改、设备层 19 个网络场景（含双线程竞争），并逐字节核对测试向量。
 
@@ -19,7 +19,7 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 
 **协议与密码**
 1. 握手链（规范 §6）：有没有哪个字段没进 transcript？biscuit 的 AD 是 `sidr || sidi`，CONF 里的 `sidi`、`sidr` 进入了 ck5，这样够吗？
-2. 无状态响应方：`eR = HMAC(bkey, "axis eph" || no)`。biscuit 密钥泄露后，最长 4 分钟内的会话没有前向保密，ProVerif 已证实这一点。这个窗口能不能接受？
+2. Can recorded traffic be recovered if both the pair secret and a retained biscuit key leak? Check the negative control in the v3 model.
 3. CONF 重传时，响应方不做公钥运算、直接重发确认（§8.3）。这条路径会不会被利用来探测或放大流量？
 4. COOKIE 回复的 nonce 是一个从随机值开始的递增计数器，AES-GCM，密钥由响应方公钥派生。不同进程（重启后）之间会不会出现 nonce 重复？
 5. 车道号放在计数器的高 8 位（§9.1）。nonce 唯一性、窗口宽度（4096 位）、接收端并行乱序提交，这三者放在一起是否成立？
@@ -46,7 +46,7 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 
 ## 已知、不必重复报告的
 
-- 认证只依赖经典的 X25519：它被实时攻破、又没有配 PSK 时，攻击者能冒充对端。这是有意的取舍，见 D005。
+- Review authenticated enrollment separately. Disclosure of a pair secret permits impersonation. Both provisioning and session establishment rely on ML-KEM.
 - 只有 ProVerif 符号模型的证明，没有计算模型（CryptoVerif）的证明。
 - 新会话的第一个数据包要等 2 个 RTT（为了前向保密，§8.3）。
 - 允许地址表是线性扫描，只适合几十个对端。

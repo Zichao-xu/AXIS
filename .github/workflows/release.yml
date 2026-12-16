@@ -71,7 +71,7 @@ jobs:
       - run: apk add --no-cache build-base linux-headers openssl-dev openssl-libs-static git
       - uses: actions/checkout@v5
       - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static" CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
-      - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-v2-vectors.txt
+      - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-v3-vectors.txt
       - name: split debug symbols
         run: |
           objcopy --only-keep-debug core/build/x86/axis-tun axis-tun-linux-amd64.debug

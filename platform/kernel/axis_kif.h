@@ -13,7 +13,7 @@ typedef unsigned __int8 axis_u8; typedef unsigned __int16 axis_u16; typedef unsi
 typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; typedef uint64_t axis_u64;
 #endif
 
-#define AXIS_KIF_VERSION 1
+#define AXIS_KIF_VERSION 2
 #define AXIS_KIF_AIPS 16
 #define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1224 bytes at most */
 
@@ -24,7 +24,8 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 #define AXIS_KIF_GETOPT(cmd, peer) ((int)((cmd) | (peer) << 8))
 
 /* down: service to kernel */
-enum { AXIS_KIF_SET_DEV = 1, AXIS_KIF_SET_PEER, AXIS_KIF_ADD_KEY, AXIS_KIF_SET_TX, AXIS_KIF_DEL_KEY, AXIS_KIF_SEND,
+/* Retire SET_DEV 1. Old drivers ignored the version field. Command 8 is reserved for peer edits. */
+enum { AXIS_KIF_SET_DEV = 9, AXIS_KIF_SET_PEER = 2, AXIS_KIF_ADD_KEY, AXIS_KIF_SET_TX, AXIS_KIF_DEL_KEY, AXIS_KIF_SEND,
        AXIS_KIF_GET_PEER, AXIS_KIF_EDIT_PEER };
 /* up: kernel to service */
 enum { AXIS_KIF_EV_RAW = 1, AXIS_KIF_EV_FRAME, AXIS_KIF_EV_KEY_USED, AXIS_KIF_EV_ROAM };

@@ -7,8 +7,8 @@
 #   make win-arm64    build/arm64/axis-tun.exe: the same for Windows ARM64 (D012; zig)
 #   make linux-x86    x86_64 Linux tunnel binary into build/x86 (CI release, lab scripts)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
-INC := -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod
-SRC := src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c
+INC := -DAXIS_MANAGED_PQ -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod
+SRC := src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/dataplane.c src/offload.c src/pq.c src/handshake.c src/device.c
 ASM_PQ := src/pq_asm.S
 ASM_MAC := $(wildcard arch/aarch64/*-ios64.S)
 ASM_LINUX := $(wildcard arch/aarch64/*-linux64.S)
@@ -86,7 +86,7 @@ $(OUT)/test_kif: tests/test_kif.c tools/conf.h ../platform/kernel/axis_kif.h ../
 
 $(OUT)/test_auth: src/auth.c include/axis/auth.h tests/test_auth.c $(NATIVE)
 	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) -DAXIS_MANAGED_PQ -I../third_party/mldsa-native/mldsa $(SSL_INC) -o $@ src/auth.c tests/test_auth.c $(NATIVE) $(SSL_LIB)
+	$(CC) $(CFLAGS) $(INC) -I../third_party/mldsa-native/mldsa $(SSL_INC) -o $@ src/auth.c tests/test_auth.c $(NATIVE) $(SSL_LIB)
 
 test: $(OUT)/test_auth $(OUT)/test_kif $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
 	$(OUT)/test_auth
@@ -95,7 +95,7 @@ test: $(OUT)/test_auth $(OUT)/test_kif $(OUT)/test_core $(OUT)/test_offload $(OU
 	$(OUT)/test_offload
 	$(OUT)/test_hs
 	$(OUT)/test_device
-	$(OUT)/test_vectors ../docs/spec/axis-v2-vectors.txt
+	$(OUT)/test_vectors ../docs/spec/axis-v3-vectors.txt
 
 clean:
 	rm -rf $(OUT)
@@ -108,12 +108,12 @@ build/win/%.obj: arch/x86_64/%.asm
 	@mkdir -p build/win
 	nasm -f win64 -Iarch/x86_64/ -o $@ $<
 build/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h $(SRC) $(WIN_OBJ)
-	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 # Windows ARM64 (D012): the same service, the OpenSSL win64-flavour AArch64 assembly (GNU syntax, COFF)
 WIN_ARM_ASM := $(wildcard arch/aarch64/*-win64.S)
 build/arm64/axis-tun.exe: tools/axis-tun-win.c tools/kmode_core.h tools/conf.h ../platform/kernel/axis_kif.h ../platform/kernel/kprefix.h $(SRC) $(WIN_ARM_ASM)
 	@mkdir -p build/arm64
-	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/x25519.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 win: build/axis-tun.exe
 win-arm64: build/arm64/axis-tun.exe
 .PHONY: win win-arm64

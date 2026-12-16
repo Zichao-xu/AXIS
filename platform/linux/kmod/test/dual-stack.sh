@@ -22,6 +22,8 @@ ip link add va netns "$a" type veth peer vb netns "$b"
 pa=$($X genkey "$tmp/$a.key")
 pb=$($X genkey "$tmp/$b.key")
 pc=$($X genkey "$tmp/passive.key")
+pair=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+passive=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
 start() {
     local n=$1 dev=$2 i=$3 j=$4 pub=$5 mode=$6
     ip -n "$n" link set lo up
@@ -45,6 +47,7 @@ Address = 10.77.0.$i/32, fd00:77::$i/128
 DataPath = $mode
 [Peer]
 PublicKey = $pub
+PresharedKey = $pair
 Endpoint = $ep
 AllowedIPs = 10.77.0.$j/32, fd00:77::$j/128, fd00:78::/65, 10.78.0.0/16, ::/0, 0.0.0.0/0
 CONF
@@ -52,6 +55,7 @@ CONF
         cat >>"$tmp/$n.conf" <<CONF
 [Peer]
 PublicKey = $pc
+PresharedKey = $passive
 AllowedIPs = fd00:78::3/128, 10.78.0.3/32
 CONF
     fi

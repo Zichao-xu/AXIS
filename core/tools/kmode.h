@@ -159,7 +159,11 @@ static int kmode_run(tun_ctx *c, const char *name, int port, const char *addr, c
     uint16_t lport = (uint16_t)(port ? port : 51820);
     struct sigaction sa = { .sa_handler = on_sig };
     sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL); // the loop ends and removes the device
-    if (km_open(&t, name, ifn, sizeof c->ifn, lport)) die("SET_DEV (listening port in use?)");
+    int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);
+    if (open_err) {
+        errno = -open_err;
+        die("Cannot start tunnel. Check the AXIS v3 driver and listening port");
+    }
     if (km_configure(&k)) { km_close(&t); fprintf(stderr, "axis-tun: cannot install kernel peer prefixes\n"); return 1; }
     c->port = lport;
     if (paddr) configure(ifn, addr, paddr);

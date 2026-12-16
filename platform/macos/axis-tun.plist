@@ -7,6 +7,7 @@
 	<array>
 		<string>/usr/local/sbin/axis-tun</string>
 		<string>-k</string><string>/usr/local/etc/axis/mac.key</string>
+		<string>-s</string><string>/usr/local/etc/axis/peer.psk</string>
 		<string>-K</string><string>PEER_PUBLIC_KEY@HOST:51830=10.90.0.1/32,192.168.1.0/24</string>
 		<string>-A</string><string>25</string>
 		<string>-a</string><string>10.90.0.2</string>

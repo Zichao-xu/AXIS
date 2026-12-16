@@ -10,8 +10,8 @@ Address = 10.90.0.2/32        # optional; without it the caller configures the i
 # Duplicate = off             # AXIS: no second copy of small packets on another path
 
 [Peer]
-PublicKey = <the peer's public key>
-# PresharedKey = <optional>
+PublicKey = <the peer's node ID>
+PresharedKey = <required unique secret for this pair>
 Endpoint = vpn.example.net:51820          # several, comma-separated, are paths (D008)
 AllowedIPs = 10.90.0.1/32, 192.0.2.0/24   # routed into the tunnel unless Table = off
 PersistentKeepalive = 25

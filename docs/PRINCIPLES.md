@@ -2,7 +2,7 @@
 
 > **连接是不变量，机器和路径是变量。**
 >
-> 两点之间的安全连接，不论两端是 4 核路由器还是 32 核服务器，不论路径的 MTU、NAT 怎样，也不论将来哪一种数学假设倒下，都保持同一个形状、同一份保证。机器的形态只影响它跑得多快，不影响连接是什么。
+> 两点之间的安全连接，AXIS keeps the same connection guarantees across machines and paths within the security assumptions of its wire version.机器的形态只影响它跑得多快，不影响连接是什么。
 
 WireGuard 的判断是：隧道应该小到能被一个人读完，加密身份就是路由。AXIS 继承这个判断，并往前多走一步：**连接的形态不应由机器的形态、路径的形态、时代的密码学决定。**下面每一条原则都是这句话的展开，并且都附一个可以检查的判据。
 
@@ -18,9 +18,9 @@ WireGuard 的判断是：隧道应该小到能被一个人读完，加密身份�
 
 ## 二、保证不随时代变
 
-**3. 单一假设倒下不足以失密。** 会话密钥同时依赖 X25519 和 ML-KEM-768，任何一个被攻破，保密性仍然成立。
-- 判据：形式化模型里，"X25519 被攻破"和"ML-KEM 被攻破"两个场景都必须证明安全。
-- 未达成：认证目前只依赖 X25519。这是 v1 已知的缺口，不是设计目标。
+**3. Post-quantum key establishment and mandatory pair authentication.** Use fresh ML-KEM-768 for each handshake and authenticate it with a unique 256-bit secret per pair. Reject missing secrets and earlier wire versions. Keep signatures in enrollment.
+- Verify both directions of confidentiality and authentication, including secrecy after later disclosure of the pair secret once ephemeral and biscuit keys are erased.
+- Accepted trade-off (2026-12-17). Enrollment and transport both use ML-KEM. If it fails, recorded envelopes and handshakes can expose past sessions. Keep that negative control in the model.
 
 **4. 不协商。** 一个版本，一套算法。要改变，就换版本字节和构造字符串，不在线上谈判。
 - 判据：协议里没有任何"选择算法"或"能力声明"的字段。
@@ -59,7 +59,7 @@ WireGuard 的判断是：隧道应该小到能被一个人读完，加密身份�
 
 ---
 
-## 现状对照（2026-12-11，第一次减法之后）
+## Historical comparison (2026-12-11, before v3)
 
 | 原则 | 现状 | 差距 |
 |---|---|---|

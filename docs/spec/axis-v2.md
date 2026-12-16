@@ -1,5 +1,7 @@
 # AXIS v2 核心协议规范
 
+> Historical specification. Current builds implement [v3](axis-v3.md).
+
 状态：v2 草案，与 `core/` 的实现逐项一致（2026-12-12）。决策依据见 D001–D008。测试向量：`axis-v2-vectors.txt`（`make test` 逐字节核对）。v2 相对 v1：版本字节 2，新增路径集合、控制帧和 RESET（D008）。
 
 本文是协议的唯一完整描述：一个实现只要照本文和测试向量做，就应能与 `core/` 互通。设计理由不在这里重复，见各决策文件。

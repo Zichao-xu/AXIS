@@ -1,5 +1,13 @@
 # AXIS handoff
 
+## AXIS wire v3 (2026-12-17, codex/pq-auth)
+
+The owner approved revising principle 3 after reviewing loss of the independent classical fallback. Read [the v3 specification](spec/axis-v3.md) first. This supersedes the v2 assumptions below. Pairing and transport both depend on ML-KEM-768. With recorded envelopes and traffic, breaking that KEM can defeat both. The v3 model reproduces that failure. No new out-of-band secret is required. Use a distinct pair key for each peer and re-enroll all endpoints. Replace kernel drivers with the matching version. Old SET_DEV ignored the version field so command 9 now replaces command 1. The two AXIS branches share identical handshake source, model and vectors.
+
+The three messages are 1224/1188/132 bytes. The final tag binds both IDs and the ephemeral exchange. The responder tries the configured pairs after checking the sealed state. Work scales with configured peers. The core rejects missing, zero and locally reused pair keys. The old curve implementation and its field arithmetic have been removed. The previous model and specification remain historical. All 12 ProVerif checks across seven scenarios gave expected results including attacks in the negative controls. These are symbolic checks of the handshake only.
+
+Seven core suites passed. Native Mesh uses format 4 and peer=2 provisioning. The managed static engine requires a separate PresharedKey per peer. The single-peer flag path requires -s. Linux arm64 VM tests passed dual-stack traffic, restart, ownership checks, three-member LAN and seven WAN scenarios. One initial mapping run observed another handshake. Retests passed without relaxing the assertion. Cause remains unconfirmed. See Mesh HANDOFF.md. Independent review, physical networks and hardware testing remain open. No deployment or release.
+
 ## Managed PQ authentication experiment (2026-12-17, codex/pq-auth)
 
 The Mesh build sets AXIS_MANAGED_PQ on the core and tunnel tool. Every

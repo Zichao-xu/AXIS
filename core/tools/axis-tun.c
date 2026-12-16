@@ -1,4 +1,4 @@
-// axis-tun: AXIS tunnel (spec docs/spec/axis-v2.md) over the device layer: one identity, peers
+// axis-tun: AXIS tunnel (spec docs/spec/axis-v3.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
 //
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->
@@ -12,7 +12,7 @@
 //   axis-tun pubkey FILE      # prints the public key of FILE
 //   axis-tun show IFACE       # live state of a running tunnel (like `wg show`)
 //   axis-tun -f CONF          # configuration in wg-quick's format (see load_conf), or the flags:
-//   axis-tun -k FILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSK_FILE]
+//   axis-tun -k FILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] -s PAIR_SECRET_FILE
 //            [-l PORT] [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP
 //     HOST may be [IPv6]; sockets are dual-stack. -L: always "under load" (forces cookies).
 //     -j / -c: lanes / crypto workers (default from the core count). -A: persistent keepalive.
@@ -564,7 +564,7 @@ static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 a
 }
 
 // WireGuard's UAPI "get" (wireguard.com/xplatform), read-only: the same keys without the
-// private key, protocol_version=2, and the paths (D008) as path_endpoint / _state / _rtt_usec
+// private key, protocol_version=3, and the paths (D008) as path_endpoint / _state / _rtt_usec
 #ifdef __linux__
 static int live_request(tun_ctx *c, FILE *in);
 #endif
@@ -753,7 +753,10 @@ static uint64_t handshake_capacity(void) {
     uint8_t m1[AXIS_HS1_LEN], m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
     axis_session_keys k;
     if (axis_identity_generate(&a) || axis_identity_generate(&b)) die("randomness");
-    axis_peer_init(&pa, &a, b.pub, NULL), axis_peer_init(&pb, &b, a.pub, NULL);
+    uint8_t pair[32];
+    if (axis_randombytes(pair, sizeof pair) || axis_peer_init(&pa, &a, b.pub, pair) ||
+        axis_peer_init(&pb, &b, a.pub, pair)) die("handshake calibration");
+    axis_wipe(pair, sizeof pair);
     axis_biscuits_rotate(&bis, 1);
     uint64_t best = UINT64_MAX;
     for (int i = 0; i < 5; i++) {
@@ -764,7 +767,8 @@ static uint64_t handshake_capacity(void) {
         uint64_t t1 = pipe_ns();
         axis_hs2_consume(&a, &pa, m2, sizeof m2, m3, &k);
         uint64_t t2 = pipe_ns();
-        if (!axis_hs3_open(&b, &bis, m3, sizeof m3, &h)) axis_hs3_finish(&b, &pb, &h, &k);
+        if (!axis_hs3_open(&b, &bis, m3, sizeof m3, &h)) axis_hs3_finish(&pb, &h, &k);
+        axis_wipe(&h, sizeof h);
         uint64_t t = (t1 - t0) + (pipe_ns() - t2);
         if (t < best) best = t;
     }
@@ -1150,11 +1154,11 @@ int main(int argc, char **argv) {
     }
     if (conff) {
         if (load_conf_mode(conff, &cf, c.managed)) return 2;
-    } else if (keyf && np && addr && paddr) { // the flags, turned into the same configuration
+    } else if (keyf && pskf && np == 1 && addr && paddr) { // the flags, turned into the same configuration
         cf.workers--, cf.dup = dup, cf.npeers = np;
         load_hex(keyf, cf.priv, 32);
         uint8_t psk[32];
-        if (pskf) load_hex(pskf, psk, 32);
+        load_hex(pskf, psk, 32);
         for (int i = 0; i < np; i++) { // PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX,...]
             peer_cfg *pc = &cf.peer[i];
             char spec[sizeof pc->eps + sizeof pc->aips + 66];
@@ -1164,7 +1168,7 @@ int main(int argc, char **argv) {
             if (eq) *eq++ = 0;
             if (at) *at++ = 0;
             if (strlen(spec) != 64 || parse_hex(spec, pc->pub, 32)) { fprintf(stderr, "peer %d: public key must be 64 hex chars\n", i); return 2; }
-            if (pskf) memcpy(pc->psk, psk, 32), pc->has_psk = 1;
+            memcpy(pc->psk, psk, 32), pc->has_psk = 1;
             if ((eq && strlen(eq) >= sizeof pc->aips) || (at && strlen(at) >= sizeof pc->eps)) return 2;
             snprintf(pc->eps, sizeof pc->eps, "%s", at ? at : "");
             snprintf(pc->aips, sizeof pc->aips, "%s", eq ? eq : np == 1 ? "0.0.0.0/0,::/0" : ""); // the only peer: everything
@@ -1173,7 +1177,7 @@ int main(int argc, char **argv) {
         axis_wipe(psk, 32);
     } else {
         fprintf(stderr, "usage: axis-tun genkey FILE | pubkey FILE | show IFACE | [-R] -f CONF |\n"
-                        "       -k KEYFILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] [-K ...] [-s PSKFILE] [-l PORT]\n"
+                        "       -k KEYFILE -K PUB[@HOST:PORT[,HOST:PORT...]][=PREFIX[,PREFIX...]] -s PAIR_SECRET_FILE [-l PORT]\n"
                         "       [-L] [-d] [-j LANES] [-c WORKERS] [-A SECONDS] -a LOCAL_IP -P PEER_IP\n");
         return 2;
     }
@@ -1203,7 +1207,7 @@ int main(int argc, char **argv) {
         snprintf(eps, sizeof eps, "%s", pc->eps), snprintf(aips, sizeof aips, "%s", pc->aips);
         axis_dpeer *dp = axis_device_add_peer(&c.dev, pc->pub, pc->has_psk ? pc->psk : NULL, NULL);
         axis_wipe(pc->psk, 32);
-        if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
+        if (!dp) { fprintf(stderr, "peer %d: check node ID and unique nonzero pair secret\n", i); return 1; }
         int first = 1;
         for (char *h = strtok_r(eps, ", ", &sv); h; h = strtok_r(NULL, ", ", &sv), first = 0) { // every endpoint is a path (D008)
             struct sockaddr_in6 sa;
