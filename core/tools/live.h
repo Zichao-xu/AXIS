@@ -32,7 +32,7 @@ static int live_table(tun_ctx *c, int index, const char *replacement, axis_aip *
     return 0;
 }
 
-static int live_edit(tun_ctx *c, const uint8_t pub[32], axis_endpoint *ep, char *text) {
+static int live_edit(tun_ctx *c, const uint8_t pub[32], axis_endpoint *ep, char *text, const uint8_t *psk) {
     int i, added = 0, err = EINVAL;
     axis_aip next = {0};
     km *k = c->manager;
@@ -42,11 +42,11 @@ static int live_edit(tun_ctx *c, const uint8_t pub[32], axis_endpoint *ep, char 
         if (c->aips[i] && !memcmp(c->dev.peers[i].hs.pub, pub, 32)) break;
     if (i == c->npeers) {
         if (!text) return ENOENT;
-        axis_dpeer *p = axis_device_add_peer(&c->dev, pub, NULL, ep);
+        axis_dpeer *p = axis_device_add_peer(&c->dev, pub, psk, ep);
         if (!p) goto done;
         i = (int)(p - c->dev.peers);
         added = 1;
-    } else if (ep) goto done; // never replace authenticated paths via a prefix edit
+    } else if (ep || psk) goto done; // never replace authenticated paths via a prefix edit
     err = live_table(c, i, text, &next);
     if (err) goto done;
     if (k) {
@@ -109,9 +109,27 @@ static int live_request(tun_ctx *c, FILE *in) {
         km_ep_from(&ep, &numeric);
         endpoint = &ep;
     }
+    uint8_t secret[32] = {0}, *psk = NULL;
+#ifdef AXIS_MANAGED_PQ
+    // Mesh always adds a fresh peer with a provisioned, nonzero key.
+    // Removal is the only operation permitted without one.
+    if (strcmp(text, "-")) {
+        char *field = strchr(text, ':');
+        if (!field || strlen(field + 1) != 64) return EINVAL;
+        *field++ = 0;
+        int bad = parse_hex(field, secret, sizeof secret);
+        axis_wipe(field, 64);
+        if (bad || !axis_ct_compare(secret, (uint8_t[32]){0}, 32)) {
+            axis_wipe(secret, sizeof secret);
+            return EINVAL;
+        }
+        psk = secret;
+    }
+#endif
     pthread_rwlock_wrlock(&c->membership);
     pthread_mutex_lock(&c->smu);
-    int err = live_edit(c, pub, endpoint, strcmp(text, "-") ? text : NULL);
+    int err = live_edit(c, pub, endpoint, strcmp(text, "-") ? text : NULL, psk);
+    axis_wipe(secret, sizeof secret);
     pthread_mutex_unlock(&c->smu);
     pthread_rwlock_unlock(&c->membership);
     return err;

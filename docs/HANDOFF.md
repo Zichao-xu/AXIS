@@ -1,5 +1,30 @@
 # AXIS handoff
 
+## Managed PQ authentication experiment (2026-12-17, codex/pq-auth)
+
+The Mesh build sets AXIS_MANAGED_PQ on the core and tunnel tool. Every
+device peer requires a nonzero 32-byte PSK, including static entries.
+The root-only local control socket accepts peer=2 in this build, with
+a colon and 64 hex digits after the IPv4 prefix on add. Remove and
+re-add for rekeying. The standard build remains AXIS v2 with optional
+PSK. Both use the same v2 handshake and kernel interface. Mesh supplies
+credentials and owns distribution. No kernel or standalone CLI migration.
+
+The optional auth.c adapter uses vendored ML-DSA-44 in pure mode. A
+2,420-byte signature cannot fit a 1,232-byte UDP payload. Mesh signs
+the policy and TCP login instead. The existing PSK input binds each
+pair's independently provisioned secret on every handshake. See the
+Mesh handoff for the trust placed in the offline issuer.
+
+Seven macOS core suites passed, including missing and zero PSK rejection,
+ML-DSA cross-verification with test-only OpenSSL 3.6.5, context and
+signature tampering, and the original vectors. Local sign + verify
+averaged 142 us over 100 iterations. Both existing ProVerif authentication
+queries passed with DH_BROKEN and PSK. This assumes a secret PSK.
+Distribution, signature binding and the composition remain unproved.
+The pre-existing source line overrun in PRINCIPLES remains open.
+Keep this experimental profile out of production until reviewed.
+
 ## Mesh Linux package (2026-12-16, `codex/live-membership`)
 
 Both musl targets failed to compile the managed socket timeout because

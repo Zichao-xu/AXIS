@@ -292,6 +292,10 @@ void axis_device_free(axis_device *d) {
 }
 
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep) {
+#ifdef AXIS_MANAGED_PQ
+    // This build has no unauthenticated provisioning path, including static configuration.
+    if (!psk || !axis_ct_compare(psk, (uint8_t[32]){0}, 32)) return NULL;
+#endif
     size_t slot = d->npeers;
     if (!memcmp(pub, d->id.pub, 32)) return NULL;
     for (size_t i = 0; i < d->npeers; i++) {

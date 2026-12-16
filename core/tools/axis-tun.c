@@ -644,7 +644,11 @@ static void *uapi_serve(void *arg) {
             if (get) uapi_get(c, out);
             int err = get ? 0 : !strcmp(op, "set=1\n") ? EOPNOTSUPP : EINVAL;
 #ifdef __linux__
+#ifdef AXIS_MANAGED_PQ
+            if (c->managed && !strcmp(op, "peer=2\n")) err = live_request(c, in);
+#else
             if (c->managed && !strcmp(op, "peer=1\n")) err = live_request(c, in);
+#endif
 #endif
             fprintf(out, "errno=%d\n\n", err);
             fflush(out);

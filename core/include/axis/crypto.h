@@ -34,3 +34,5 @@ void axis_hmac(uint8_t out[AXIS_HASH_LEN], const uint8_t *key, size_t keylen, co
                size_t blen);
 // Noise-style HKDF with HMAC-SHA3-256: n outputs (1..3) from chaining key ck and input.
 void axis_kdf(uint8_t *out1, uint8_t *out2, uint8_t *out3, const uint8_t ck[AXIS_HASH_LEN], const uint8_t *in, size_t inlen);
+/* Single-buffer SHA3-256 for large signed manifests. */
+void axis_sha3(uint8_t out[32], const uint8_t *data, size_t len);

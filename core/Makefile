@@ -84,7 +84,12 @@ $(OUT)/test_kif: tests/test_kif.c tools/conf.h ../platform/kernel/axis_kif.h ../
 	mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INC) -o $@ $<
 
-test: $(OUT)/test_kif $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
+$(OUT)/test_auth: src/auth.c include/axis/auth.h tests/test_auth.c $(NATIVE)
+	mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INC) -DAXIS_MANAGED_PQ -I../third_party/mldsa-native/mldsa $(SSL_INC) -o $@ src/auth.c tests/test_auth.c $(NATIVE) $(SSL_LIB)
+
+test: $(OUT)/test_auth $(OUT)/test_kif $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
+	$(OUT)/test_auth
 	$(OUT)/test_kif
 	$(OUT)/test_core
 	$(OUT)/test_offload
