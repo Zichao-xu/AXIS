@@ -1,8 +1,12 @@
 # AXIS
 
-AXIS is an embeddable encrypted IP tunnel. It carries IP packets over UDP, combines ephemeral ML-KEM-768 with a mandatory per-pair secret to establish session keys, and protects traffic with AES-256-GCM.
+AXIS is an experimental IP tunnel with fully post-quantum public-key cryptography. The standalone client and Mesh use the same AXIS v3 protocol.
 
-For standalone use, [pair the devices](app/README.md#manage-a-local-profile) with ML-DSA-44 signed identity cards and ML-KEM-768, then set allowed IP ranges. Legacy profiles require re-enrollment. Give the initiating peer an endpoint, then send packets through the tunnel interface. AXIS handles handshakes, key rotation, and endpoint roaming.
+- **Identity** — ML-DSA-44 signs device cards and enrollment records.
+- **Pairing** — ML-KEM-768 protects the unique secret shared by each pair of devices.
+- **Sessions** — Each handshake uses fresh ML-KEM-768 keys and authenticates the exchange with the pair secret. AES-256-GCM encrypts traffic.
+
+[Pair two devices](app/README.md#manage-a-local-profile) or [create a Mesh network](mesh/native/README.md#create-a-group). Verify identity fingerprints independently. Pairing and handshakes both rely on ML-KEM-768. There is no classical fallback.
 
 **The connection is the invariant. Machines and paths are variables.**
 

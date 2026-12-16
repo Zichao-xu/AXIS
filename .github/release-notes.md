@@ -1,4 +1,10 @@
-## AXIS
+## AXIS v6 preview
+
+AXIS brings the terminal client and Linux Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
+
+**Breaking change** — Upgrade all peers, services and drivers together. Create fresh profiles and verify each device card independently. Earlier profiles and Mesh groups are incompatible. Pairing and handshakes both depend on ML-KEM-768, with no classical fallback.
+
+[Pair devices](https://github.com/Zichao-xu/AXIS/blob/v6/app/README.md#manage-a-local-profile) · [Set up Mesh](https://github.com/Zichao-xu/AXIS/blob/v6/mesh/native/README.md) · [Protocol](https://github.com/Zichao-xu/AXIS/blob/v6/docs/spec/axis-v3.md)
 
 Download **`axis-<os>-<arch>.zip`** and extract the entire directory. Run `axis` (Windows: `axis.exe`) for the dashboard, press **m** for actions, or use `axis status` for a snapshot. Keep the companion `axis-tun` executable beside the client.
 
@@ -14,7 +20,7 @@ The terminal client has been exercised on macOS ARM64 and in a Linux ARM64 VM. O
 
 ### Tunnel components and compatibility downloads
 
-Experimental. Wire protocol version 3 ([spec](https://github.com/Zichao-xu/AXIS/blob/main/docs/spec/axis-v3.md); upgrade all peers and drivers and re-enroll before use). Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
+Experimental wire protocol v3. Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
 
 | Asset | Data path | Status |
 |---|---|---|
