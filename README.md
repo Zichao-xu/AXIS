@@ -1,6 +1,14 @@
 # AXIS
 
-AXIS is an embeddable encrypted IP tunnel. It carries IP packets over UDP, combines X25519 and ML-KEM-768 to establish session keys, and protects traffic with AES-256-GCM.
+**[AXIS v6 preview](https://github.com/Zichao-xu/AXIS/tree/v6)** brings the terminal client and Linux Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards, ML-KEM-768 protects pairing and establishes session keys, and AES-256-GCM encrypts tunnel traffic. Each pair of devices authenticates its handshake with a unique shared secret.
+
+[Downloads](https://github.com/Zichao-xu/AXIS/releases/tag/v6) · [Pair devices](https://github.com/Zichao-xu/AXIS/blob/v6/app/README.md#manage-a-local-profile) · [Set up Mesh](https://github.com/Zichao-xu/AXIS/blob/v6/mesh/native/README.md) · [Protocol v3](https://github.com/Zichao-xu/AXIS/blob/v6/docs/spec/axis-v3.md)
+
+Upgrade all peers, services and drivers together and re-enroll every device. Pairing and handshakes both rely on ML-KEM-768. There is no classical fallback.
+
+## Earlier implementation on this branch
+
+The source and instructions below describe the earlier hybrid protocol. Use the [v6 source](https://github.com/Zichao-xu/AXIS/tree/v6) for the post-quantum preview.
 
 Configure each peer with the other’s public key and allowed IP ranges. Give the initiating peer an endpoint, then send packets through the tunnel interface. AXIS handles handshakes, key rotation, and endpoint roaming.
 
