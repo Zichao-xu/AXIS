@@ -1,5 +1,25 @@
 # AXIS handoff
 
+## Automatic previews · main · bd326af and fde3d7b
+
+The unified source is now on main. The [first push](https://github.com/Zichao-xu/AXIS/actions/runs/49865586580)
+built all nine platform jobs, created v7 at bd326af and published a
+prerelease. All 31 asset digests matched SHA256SUMS. The separate Linux
+module and x86 tier runs passed. The nested feed job received no signing
+keys. A standalone refresh restored publication. Commit fde3d7b moved
+signing directly into the release workflow with the github-pages environment.
+The [sync-only run](https://github.com/Zichao-xu/AXIS/actions/runs/49867867725)
+skipped builds and publication, passed client checks and deployed all six
+feeds. All 53 public files matched the manifest, with two 7.0.0 packages
+per feed. A repeat plan for v7 skipped publication. Actionlint and 23
+routing checks passed.
+
+Main code pushes publish previews. Documentation and release orchestration
+edits skip publication. Stable promotion remains manual. For a feed-only
+retry select release on main with sync_only enabled. Confirm the combined
+automatic path on the next code push. No device rollout or hardware
+acceptance was performed. Some Actions still warn about Node 20.
+
 ## All native repositories · codex/unified-axis · 8cc397b
 
 The [six-feed deployment](https://github.com/Zichao-xu/AXIS/actions/runs/49863883379)
