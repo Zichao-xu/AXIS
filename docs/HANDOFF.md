@@ -1,5 +1,28 @@
 # AXIS handoff
 
+## Build and CI reuse · codex/unified-axis
+
+Workflow changes in 1d5b6a6 scope branch checks to their inputs. The
+release workflow owns both driver builds and runs the shared terminal
+checks against its Mac engine and extracted Linux ZIP. Keep separate
+Linux module and x86 tier checks. Only superseded branch or PR checks
+are cancelled. Run `python3 lab/ci-triggers.py` with PyYAML after changing
+triggers. All 14 routing cases and actionlint 1.7.12 passed. Packaging
+the v6 fixture took 25 seconds in run 49855897725 versus 66 seconds in
+49854237742. Both tested all 12 packages. Runner times vary.
+
+Native tests and the local engine reuse core objects. Keep the vector RNG
+in a distinct object. Three alternating cold builds on macOS arm64 with
+four jobs and release debug flags gave median CPU time of 11.97 seconds
+before and 5.89 after. Median elapsed time went from 4.98 to 2.78 seconds.
+A repeated build compiled nothing and a flag change rebuilt the objects.
+The stripped test engine grew by 32 bytes. Six native suites, dSYM,
+production RNG symbol exclusion and 46 pairing checks passed. In the
+Linux arm64 VM, vectors, device, offload, pairing and bidirectional
+traffic (6/6) passed. No wire changes or deployment. Check the next
+real tag for the integrated release run.
+
+
 ## Linux packages on release tags · codex/unified-axis
 
 The release job builds 12 packages from the verified Linux ZIPs and Mesh

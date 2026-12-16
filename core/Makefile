@@ -37,28 +37,46 @@ LIBS :=
 endif
 PQ := -I../third_party/mldsa-native/mldsa
 TUN_HEADERS := ../platform/kernel/axis_kif.h tools/pair.h src/auth.c include/axis/auth.h tools/conf.h tools/kmode.h tools/kmode_core.h tools/status.h
-NATIVE := $(SRC) $(ASM_PQ) $(ASM_NATIVE)
+OBJ := $(OUT)/obj
+NATIVE := $(addprefix $(OBJ)/,$(SRC:.c=.o) $(ASM_PQ:.S=.o) $(ASM_NATIVE:.S=.o))
+AUTH := $(OBJ)/src/auth.o
+# Deterministic randomness belongs exclusively to the vector executable.
+VECTORS := $(subst $(OBJ)/src/pq.o,$(OBJ)/src/pq-vectors.o,$(NATIVE))
+TESTS := $(addprefix $(OUT)/test_,core offload hs device vectors auth)
 
-all: $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors $(OUT)/axis-tun
+all: $(filter-out $(OUT)/test_auth,$(TESTS)) $(OUT)/axis-tun
 
-$(OUT)/test_vectors: $(NATIVE) tests/test_vectors.c
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -DAXIS_TEST_RNG $(INC) -pthread -o $@ $(NATIVE) tests/test_vectors.c $(LIBS)
-$(OUT)/test_device: $(NATIVE) tests/test_device.c include/axis/device.h
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) -pthread -o $@ $(NATIVE) tests/test_device.c $(LIBS)
-$(OUT)/test_hs: $(NATIVE) tests/test_hs.c include/axis/handshake.h include/axis/crypto.h
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) $(SSL_INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(NATIVE) tests/test_hs.c $(SSL_LIB)
-$(OUT)/test_offload: src/offload.c tests/test_offload.c include/axis/offload.h
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Iinclude -o $@ src/offload.c tests/test_offload.c
-$(OUT)/axis-tun: $(NATIVE) tools/axis-tun.c tools/pipe.h tools/prof.h $(TUN_HEADERS)
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) $(PQ) src/auth.c -pthread -o $@ $(NATIVE) tools/axis-tun.c $(LIBS)
-$(OUT)/test_core: $(NATIVE) tests/test_core.c tests/kat.h
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) $(SSL_INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(NATIVE) tests/test_core.c $(SSL_LIB)
+# Reuse objects only within the same native compiler configuration.
+.PHONY: check-flags
+$(OBJ)/flags: check-flags
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(CC) $(CFLAGS) $(INC) $(PQ) $(SSL_INC) $(SSL_LIB) $(LIBS) $(ASM_NATIVE)' > $@.tmp
+	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
+
+$(OBJ)/src/pq-vectors.o: src/pq.c
+$(OBJ)/src/pq-vectors.o: EXTRA := -DAXIS_TEST_RNG
+$(AUTH): EXTRA := $(PQ)
+$(addprefix $(OBJ)/,$(SRC:.c=.o)) $(AUTH): $(OBJ)/%.o: %.c
+$(addprefix $(OBJ)/,$(ASM_PQ:.S=.o) $(ASM_NATIVE:.S=.o)): $(OBJ)/%.o: %.S
+$(NATIVE) $(AUTH) $(OBJ)/src/pq-vectors.o: $(OBJ)/flags Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INC) $(EXTRA) -pthread -MMD -MP -c $(firstword $(filter %.c %.S,$^)) -o $@
+
+$(OUT)/test_vectors: tests/test_vectors.c $(VECTORS)
+$(OUT)/test_vectors: TEST_FLAGS := -DAXIS_TEST_RNG
+$(OUT)/test_device: tests/test_device.c $(NATIVE)
+$(OUT)/test_hs: tests/test_hs.c $(NATIVE)
+$(OUT)/test_offload: tests/test_offload.c $(OBJ)/src/offload.o
+$(OUT)/axis-tun: tools/axis-tun.c $(AUTH) $(NATIVE)
+$(OUT)/test_core: tests/test_core.c $(NATIVE)
+$(OUT)/test_auth: tests/test_auth.c $(AUTH) $(NATIVE)
+$(OUT)/test_auth: TEST_FLAGS := $(SSL_INC) $(PQ)
+$(OUT)/test_hs $(OUT)/test_core: TEST_FLAGS := $(SSL_INC) -DAXIS_TEST_OPENSSL
+$(OUT)/test_auth $(OUT)/test_hs $(OUT)/test_core: TEST_LIBS := $(SSL_LIB)
+$(TESTS) $(OUT)/axis-tun:
+	$(CC) $(CFLAGS) $(INC) $(TEST_FLAGS) -pthread -MMD -MP -MT $@ -MF $@.d -o $@ $(firstword $(filter %.c,$^)) $(filter %.o,$^) $(TEST_LIBS) $(LIBS)
+
+-include $(addsuffix .d,$(TESTS) $(OUT)/axis-tun) $(NATIVE:.o=.d) $(AUTH:.o=.d) $(OBJ)/src/pq-vectors.d
 
 op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis-tun
 $(OUT)/op/test_hs: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
@@ -82,11 +100,7 @@ $(OUT)/x86/test_vectors: $(SRC) $(ASM_X86) tests/test_vectors.c
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) -DAXIS_TEST_RNG $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_vectors.c
 
-$(OUT)/test_auth: src/auth.c include/axis/auth.h tests/test_auth.c $(NATIVE)
-	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INC) $(PQ) $(SSL_INC) -o $@ src/auth.c tests/test_auth.c $(NATIVE) $(SSL_LIB)
-
-test: $(OUT)/test_auth $(OUT)/test_core $(OUT)/test_offload $(OUT)/test_hs $(OUT)/test_device $(OUT)/test_vectors
+test: $(TESTS)
 	$(OUT)/test_auth
 	$(OUT)/test_core
 	$(OUT)/test_offload
