@@ -2,9 +2,21 @@
 name: macos-kext
 on:
   push:
-    paths: ["platform/macos/**", "platform/kernel/**", "core/src/**", "core/include/**", "core/arch/aarch64/**", ".github/workflows/macos-kext.yml"]
+    branches: ['**']
+    paths:
+      - 'platform/kernel/**'
+      - 'core/src/dataplane.c'
+      - 'core/include/**'
+      - 'platform/macos/kext/**'
+      - 'core/src/aead_aarch64.c'
+      - 'core/arch/aarch64/**'
+      - '!**/*.md'
+      - '.github/workflows/macos-kext.yml'
   workflow_dispatch:
   workflow_call: # the release builds the kext with this same job
+concurrency:
+  group: macos-kext-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 jobs:
   build:
     runs-on: macos-latest

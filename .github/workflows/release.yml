@@ -18,6 +18,14 @@ jobs:
       - uses: actions/checkout@v5
       - run: brew list openssl@3 >/dev/null || brew install openssl@3
       - run: make -C core -j"$(sysctl -n hw.ncpu)" all test CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: Check macOS terminal against the release engine
+        run: |
+          (cd app && go build -o ../core/build/axis .)
+          bash .github/test-client.sh core/build
       - name: split debug symbols
         run: |
           # clang writes core/build/axis-tun.dSYM when it compiles and links in one step
@@ -136,6 +144,11 @@ jobs:
           cp src/mesh/native/build/pq/packages/axis-mesh-linux-*.tar.gz .
           sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: Check the actual Linux release bundle
+        run: |
+          (cd src/app && go vet ./... && go test -race ./...)
+          unzip -q axis-linux-amd64.zip -d "$RUNNER_TEMP"
+          bash src/.github/test-client.sh "$RUNNER_TEMP/axis-linux-amd64"
       - name: Build and inspect twelve Linux and OpenWrt packages
         if: inputs.tag == ''
         run: |

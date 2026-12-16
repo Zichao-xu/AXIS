@@ -4,9 +4,22 @@ name: x86-tiers
 # OpenSSL EVP (0..9000 bytes) and the protocol test vectors.
 on:
   push:
-    paths: ['core/**', '.github/workflows/x86-tiers.yml']
+    paths:
+      - 'core/Makefile'
+      - 'core/src/**'
+      - 'core/include/**'
+      - 'core/arch/x86_64/**'
+      - 'core/tests/**'
+      - 'third_party/mlkem-native/**'
+      - 'lab/x86aead/bench.c'
+      - 'docs/spec/axis-v3-vectors.txt'
+      - '!**/*.md'
+      - '.github/workflows/x86-tiers.yml'
   workflow_dispatch:
 
+concurrency:
+  group: x86-tiers-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 jobs:
   tiers:
     runs-on: ubuntu-24.04
@@ -14,7 +27,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo apt-get install -y libssl-dev >/dev/null
       - run: grep -m1 'model name' /proc/cpuinfo; grep -o -w -E 'aes|pclmulqdq|avx|movbe|avx512f|vaes|vpclmulqdq' /proc/cpuinfo | sort -u | tr '\n' ' '
-      - run: make -C core -j"$(nproc)" linux-x86
+      - run: make -C core -j"$(nproc)" build/x86/test_core build/x86/test_vectors
       - name: each tier
         run: |
           for t in 1 2 3 4; do

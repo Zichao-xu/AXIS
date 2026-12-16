@@ -3,9 +3,22 @@
 name: windows-driver
 on:
   push:
-    paths: ["platform/windows/**", "platform/kernel/**", "core/src/**", "core/include/**", ".github/workflows/windows-driver.yml"]
+    branches: ['**']
+    paths:
+      - 'platform/kernel/**'
+      - 'core/src/dataplane.c'
+      - 'core/include/**'
+      - 'platform/windows/kmod/**'
+      - 'core/src/aead_*.c'
+      - 'core/src/offload.c'
+      - 'core/arch/x86_64/*-win.asm'
+      - 'core/arch/aarch64/*-win64.S'
+      - '.github/workflows/windows-driver.yml'
   workflow_dispatch:
   workflow_call: # the release builds the driver with this same job
+concurrency:
+  group: windows-driver-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 jobs:
   build:
     runs-on: windows-2022

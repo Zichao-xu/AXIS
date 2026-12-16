@@ -2,8 +2,20 @@
 name: linux-kmod
 on:
   push:
-    paths: ["platform/linux/**", "platform/kernel/**", "core/src/**", "core/include/**", "core/arch/x86_64/**", ".github/workflows/linux-kmod.yml"]
+    paths:
+      - 'platform/kernel/**'
+      - 'core/src/dataplane.c'
+      - 'core/include/**'
+      - 'platform/linux/kmod/**'
+      - 'core/src/aead_*.c'
+      - 'core/arch/x86_64/**'
+      - 'core/arch/aarch64/**'
+      - '!**/*.md'
+      - '.github/workflows/linux-kmod.yml'
   workflow_dispatch:
+concurrency:
+  group: linux-kmod-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 jobs:
   build-x86-64:
     runs-on: ubuntu-24.04

@@ -1,0 +1,36 @@
+name: macOS terminal
+on:
+  push:
+    branches: ['**']
+    paths: &inputs
+      - 'app/**'
+      - 'core/**'
+      - 'third_party/mldsa-native/**'
+      - 'third_party/mlkem-native/**'
+      - 'platform/kernel/**'
+      - 'platform/linux/kmod/*.h'
+      - 'docs/spec/axis-v3-vectors.txt'
+      - '.github/test-client.sh'
+      - '!**/*.md'
+      - '.github/workflows/macos-terminal.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+concurrency:
+  group: client-macos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
+permissions:
+  contents: read
+jobs:
+  terminal:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - run: |
+          make -C core -j2 build/axis-tun
+          (cd app && go build -o ../core/build/axis .)
+          bash .github/test-client.sh core/build
