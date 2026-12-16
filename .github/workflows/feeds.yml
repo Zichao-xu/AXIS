@@ -46,7 +46,9 @@ jobs:
       - name: Install repository tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends rpm createrepo-c zstd
+          extra=()
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then extra=(pacman-package-manager dnf); fi
+          sudo apt-get install -y --no-install-recommends rpm createrepo-c zstd "${extra[@]}"
       - name: Prepare pinned OpenWrt tools
         run: |
           work=$(mktemp -d)
@@ -64,6 +66,9 @@ jobs:
           AXIS_APK_SECRET: ${{ secrets.AXIS_APK_SECRET }}
           AXIS_OPKG_SECRET: ${{ secrets.AXIS_OPKG_SECRET }}
         run: bash packages/scripts/feeds.sh
+      - name: Check new repository clients on publisher changes
+        if: github.ref_type == 'branch'
+        run: bash packages/scripts/feeds.test.sh
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
