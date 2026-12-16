@@ -11,10 +11,10 @@
 #endif
 
 typedef struct {
-    uint8_t x[32], dsa[AXIS_DSA_PK], kem[AXIS_MLKEM_PK_LEN];
+    uint8_t node[32], dsa[AXIS_DSA_PK], kem[AXIS_MLKEM_PK_LEN];
 } pq_public;
 typedef struct {
-    uint8_t x[32], dsa[AXIS_DSA_SK], kem[AXIS_MLKEM_SK_LEN];
+    uint8_t node[32], dsa[AXIS_DSA_SK], kem[AXIS_MLKEM_SK_LEN];
     pq_public pub;
 } pq_identity;
 typedef struct {
@@ -32,8 +32,8 @@ typedef struct {
     pq_body body;
     uint8_t sig[AXIS_DSA_SIG];
 } pq_pair;
-#define CARD_CTX "AXIS standalone card v1"
-#define PAIR_CTX "AXIS standalone pair v1"
+#define CARD_CTX "AXIS standalone card v2"
+#define PAIR_CTX "AXIS standalone pair v2"
 enum { PQ_LINE = 2 * sizeof(pq_pair) + 128 };
 
 static void pq_hex(FILE *f, const void *data, size_t n) {
@@ -102,9 +102,10 @@ static int pq_read(const char *path, void *obj, size_t n, int identity) {
 static int pq_check_card(const pq_card *c) { return axis_dsa_verify(c->sig, &c->pub, sizeof c->pub, CARD_CTX, c->pub.dsa); }
 static int pq_create(const char *file, int profile, pq_identity *id) {
     pq_card c;
-    if (axis_randombytes(id->x, 32) || axis_x25519_base(id->pub.x, id->x) || axis_mlkem_keypair(id->pub.kem, id->kem) ||
+    if (axis_randombytes(id->node, 32) || axis_mlkem_keypair(id->pub.kem, id->kem) ||
         axis_dsa_keypair(id->pub.dsa, id->dsa))
         return -1;
+    axis_node_id(id->pub.node, id->node);
     c.pub = id->pub;
     if (axis_dsa_sign(c.sig, &c.pub, sizeof c.pub, CARD_CTX, id->dsa) || pq_check_card(&c))
         return -1;
@@ -128,7 +129,7 @@ static int pq_wrap(pq_box *b, const pq_public *p, const uint8_t root[32]) {
     axis_wipe(key, 32);
     if (err)
         return -1;
-    axis_aead_seal(&a, 0, p->x, 32, b->enc, root, 32, b->tag);
+    axis_aead_seal(&a, 0, p->node, 32, b->enc, root, 32, b->tag);
     axis_aead_wipe(&a);
     return 0;
 }
@@ -147,26 +148,24 @@ static int pq_open(const pq_identity *id, const pq_pair *pair, const uint8_t pin
     const pq_public *other = &b->party[1 - me];
     uint8_t digest[32], key[32], root[32], x[32];
     axis_sha3(digest, (const uint8_t *)other, sizeof *other);
+    axis_node_id(x, id->node);
     if (axis_ct_compare(pin, digest, 32) || memcmp(&id->pub, b->party + me, sizeof id->pub) ||
-        !memcmp(id->pub.x, other->x, 32) || !memcmp(id->pub.kem, other->kem, sizeof other->kem) ||
-        !memcmp(id->pub.dsa, other->dsa, sizeof other->dsa) || axis_x25519_base(x, id->x) || memcmp(x, id->pub.x, 32) ||
+        !memcmp(id->pub.node, other->node, 32) || !memcmp(id->pub.kem, other->kem, sizeof other->kem) ||
+        !memcmp(id->pub.dsa, other->dsa, sizeof other->dsa) || memcmp(x, id->pub.node, 32) ||
         axis_dsa_verify(pair->sig, b, sizeof *b, PAIR_CTX, b->party[0].dsa))
         return -1;
-    int invalid = axis_x25519(x, id->x, other->x);
-    axis_wipe(x, sizeof x);
-    if (invalid) return -1;
     const pq_box *box = b->box + me;
     axis_aead a;
     int err = axis_mlkem_decaps(key, box->ct, id->kem) || axis_aead_init(&a, key);
     axis_wipe(key, 32);
     if (err)
         return -1;
-    err = axis_aead_open(&a, 0, id->pub.x, 32, root, box->enc, 32, box->tag);
+    err = axis_aead_open(&a, 0, id->pub.node, 32, root, box->enc, 32, box->tag);
     axis_aead_wipe(&a);
     if (!err) {
         axis_sha3(digest, (const uint8_t *)pair, sizeof *pair);
         axis_kdf(psk, NULL, NULL, root, digest, 32);
-        memcpy(remote, other->x, 32);
+        memcpy(remote, other->node, 32);
     }
     axis_wipe(root, 32);
     return err;
@@ -176,8 +175,12 @@ static int pq_command(int argc, char **argv) {
     pq_identity id;
     int create = !strcmp(op, "init") || !strcmp(op, "genkey"), issue = !strcmp(op, "pair");
     int err = create ? pq_create(argv[2], !strcmp(op, "init"), &id) : pq_read(argv[2], &id, sizeof id, 1);
-    if (!err && argc == 3)
-        pq_hex(stdout, id.pub.x, 32);
+    if (!err && argc == 3) {
+        uint8_t node[32];
+        axis_node_id(node, id.node);
+        err = memcmp(node, id.pub.node, sizeof node);
+        if (!err) pq_hex(stdout, node, sizeof node);
+    }
     if (!err && argc == 5) {
         pq_card card;
         pq_pair pair;

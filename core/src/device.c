@@ -280,12 +280,10 @@ void axis_device_free(axis_device *d) {
 }
 
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep) {
-#ifdef AXIS_MANAGED_PQ
-    if (!psk || !axis_ct_compare(psk, (uint8_t[32]){0}, 32)) return NULL;
-#endif
     if (d->npeers == d->maxpeers || !memcmp(pub, d->id.pub, 32)) return NULL;
     for (size_t i = 0; i < d->npeers; i++)
-        if (!memcmp(d->peers[i].hs.pub, pub, 32)) return NULL;
+        if (!memcmp(d->peers[i].hs.pub, pub, 32) ||
+                 (psk && !axis_ct_compare(d->peers[i].hs.psk, psk, 32))) return NULL;
     axis_dpeer *p = &d->peers[d->npeers];
     memset(p, 0, sizeof *p);
     if (axis_peer_init(&p->hs, &d->id, pub, psk)) return NULL;
@@ -293,12 +291,6 @@ axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const ui
     if (ep) set_ep(p, ep);
     d->npeers++;
     return p;
-}
-
-static axis_dpeer *find_peer(axis_device *d, const uint8_t pub[32]) {
-    for (size_t i = 0; i < d->npeers; i++)
-        if (!memcmp(d->peers[i].hs.pub, pub, 32)) return &d->peers[i];
-    return NULL;
 }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -338,7 +330,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         if (!mac1_ok(d, msg, AXIS_HS3_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
         uint64_t no;
         axis_hs3_biscuit_no(msg, len, &no);
-        if (!axis_replay_check(&d->biscuit_seen, no)) { // a retransmission of an accepted msg3: confirm again, no DH
+        if (!axis_replay_check(&d->biscuit_seen, no)) { // a retransmission of an accepted msg3: confirm again without repeating the handshake
             axis_index_entry *e = ix_find(d, le32(msg + 8));
             axis_slot *s = e && e->kind == IX_SLOT ? e->ptr : NULL;
             if (s && s->kp.remote_index == le32(msg + 4) && alive(s, now)) confirm(s, from, out);
@@ -347,10 +339,19 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         if (!cookie_gate(d, now, under_load, msg, AXIS_HS3_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
         axis_hs3 r;
         if ((*rc = axis_hs3_open(&d->id, &d->biscuits, msg, len, &r))) return NULL;
-        axis_dpeer *p = find_peer(d, r.peer_pub);
-        if (!p || ix_find(d, r.sidr)) { axis_wipe(&r, sizeof r); d->stat_rejected++; return *rc = AXIS_HS_EAUTH, NULL; }
+        axis_dpeer *p = NULL;
         axis_session_keys k;
-        if ((*rc = axis_hs3_finish(&d->id, &p->hs, &r, &k))) return NULL;
+        // Try all configured pairs after the cookie and sealed-state checks.
+        for (size_t i = 0; i < d->npeers; i++) {
+            axis_dpeer *candidate = &d->peers[i];
+            if (!axis_hs3_finish(&candidate->hs, &r, &k)) p = candidate;
+        }
+        axis_wipe(&r, sizeof r);
+        if (!p || ix_find(d, k.local_index)) {
+            axis_wipe(&k, sizeof k);
+            d->stat_rejected++;
+            return *rc = AXIS_HS_EAUTH, NULL;
+        }
         axis_replay_commit(&d->biscuit_seen, no);
         axis_slot *s = install(d, p, &k, now, 0);
         axis_wipe(&k, sizeof k);
@@ -463,7 +464,7 @@ axis_keypair *axis_device_tx(axis_device *d, axis_dpeer *p, uint64_t now, axis_o
     }
     // never send under an unconfirmed key: before the responder answers under it, an active
     // attacker could have played the responder, and a later leak of its static key would expose
-    // that data (formal/axis_hs3.pvm, -DFS -DEARLY_DATA; D005 section 6)
+    // that data (formal/axis_v3.pvm, -DFS -DEARLY_DATA; D005 section 6)
     return c ? &c->kp : NULL;
 }
 

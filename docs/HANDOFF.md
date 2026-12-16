@@ -1,5 +1,13 @@
 # AXIS handoff
 
+## AXIS wire v3 (2026-12-17, codex/axis-cli)
+
+The owner approved revising principle 3 after reviewing loss of the independent classical fallback. Read [the v3 specification](spec/axis-v3.md) first. This supersedes the v2 assumptions below. Pairing and transport both depend on ML-KEM-768. With recorded envelopes and traffic, breaking that KEM can defeat both. The v3 model reproduces that failure. No new out-of-band secret is required. Use a distinct pair key for each peer and re-enroll all endpoints. Replace kernel drivers with the matching version. Old SET_DEV ignored the version field so command 9 now replaces command 1. The two AXIS branches share identical handshake source, model and vectors.
+
+The three messages are 1224/1188/132 bytes. The final tag binds both IDs and the ephemeral exchange. The responder tries the configured pairs after checking the sealed state. Work scales with configured peers. The core rejects missing, zero and locally reused pair keys. The old curve implementation and its field arithmetic have been removed. The previous model and specification remain historical. All 12 ProVerif checks across seven scenarios gave expected results including attacks in the negative controls. These are symbolic checks of the handshake only.
+
+All six CLI and engine builds passed. Six core suites also passed under ASan/UBSan. Go race tests, vet, 46 pairing checks per OS, actual rejection of old cards and profiles, PTY actions and macOS arm64 utun handshakes passed. Linux arm64 VM tests passed bidirectional CLI traffic (6/6), TUN/TUN (2/2), mixed (5/5), kernel/kernel (5/5) and both mismatched driver directions. The kernel could receive confirmation before installing the RX key. Publishing keys before sending CONF was followed by eight consecutive successful mixed status runs. Remaining work includes independent protocol review, Windows drivers, Intel Mac, native Linux x86-64, physical routers and real networks. The existing Linux CMSG_NXTHDR warning remains. No deployment or release.
+
 ## Direction
 
 AXIS is the connection core; products are built around it. The first use is replacing WireGuard on the owner's own devices with static peer configuration, as WireGuard is used today. Daily use on real devices is the acceptance AXIS still lacks, and it produces the roaming data the path set will be designed from.

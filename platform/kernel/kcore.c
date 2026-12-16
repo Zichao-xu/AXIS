@@ -178,6 +178,7 @@ int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen
     case AXIS_KIF_SET_DEV: { // a service starts: it holds no keys yet, so neither do we
         const axis_kif_dev *m = body;
         NEED(axis_kif_dev);
+        if (m->version != AXIS_KIF_VERSION) return -KC_EINVAL;
         if (!m->port) return 0;
         kc_reset(k);
         return kc_os_bind(k, m->port);
@@ -258,7 +259,7 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
     axis_buf b;
     uint64_t ep;
     x->verdict = KC_RX_BAD;
-    if (x->len < 1) return;
+    if (x->len < 4 || w[1] != AXIS_PROTOCOL_VERSION || w[2] || w[3]) return;
     if (w[0] != AXIS_MSG_DATA) { // handshakes, cookies, RESET: the service's (D011)
         kc_add64(&k->rx_other, 1);
         kc_os_event(k, AXIS_KIF_EV_RAW, 0, x->src, x->sport, w, n);

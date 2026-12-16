@@ -12,7 +12,7 @@ The terminal client has been exercised on macOS ARM64 and in a Linux ARM64 VM. O
 
 ### Tunnel components and compatibility downloads
 
-Experimental. Wire protocol version 2 ([spec](https://github.com/Zichao-xu/AXIS/blob/main/docs/spec/axis-v2.md); not compatible with v0.1.x). Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
+Experimental. Wire protocol version 3 ([spec](https://github.com/Zichao-xu/AXIS/blob/main/docs/spec/axis-v3.md); upgrade all peers and drivers and re-enroll before use). Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
 
 | Asset | Data path | Status |
 |---|---|---|

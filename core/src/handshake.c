@@ -1,23 +1,16 @@
-// AXIS handshake, D005 (three messages, KEM first, stateless responder). The chaining-key
-// steps match formal/axis_hs3.pvm one for one:
-//   ck1 = MIX(HASH(C || pkR), msg1 body)      ck2 = MIX(ck1, msg2 body)   ck3 = MIX(ck2, KEM ss)
-//   biscuit = no || AEAD(bkey, no, sidi||sidr, ck3)                    ck4 = MIX(ck3, biscuit)
-//   ck5 = MIX(ck4, msg3 header || EI)        ck6 = MIX(MIX(ck5, ee), es)
-//   st = AEAD(OKEY(ck6, static), I's public key, AD ck6)              ck7 = MIX(ck6, st)
-//   ck8 = MIX(MIX(MIX(ck7, se), ss), psk)    auth = AEAD(OKEY(ck8, auth), empty, AD ck8)
-//   keys: OKEY(ck8, i->r), OKEY(ck8, r->i)
+// AXIS v3. See docs/spec/axis-v3.md and formal/axis_v3.pvm.
 #include <string.h>
 
 #include "axis/aead.h"
 #include "axis/handshake.h"
 
-static const char CONSTRUCTION[] = "AXIS v2 KEM-first ML-KEM-768 X25519 AES-256-GCM SHA3-256";
+static const char CONSTRUCTION[] = "AXIS v3 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
 static const char LABEL_MAC1[] = "mac1----";
 
 // message offsets
 enum { M1_SIDI = 4, M1_EK = 8 };
-enum { M2_SIDR = 4, M2_SIDI = 8, M2_ER = 12, M2_CT = 44, M2_BIS = 1132 };
-enum { M3_SIDI = 4, M3_SIDR = 8, M3_BIS = 12, M3_EI = 68, M3_ST = 100, M3_AUTH = 148 };
+enum { M2_SIDR = 4, M2_SIDI = 8, M2_CT = 12, M2_BIS = 1100 };
+enum { M3_SIDI = 4, M3_SIDR = 8, M3_BIS = 12, M3_AUTH = 68 };
 
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -69,10 +62,15 @@ int axis_msg_type(const uint8_t *m, size_t len) {
 static void chain0(uint8_t ck[32], const uint8_t responder_pub[32]) { axis_hash(ck, CONSTRUCTION, sizeof CONSTRUCTION - 1, responder_pub, 32); }
 static void mac1_key(uint8_t k[32], const uint8_t pub[32]) { axis_hash(k, LABEL_MAC1, sizeof LABEL_MAC1 - 1, pub, 32); }
 
+void axis_node_id(uint8_t pub[32], const uint8_t seed[32]) {
+    static const char label[] = "AXIS v3 node";
+    axis_hash(pub, label, sizeof label - 1, seed, 32);
+}
+
 int axis_identity_init(axis_identity *id, const uint8_t priv[32]) {
+    if (!axis_ct_compare(priv, (uint8_t[32]){0}, 32)) return -1;
     memcpy(id->priv, priv, 32);
-    id->priv[0] &= 248, id->priv[31] &= 127, id->priv[31] |= 64;
-    if (axis_x25519_base(id->pub, id->priv)) return -1;
+    axis_node_id(id->pub, id->priv);
     mac1_key(id->mac1_key, id->pub);
     chain0(id->ck0, id->pub);
     return 0;
@@ -88,11 +86,13 @@ int axis_identity_generate(axis_identity *id) {
 
 int axis_peer_init(axis_peer *p, const axis_identity *self, const uint8_t peer_pub[32], const uint8_t psk[32]) {
     memset(p, 0, sizeof *p);
+    if (!psk || !axis_ct_compare(psk, (uint8_t[32]){0}, 32) ||
+        !memcmp(self->pub, peer_pub, 32) || !memcmp(peer_pub, (uint8_t[32]){0}, 32)) return -1;
     memcpy(p->pub, peer_pub, 32);
-    if (psk) memcpy(p->psk, psk, 32);
+    memcpy(p->psk, psk, 32);
     mac1_key(p->mac1_key, peer_pub);
     chain0(p->ck0, peer_pub);
-    return axis_x25519(p->ss, self->priv, peer_pub) ? -1 : 0;
+    return 0;
 }
 
 void axis_peer_cancel(axis_peer *p) {
@@ -108,14 +108,6 @@ void axis_biscuits_rotate(axis_biscuits *b, uint64_t now) {
     else axis_randombytes(b->key[1], 32);
     axis_randombytes(b->key[0], 32);
     b->key_ns = now ? now : 1;
-}
-
-// responder's ephemeral X25519 secret for biscuit `no`, recomputable at msg3
-static void eph_from(uint8_t e[32], const uint8_t bkey[32], uint64_t no) {
-    uint8_t in[16] = "axis eph";
-    put64(in + 8, no);
-    axis_hmac(e, bkey, 32, in, sizeof in, NULL, 0);
-    e[0] &= 248, e[31] &= 127, e[31] |= 64;
 }
 
 int axis_hs1_create(axis_peer *p, uint32_t sidi, uint8_t out[AXIS_HS1_LEN]) {
@@ -134,15 +126,13 @@ int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint32_t sidr, 
                     uint8_t out[AXIS_HS2_LEN]) {
     if (axis_msg_type(m1, len) != AXIS_MSG_HELLO) return AXIS_HS_EFORMAT;
     if (!mac1_ok(self->mac1_key, m1, AXIS_HS1_MAC1)) return AXIS_HS_EMAC1;
-    uint8_t ck[32], ss[32], e[32];
+    uint8_t ck[32], ss[32];
     uint64_t no = b->next_no++;
     memset(out, 0, AXIS_HS2_LEN);
     header(out, AXIS_MSG_RESP);
     put32(out + M2_SIDR, sidr);
     memcpy(out + M2_SIDI, m1 + M1_SIDI, 4);
-    eph_from(e, b->key[0], no);
     int rc = AXIS_HS_ECRYPTO;
-    if (axis_x25519_base(out + M2_ER, e)) goto out;
     if (axis_mlkem_encaps(out + M2_CT, ss, m1 + M1_EK)) goto out;
     memcpy(ck, self->ck0, 32);
     mix(ck, m1, AXIS_HS1_MAC1);
@@ -153,23 +143,19 @@ int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint32_t sidr, 
     mac16(out + AXIS_HS2_MAC1, self->mac1_key, out, AXIS_HS2_MAC1);
     rc = AXIS_HS_OK;
 out:
-    axis_wipe(ck, 32), axis_wipe(ss, 32), axis_wipe(e, 32);
+    axis_wipe(ck, 32), axis_wipe(ss, 32);
     return rc;
 }
 
-// ck4 .. ck6 and the static-AEAD key, shared by both sides
-static void conf_core(uint8_t ck[32], const uint8_t *m3, const uint8_t ee[32], const uint8_t es[32], uint8_t k[32]) {
-    uint8_t buf[44];
-    mix(ck, m3 + M3_BIS, AXIS_BISCUIT_LEN); // ck4
-    memcpy(buf, m3, 12), memcpy(buf + 12, m3 + M3_EI, 32);
-    mix(ck, buf, sizeof buf);              // ck5
-    mix(ck, ee, 32), mix(ck, es, 32);      // ck6
-    okey(k, ck, "static");
+static void conf_core(uint8_t ck[32], const uint8_t *m3) {
+    mix(ck, m3 + M3_BIS, AXIS_BISCUIT_LEN);
+    mix(ck, m3, M3_BIS);
 }
 
-static void conf_final(uint8_t ck[32], const uint8_t *m3, const uint8_t se[32], const uint8_t ssd[32], const uint8_t psk[32]) {
-    mix(ck, m3 + M3_ST, 48);                             // ck7
-    mix(ck, se, 32), mix(ck, ssd, 32), mix(ck, psk, 32); // ck8
+// The responder ID is in ck0. Bind the initiator ID without transmitting it.
+static void conf_final(uint8_t key[32], uint8_t auth[32], const uint8_t ck[32], const uint8_t id[32], const uint8_t psk[32]) {
+    axis_hmac(key, psk, 32, ck, 32, id, 32);
+    okey(auth, key, "auth");
 }
 
 int axis_hs2_consume(const axis_identity *self, axis_peer *p, const uint8_t *m2, size_t len, uint8_t out[AXIS_HS3_LEN],
@@ -177,7 +163,7 @@ int axis_hs2_consume(const axis_identity *self, axis_peer *p, const uint8_t *m2,
     if (axis_msg_type(m2, len) != AXIS_MSG_RESP) return AXIS_HS_EFORMAT;
     if (p->stage != 1 || get32(m2 + M2_SIDI) != p->sidi) return AXIS_HS_ESTATE;
     if (!mac1_ok(p->mac1_key, m2, AXIS_HS2_MAC1)) return AXIS_HS_EMAC1;
-    uint8_t ck[32], ss[32], e[32], ee[32], es[32], se[32], k[32];
+    uint8_t ck[32], ss[32], k[32];
     int rc = AXIS_HS_ECRYPTO;
     memcpy(ck, p->ck, 32);
     mix(ck, m2, M2_BIS);
@@ -188,20 +174,15 @@ int axis_hs2_consume(const axis_identity *self, axis_peer *p, const uint8_t *m2,
     put32(out + M3_SIDI, p->sidi);
     memcpy(out + M3_SIDR, m2 + M2_SIDR, 4);
     memcpy(out + M3_BIS, m2 + M2_BIS, AXIS_BISCUIT_LEN);
-    if (axis_randombytes(e, 32) || axis_x25519_base(out + M3_EI, e)) goto out;
-    if (axis_x25519(ee, e, m2 + M2_ER) || axis_x25519(es, e, p->pub) || axis_x25519(se, self->priv, m2 + M2_ER)) goto out;
-    conf_core(ck, out, ee, es, k);
-    seal(k, 0, ck, 32, out + M3_ST, self->pub, 32);
-    conf_final(ck, out, se, p->ss, p->psk);
-    okey(k, ck, "auth");
-    seal(k, 0, ck, 32, out + M3_AUTH, NULL, 0);
+    conf_core(ck, out);
+    conf_final(k, out + M3_AUTH, ck, self->pub, p->psk);
     mac16(out + AXIS_HS3_MAC1, p->mac1_key, out, AXIS_HS3_MAC1);
-    okey(keys->tx, ck, "i->r"), okey(keys->rx, ck, "r->i");
+    okey(keys->tx, k, "i->r"), okey(keys->rx, k, "r->i");
     keys->local_index = p->sidi, keys->remote_index = get32(m2 + M2_SIDR);
     axis_peer_cancel(p);
     rc = AXIS_HS_OK;
 out:
-    axis_wipe(ck, 32), axis_wipe(ss, 32), axis_wipe(e, 32), axis_wipe(ee, 32), axis_wipe(es, 32), axis_wipe(se, 32), axis_wipe(k, 32);
+    axis_wipe(ck, 32), axis_wipe(ss, 32), axis_wipe(k, 32);
     return rc;
 }
 
@@ -214,43 +195,29 @@ int axis_hs3_biscuit_no(const uint8_t *m3, size_t len, uint64_t *no) {
 int axis_hs3_open(const axis_identity *self, const axis_biscuits *b, const uint8_t *m3, size_t len, axis_hs3 *r) {
     if (axis_msg_type(m3, len) != AXIS_MSG_CONF) return AXIS_HS_EFORMAT;
     if (!mac1_ok(self->mac1_key, m3, AXIS_HS3_MAC1)) return AXIS_HS_EMAC1;
-    uint8_t ee[32], es[32], k[32], ad[8];
-    int rc = AXIS_HS_EAUTH, which = -1;
+    uint8_t ad[8];
     memset(r, 0, sizeof *r);
     r->biscuit_no = get64(m3 + M3_BIS);
     memcpy(ad, m3 + M3_SIDR, 4), memcpy(ad + 4, m3 + M3_SIDI, 4); // same AD as at seal: sidr || sidi
-    for (int i = 0; i < 2 && which < 0; i++)                    // current, then previous biscuit key
-        if (!open_(b->key[i], r->biscuit_no, ad, 8, r->ck, m3 + M3_BIS + 8, 32)) which = i;
-    if (which < 0) goto out;
-    eph_from(r->e_priv, b->key[which], r->biscuit_no);
-    memcpy(r->ei, m3 + M3_EI, 32);
-    rc = AXIS_HS_ECRYPTO;
-    if (axis_x25519(ee, r->e_priv, r->ei) || axis_x25519(es, self->priv, r->ei)) goto out;
-    conf_core(r->ck, m3, ee, es, k);
-    rc = AXIS_HS_EAUTH;
-    if (open_(k, 0, r->ck, 32, r->peer_pub, m3 + M3_ST, 32)) goto out;
-    r->sidi = get32(m3 + M3_SIDI), r->sidr = get32(m3 + M3_SIDR);
-    r->auth = m3; // finish needs the whole message (st, auth)
-    rc = AXIS_HS_OK;
-out:
-    axis_wipe(ee, 32), axis_wipe(es, 32), axis_wipe(k, 32);
-    if (rc) axis_wipe(r, sizeof *r);
-    return rc;
+    for (int i = 0; i < 2; i++) {
+        if (open_(b->key[i], r->biscuit_no, ad, 8, r->ck, m3 + M3_BIS + 8, 32)) continue;
+        conf_core(r->ck, m3);
+        r->sidi = get32(m3 + M3_SIDI), r->sidr = get32(m3 + M3_SIDR);
+        memcpy(r->auth, m3 + M3_AUTH, sizeof r->auth);
+        return AXIS_HS_OK;
+    }
+    axis_wipe(r, sizeof *r);
+    return AXIS_HS_EAUTH;
 }
 
-int axis_hs3_finish(const axis_identity *self, const axis_peer *p, axis_hs3 *r, axis_session_keys *keys) {
-    uint8_t se[32], k[32];
-    int rc = AXIS_HS_ECRYPTO;
-    if (axis_x25519(se, r->e_priv, p->pub)) goto out; // = DH(I static, R ephemeral)
-    conf_final(r->ck, r->auth, se, p->ss, p->psk);
-    okey(k, r->ck, "auth");
-    rc = AXIS_HS_EAUTH;
-    if (open_(k, 0, r->ck, 32, NULL, r->auth + M3_AUTH, 0)) goto out;
-    okey(keys->rx, r->ck, "i->r"), okey(keys->tx, r->ck, "r->i");
-    keys->local_index = r->sidr, keys->remote_index = r->sidi;
-    rc = AXIS_HS_OK;
-out:
-    axis_wipe(se, 32), axis_wipe(k, 32);
-    axis_wipe(r, sizeof *r);
-    return rc;
+int axis_hs3_finish(const axis_peer *p, const axis_hs3 *r, axis_session_keys *keys) {
+    uint8_t k[32], auth[32];
+    conf_final(k, auth, r->ck, p->pub, p->psk);
+    int bad = axis_ct_compare(auth, r->auth, sizeof auth);
+    if (!bad) {
+        okey(keys->rx, k, "i->r"), okey(keys->tx, k, "r->i");
+        keys->local_index = r->sidr, keys->remote_index = r->sidi;
+    }
+    axis_wipe(k, 32), axis_wipe(auth, 32);
+    return bad ? AXIS_HS_EAUTH : AXIS_HS_OK;
 }

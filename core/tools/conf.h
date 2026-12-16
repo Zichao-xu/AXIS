@@ -122,7 +122,7 @@ static int load_conf(const char *path, conf *cf) {
         *eq = 0, k = trim(t), v = trim(eq + 1);
         if (sec == 1 && !strcasecmp(k, "PQIdentity")) {
             if (cf->has_priv || pq_decode(v, &id, sizeof id)) goto bad;
-            memcpy(cf->priv, id.x, 32);
+            memcpy(cf->priv, id.node, 32);
             cf->has_priv = 1;
         } else if (sec == 2 && !strcasecmp(k, "PQPeer")) {
             if (rec.present || strlen(v) != 64 + 2 * sizeof rec.pair || parse_hex(v, rec.pin, 32) ||

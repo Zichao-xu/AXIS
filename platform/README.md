@@ -4,6 +4,8 @@ AXIS Platform integrates the AXIS tunnel with host operating systems and package
 
 **The data path runs in the kernel on every platform.** A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
 
+Upgrade drivers with the engine. AXIS v3 requires control version 2 and rejects older drivers.
+
 ## System integrations
 
 AXIS Platform targets four kernels. Hosts that share a kernel can still require different network APIs, permissions, or packaging.
@@ -59,7 +61,7 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 - **Data path**: `DataPath = kernel` hands the data path to the platform's kernel path (module, driver or kext) and keeps the handshake, timers and path set in `axis-tun`; without it, `axis-tun` carries packets itself (the fallback).
 - **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
 - **State**. Run `axis show IFACE` as root on Linux or macOS. Both data paths listen on `/var/run/axis/IFACE.sock`. Run `axis show NAME` as an administrator on Windows, using the configuration filename without its directory or `.conf` suffix. The foreground process and service use the local named pipe `\\.\pipe\axis\NAME` (Administrators and SYSTEM).
-- **Applications**. Send `get=1\n\n` with LF line endings. The reply includes public keys, endpoints, handshake times, byte counts, allowed IPs, `protocol_version=2` and each path's endpoint, state and RTT in microseconds. A successful reply ends in `errno=0\n\n`. Private and preshared keys stay local. Runtime changes (`set=1`) return `errno=95`. Open a fresh connection per poll. Windows releases an idle client after five 100 ms service ticks.
+- **Applications**. Send `get=1\n\n` with LF line endings. The reply includes public keys, endpoints, handshake times, byte counts, allowed IPs, `protocol_version=3` and each path's endpoint, state and RTT in microseconds. A successful reply ends in `errno=0\n\n`. Private and preshared keys stay local. Runtime changes (`set=1`) return `errno=95`. Open a fresh connection per poll. Windows releases an idle client after five 100 ms service ticks.
 
 ### Status checks
 

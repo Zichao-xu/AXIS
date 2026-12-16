@@ -10,9 +10,13 @@ int main(void) {
     axis_device d;
     uint8_t priv[32], key[32] = {0};
     assert(!axis_randombytes(priv, sizeof priv) && !axis_identity_generate(&peer));
-    assert(!axis_device_init(&d, priv, 1));
+    assert(!axis_device_init(&d, priv, 2));
     assert(!axis_device_add_peer(&d, peer.pub, NULL, NULL));
     assert(!axis_device_add_peer(&d, peer.pub, key, NULL));
+    assert(!axis_randombytes(key, sizeof key));
+    assert(axis_device_add_peer(&d, peer.pub, key, NULL));
+    assert(!axis_identity_generate(&peer));
+    assert(!axis_device_add_peer(&d, peer.pub, key, NULL)); // no group-wide credential
     assert(!axis_randombytes(key, sizeof key));
     assert(axis_device_add_peer(&d, peer.pub, key, NULL));
     axis_device_free(&d);

@@ -166,7 +166,7 @@ static int run(const char *path) {
         snprintf(eps, sizeof eps, "%s", pc->eps);
         axis_dpeer *dp = axis_device_add_peer(&dev, pc->pub, pc->has_psk ? pc->psk : NULL, NULL);
         axis_wipe(pc->psk, 32);
-        if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
+        if (!dp) { fprintf(stderr, "peer %d: check node ID and unique nonzero pair secret\n", i); return 1; }
         int first = 1;
         for (char *h = strtok_s(eps, ", ", &sv); h; h = strtok_s(NULL, ", ", &sv), first = 0) {
             struct sockaddr_in6 sa;
@@ -188,7 +188,7 @@ static int run(const char *path) {
     km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
     axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
     int err = km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0);
-    if (err) { fprintf(stderr, "axis-tun: listen port %u: error %d\n", d.port, -err); return 1; }
+    if (err) { fprintf(stderr, "axis-tun: check the AXIS v3 driver and listening port %u (error %d)\n", d.port, -err); return 1; }
     static status_pipe pipe;
     char name[128];
     name_of(path, name, sizeof name);

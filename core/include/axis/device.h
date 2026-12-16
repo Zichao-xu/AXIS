@@ -111,6 +111,7 @@ typedef struct {
 
 int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers);
 void axis_device_free(axis_device *d);
+// Use a distinct, nonzero secret for every pair. Public node IDs are not credentials.
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep);
 
 // A received handshake or cookie message (types 1, 2, 3, 5). May fill *out with a reply

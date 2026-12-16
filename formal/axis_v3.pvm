@@ -1,0 +1,124 @@
+(* AXIS v3. Public identifiers, secret AB pair key and compromised C.
+   Abstract HMAC, KDF and AEAD. FS releases the pair key after sessions.
+   KEM_BROKEN releases both KEM secrets and the KEM-provisioned pair key. *)
+free c: channel.
+const pkA, pkB, pkC: bitstring.
+fun extract(bitstring, bitstring, bitstring): bitstring.
+type ksk.
+fun kpk(ksk): bitstring.
+fun kct(bitstring, bitstring): bitstring.
+fun kss(bitstring, bitstring): bitstring.
+reduc forall sk: ksk, r: bitstring; kdec(sk, kct(kpk(sk), r)) = kss(kpk(sk), r).
+#ifdef KEM_BROKEN
+reduc forall pk: bitstring, r: bitstring; kbreak(kct(pk, r)) = kss(pk, r).
+#endif
+
+fun hash(bitstring, bitstring): bitstring.
+fun mix(bitstring, bitstring): bitstring.  (* new ck = KDF1(ck, x) *)
+fun okey(bitstring, bitstring): bitstring. (* an output key from ck under a label *)
+
+fun aenc(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring, ad: bitstring; adec(k, aenc(k, m, ad), ad) = m.
+
+const CONSTRUCTION, empty, tag1, tag2, tag3, tagd, keepalive, Lauth, Lir, Lri: bitstring.
+free bkeyA, bkeyB: bitstring [private]. (* biscuit keys (rotated in practice) *)
+free secretAB, secretBA: bitstring [private].
+free psk: bitstring [private].
+free ac, bc: bitstring.
+table peers(bitstring, bitstring, bitstring).
+table used(bitstring, bitstring). (* (responder, biscuit) accepted: replay check *)
+
+event InitSent3(bitstring, bitstring, bitstring, bitstring, bitstring).   (* pkI, pkR, sidi, sidr, Tir *)
+event InitComplete(bitstring, bitstring, bitstring, bitstring, bitstring).
+event RespAccept(bitstring, bitstring, bitstring, bitstring, bitstring).
+
+#ifndef NO_SECRECY
+query attacker(secretAB).
+query attacker(secretBA).
+#endif
+#ifdef AUTH
+(* R accepts I only if I really sent that msg3; I completes only if R really accepted.
+   Non-injective: replays are stopped by the biscuit-number window (stateful; tested in
+   tests/test_device.c scenario 12), which the symbolic abstraction does not capture well. *)
+
+#if Q == 1
+query i: bitstring, j: bitstring, k: bitstring;
+  event(RespAccept(pkA, pkB, i, j, k)) ==> event(InitSent3(pkA, pkB, i, j, k)).
+#endif
+#if Q == 2
+query i: bitstring, j: bitstring, k: bitstring;
+  event(InitComplete(pkA, pkB, i, j, k)) ==> event(RespAccept(pkA, pkB, i, j, k)).
+#endif
+#endif
+let Initiator(pkI: bitstring, pkR: bitstring, pair: bitstring, honest: bool) =
+  new kskI: ksk; new sidi: bitstring;
+  let EK = kpk(kskI) in
+  let ck1 = mix(hash(CONSTRUCTION, pkR), (tag1, sidi, EK)) in
+  out(c, (tag1, sidi, EK));
+  in(c, (=tag2, sidr: bitstring, =sidi, CT: bitstring, bis: bitstring));
+  let ck2 = mix(ck1, (tag2, sidr, sidi, CT)) in
+  let ck3 = mix(ck2, kdec(kskI, CT)) in                     (* ML-KEM secret *)
+  let ck4 = mix(ck3, bis) in
+  let ck5 = mix(ck4, (tag3, sidi, sidr)) in
+  let ck6 = extract(pair, ck5, pkI) in
+  let auth = okey(ck6, Lauth) in
+  let Tir = okey(ck6, Lir) in let Tri = okey(ck6, Lri) in
+  event InitSent3(pkI, pkR, sidi, sidr, Tir);
+  out(c, (tag3, sidi, sidr, bis, auth));
+#ifdef EARLY_DATA
+  (if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))) |    (* data before R confirmed: weak FS only *)
+#endif
+  (in(c, d: bitstring);
+   if adec(Tri, d, (tagd, sidi)) = keepalive then
+   event InitComplete(pkI, pkR, sidi, sidr, Tir);
+#ifdef EARLY_DATA
+   0
+#else
+   if honest then out(c, aenc(Tir, secretAB, (tagd, sidr)))  (* data only after R confirmed (D005 as implemented) *)
+#endif
+   )
+  .
+let Responder1(pkR: bitstring, bkey: bitstring) =
+  in(c, (=tag1, sidi: bitstring, EK: bitstring));
+  new sidr: bitstring; new r: bitstring;
+  let ck1 = mix(hash(CONSTRUCTION, pkR), (tag1, sidi, EK)) in
+  let CT = kct(EK, r) in
+  let ck2 = mix(ck1, (tag2, sidr, sidi, CT)) in
+  let ck3 = mix(ck2, kss(EK, r)) in
+  new no: bitstring;
+  let bis = (no, aenc(bkey, ck3, (no, sidr, sidi))) in
+  out(c, (tag2, sidr, sidi, CT, bis)).
+let Responder3(pkR: bitstring, bkey: bitstring, honestI: bitstring) =
+  in(c, (=tag3, sidi: bitstring, sidr: bitstring, bis: bitstring, auth: bitstring));
+  let (no: bitstring, box: bitstring) = bis in
+  let ck3 = adec(bkey, box, (no, sidr, sidi)) in
+  get used(=pkR, =bis) in 0 else
+  let ck4 = mix(ck3, bis) in
+  let ck5 = mix(ck4, (tag3, sidi, sidr)) in
+  get peers(=pkR, pkI, pair) in
+  let ck6 = extract(pair, ck5, pkI) in
+  if auth = okey(ck6, Lauth) then
+  insert used(pkR, bis);
+  let Tir = okey(ck6, Lir) in let Tri = okey(ck6, Lri) in
+  event RespAccept(pkI, pkR, sidi, sidr, Tir);
+  out(c, aenc(Tri, keepalive, (tagd, sidi)));
+  if pkI = honestI then out(c, aenc(Tri, secretBA, (tagd, sidi))).
+
+process
+  insert peers(pkB, pkA, psk); insert peers(pkB, pkC, bc);
+  insert peers(pkA, pkB, psk); insert peers(pkA, pkC, ac);
+  (
+    (! Initiator(pkA, pkB, psk, true)) | (! Initiator(pkA, pkC, ac, false)) |
+    (! Responder1(pkB, bkeyB)) | (! Responder3(pkB, bkeyB, pkA)) |
+    (! Initiator(pkB, pkA, psk, false)) | (! Initiator(pkB, pkC, bc, false)) |
+    (! Responder1(pkA, bkeyA)) | (! Responder3(pkA, bkeyA, pkB))
+#ifdef FS
+  | (phase 1; out(c, psk))
+#endif
+#ifdef BISCUIT_LEAK
+  | (phase 1; out(c, (bkeyA, bkeyB)))
+#endif
+#ifdef KEM_BROKEN
+  | out(c, psk)
+#endif
+  )

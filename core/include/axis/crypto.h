@@ -1,9 +1,8 @@
-// AXIS handshake primitives (D003): X25519, ML-KEM-768, SHA3-256 / HMAC / HKDF, randomness.
+// AXIS handshake primitives (D003): ML-KEM-768, SHA3-256 / HMAC / HKDF, randomness.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
-#define AXIS_X25519_LEN 32
 #define AXIS_MLKEM_PK_LEN 1184 // ML-KEM-768
 #define AXIS_MLKEM_SK_LEN 2400
 #define AXIS_MLKEM_CT_LEN 1088
@@ -17,10 +16,8 @@ void axis_wipe(void *p, size_t len);
 // Constant-time comparison; 0 if equal.
 int axis_ct_compare(const void *a, const void *b, size_t len);
 
-// X25519. Returns -1 (and an all-zero out) when the result is all zero, i.e. the peer
-// point has low order; callers must treat that as a failed handshake.
-int axis_x25519(uint8_t out[32], const uint8_t scalar[32], const uint8_t point[32]);
-int axis_x25519_base(uint8_t pub[32], const uint8_t priv[32]);
+// Public node identifier. Authentication always requires a separate pair secret.
+void axis_node_id(uint8_t pub[32], const uint8_t seed[32]);
 
 // ML-KEM-768 (FIPS 203). 0 on success.
 int axis_mlkem_keypair(uint8_t pk[AXIS_MLKEM_PK_LEN], uint8_t sk[AXIS_MLKEM_SK_LEN]);

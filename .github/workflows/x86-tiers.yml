@@ -20,11 +20,11 @@ jobs:
           for t in 1 2 3 4; do
             echo "== AXIS_X86_TIER=$t"
             AXIS_X86_TIER=$t core/build/x86/test_core | grep -E 'aead|impl|FAIL|passed' || exit 1
-            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-v2-vectors.txt || exit 1
+            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-v3-vectors.txt || exit 1
           done
       - name: throughput (one check, not a benchmark suite)
         run: |
           cd core
-          SRC="src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/dataplane.c src/offload.c src/x25519.c src/pq.c src/handshake.c src/device.c src/pq_asm.S"
+          SRC="src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/dataplane.c src/offload.c src/pq.c src/handshake.c src/device.c src/pq_asm.S"
           cc -O2 -Iinclude -Isrc -Iarch/x86_64 -o /tmp/bench-direct $SRC arch/x86_64/*-elf.S ../lab/x86aead/bench.c -lpthread
           for t in 1 2 3 4; do AXIS_X86_TIER=$t /tmp/bench-direct; done

@@ -1,4 +1,4 @@
-// axis-tun: AXIS tunnel (spec docs/spec/axis-v2.md) over the device layer: one identity, peers
+// axis-tun: AXIS tunnel (spec docs/spec/axis-v3.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
 //
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->
@@ -667,7 +667,10 @@ static uint64_t handshake_capacity(void) {
     uint8_t m1[AXIS_HS1_LEN], m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
     axis_session_keys k;
     if (axis_identity_generate(&a) || axis_identity_generate(&b)) die("randomness");
-    axis_peer_init(&pa, &a, b.pub, NULL), axis_peer_init(&pb, &b, a.pub, NULL);
+    uint8_t pair[32];
+    if (axis_randombytes(pair, sizeof pair) || axis_peer_init(&pa, &a, b.pub, pair) ||
+        axis_peer_init(&pb, &b, a.pub, pair)) die("handshake calibration");
+    axis_wipe(pair, sizeof pair);
     axis_biscuits_rotate(&bis, 1);
     uint64_t best = UINT64_MAX;
     for (int i = 0; i < 5; i++) {
@@ -678,7 +681,8 @@ static uint64_t handshake_capacity(void) {
         uint64_t t1 = pipe_ns();
         axis_hs2_consume(&a, &pa, m2, sizeof m2, m3, &k);
         uint64_t t2 = pipe_ns();
-        if (!axis_hs3_open(&b, &bis, m3, sizeof m3, &h)) axis_hs3_finish(&b, &pb, &h, &k);
+        if (!axis_hs3_open(&b, &bis, m3, sizeof m3, &h)) axis_hs3_finish(&pb, &h, &k);
+        axis_wipe(&h, sizeof h);
         uint64_t t = (t1 - t0) + (pipe_ns() - t2);
         if (t < best) best = t;
     }
@@ -1072,7 +1076,7 @@ int main(int argc, char **argv) {
         snprintf(eps, sizeof eps, "%s", pc->eps), snprintf(aips, sizeof aips, "%s", pc->aips);
         axis_dpeer *dp = axis_device_add_peer(&c.dev, pc->pub, pc->has_psk ? pc->psk : NULL, NULL);
         axis_wipe(pc->psk, 32);
-        if (!dp) { fprintf(stderr, "peer %d: rejected (bad or duplicate key)\n", i); return 1; }
+        if (!dp) { fprintf(stderr, "peer %d: check node ID and unique nonzero pair secret\n", i); return 1; }
         int first = 1;
         for (char *h = strtok_r(eps, ", ", &sv); h; h = strtok_r(NULL, ", ", &sv), first = 0) { // every endpoint is a path (D008)
             struct sockaddr_in6 sa;

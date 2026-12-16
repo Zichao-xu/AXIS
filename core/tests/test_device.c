@@ -78,7 +78,8 @@ static void add_node(void) {
 // a knows b (with b's endpoint if with_ep)
 static axis_dpeer *know(int a, int b, int with_ep) {
     axis_endpoint e = ep_of(b);
-    return axis_device_add_peer(&N[a].d, N[b].d.id.pub, NULL, with_ep ? &e : NULL);
+    uint8_t pair[32] = {1, a < b ? a : b, a < b ? b : a};
+    return axis_device_add_peer(&N[a].d, N[b].d.id.pub, pair, with_ep ? &e : NULL);
 }
 static axis_dpeer *peer_of(int a, int b) {
     for (size_t i = 0; i < N[a].d.npeers; i++)

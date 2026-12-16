@@ -157,7 +157,11 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
     km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
     char *ifn = c->ifn;
     uint16_t lport = (uint16_t)(cf->port ? cf->port : 51820);
-    if (km_open(&t, name, ifn, sizeof c->ifn, lport)) die("SET_DEV (listening port in use?)");
+    int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);
+    if (open_err) {
+        errno = -open_err;
+        die("Cannot start tunnel. Check the AXIS v3 driver and listening port");
+    }
     c->port = lport;
     interface_ready(c, addr, paddr, cf, routes, nr);
     fprintf(stderr, "axis-tun: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);

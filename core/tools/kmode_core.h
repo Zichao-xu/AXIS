@@ -140,8 +140,9 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
             axis_keypair_put(kp);
         }
     }
-    km_send(k, &out);
+    // A local peer can return confirmation before SEND completes. Publish RX keys first.
     for (int i = 0; i < k->npeers; i++) km_sync(k, i, now);
+    km_send(k, &out);
 }
 
 // 10 Hz: counters, device timers, sync
