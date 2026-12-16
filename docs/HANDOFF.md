@@ -1,5 +1,26 @@
 # AXIS handoff
 
+## Signed preview repositories · codex/unified-axis · 7a668a9
+
+Tag a descendant of this commit. The release workflow calls the feed
+publisher after creating the release. main still lacks that integration.
+The first [deployment](https://github.com/Zichao-xu/AXIS/actions/runs/49862586129)
+published six existing v6 assets to [Pages](https://zichao-xu.github.io/AXIS/).
+Three dedicated keys are scoped to the github-pages environment. Legacy
+repositories and offline signing keys were left alone. The separate
+[package checks](https://github.com/Zichao-xu/AXIS/actions/runs/49862585837)
+also passed. Both manifest formats passed and 18 missing, duplicate or
+incorrect checksum cases failed closed. Actionlint and 16 routing cases passed.
+
+All 28 public files matched the manifest. Verified repository signatures
+for both architectures. The VM timed out reaching Pages directly, so a
+local mirror served the downloaded files for setup, install and removal
+on Ubuntu arm64 and OpenWrt 24.10.5 and 25.12.6 chroots. Both generated Mesh
+cards. The generic ARM roots explicitly enabled aarch64_cortex-a53 for
+testing. All three upgraded with disposable keys and a local 6.0.1 fixture
+using v6 binaries. No new release was made. Physical router tests, x86_64
+OpenWrt installation and the first end-to-end tag run remain open.
+
 ## Build and CI reuse · codex/unified-axis
 
 Workflow changes in 1d5b6a6 scope branch checks to their inputs. The

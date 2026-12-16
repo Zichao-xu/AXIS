@@ -22,7 +22,7 @@ The terminal client has been exercised on macOS ARM64 and in a Linux ARM64 VM. O
 
 Debian, RPM, Arch and Alpine packages include the terminal and Mesh. Run `axis` for the dashboard or `axis mesh` for enrollment. OpenWrt files start with `openwrt-` and provide the lightweight `axis mesh` command without the terminal. Choose IPK for opkg or APK v3 for apk. The other APKs are for Alpine. These preview packages do not require Python.
 
-These packages are unsigned. Verify them with `SHA256SUMS` before installing. The older software feeds still serve the legacy Python preview.
+Use the [signed AXIS preview repositories](https://zichao-xu.github.io/AXIS/) for APT, OpenWrt opkg and OpenWrt apk. These track the latest preview. For this exact release, verify the unsigned downloads against `SHA256SUMS`. Remove any retired Python preview sources before switching.
 
 ### Tunnel components and compatibility downloads
 
