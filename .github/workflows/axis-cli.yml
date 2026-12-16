@@ -25,6 +25,7 @@ jobs:
           make -C core -j2 linux-x86
           (cd app && go build -o ../core/build/x86/axis .)
           sudo bash app/traffic.sh core/build/x86/axis
+          sudo python3 app/actions_test.py core/build/x86/axis
   terminal:
     runs-on: macos-latest
     steps:
@@ -38,3 +39,4 @@ jobs:
           make -C core -j2 build/axis-tun
           (cd app && go build -o ../core/build/axis .)
           sudo /usr/bin/python3 app/smoke.py core/build/axis
+          sudo /usr/bin/python3 app/actions_test.py core/build/axis

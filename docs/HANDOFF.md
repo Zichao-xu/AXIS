@@ -8,6 +8,10 @@ AXIS is kernel-driven: the kernel data path is the main line on every platform. 
 
 ## Terminal application (2026-12-16, codex/axis-cli, local)
 
+The `m` menu exposes 25 actions through the same CLI executable. It follows CustHub's prompt, confirmation, pager and terminal handoff model. The editor opens the actual configuration. Peer changes apply at next start. No service or profile is inferred from the interface name.
+
+Local checks on codex/axis-cli: all six client builds, Go race tests and vet passed. Linux ARM64 VM PTY tests exercised all 25 actions including a temporary systemd service, the editor and foreground tunnel. Two namespaces exchanged six pings without loss. macOS ARM64 passed the portable menu flow and three repeated live two-tunnel PTY runs including a post-exit canonical line read. No Windows console, OpenWrt, macOS launchd or hosted CI acceptance yet.
+
 Bare `axis` opens the TUI when both standard input and output are terminals. Otherwise it prints one status snapshot. Explicit status and JSON requests remain noninteractive. macOS pseudo-terminal checks passed for both entry points, terminal restoration and redirection. All six builds passed after switching terminal calls to the actual OS handles. Windows runtime verification remains open.
 
 The optional Go client in [app](../app/README.md) is built separately from the C tunnel. It consumes the existing read-only status channel. Selection, scrolling, ANSI rendering and interactive testing adapt the CustHub terminal design to tunnel peers. No protocol, data path, driver, release or deployed service changes.
