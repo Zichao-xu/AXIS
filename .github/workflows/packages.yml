@@ -1,7 +1,7 @@
 name: Linux package checks
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!main']
     paths: &inputs
       - 'packages/scripts/**'
       - '!packages/scripts/feeds.*'

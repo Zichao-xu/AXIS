@@ -3,7 +3,7 @@
 name: windows-driver
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!main']
     paths:
       - 'platform/kernel/**'
       - 'core/src/dataplane.c'

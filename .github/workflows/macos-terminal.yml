@@ -1,7 +1,7 @@
 name: macOS terminal
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!main']
     paths: &inputs
       - 'app/**'
       - 'core/**'

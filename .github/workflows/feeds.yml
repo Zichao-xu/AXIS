@@ -2,14 +2,6 @@ name: Signed package feeds
 on:
   workflow_call:
   workflow_dispatch:
-  # Refresh the existing release when the publisher itself changes.
-  push:
-    branches: [codex/unified-axis, main]
-    paths:
-      - '.github/workflows/feeds.yml'
-      - 'packages/feeds/**'
-      - 'packages/scripts/feeds.*'
-      - 'packages/scripts/index.py'
 
 permissions:
   contents: read
@@ -47,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           extra=()
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then extra=(pacman-package-manager dnf); fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then extra=(pacman-package-manager dnf); fi
           sudo apt-get install -y --no-install-recommends rpm createrepo-c zstd "${extra[@]}"
       - name: Prepare pinned OpenWrt tools
         run: |
@@ -66,8 +58,8 @@ jobs:
           AXIS_APK_SECRET: ${{ secrets.AXIS_APK_SECRET }}
           AXIS_OPKG_SECRET: ${{ secrets.AXIS_OPKG_SECRET }}
         run: bash packages/scripts/feeds.sh
-      - name: Check new repository clients on publisher changes
-        if: github.ref_type == 'branch'
+      - name: Check new repository clients on manual refresh
+        if: github.event_name == 'workflow_dispatch'
         run: bash packages/scripts/feeds.test.sh
       - uses: actions/upload-pages-artifact@v3
         with:

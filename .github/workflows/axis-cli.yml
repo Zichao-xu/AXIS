@@ -1,7 +1,7 @@
 name: AXIS terminal client
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!main']
     paths: &inputs
       - 'app/**'
       - 'core/**'

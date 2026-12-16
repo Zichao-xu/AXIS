@@ -1,18 +1,40 @@
 name: release
 
-# Tag vX.Y.Z to build, test, and publish AXIS for every supported target.
+# Main publishes a numbered preview. Documentation and manual checks do not.
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths-ignore: ['*.md', '**/*.md', 'docs/**', 'lab/**', 'LICENSE']
   workflow_dispatch:
     inputs:
       tag: { description: "existing release to add the assets to (built from the chosen ref)", required: false }
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: axis-release-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/preview.py
+
   darwin-arm64:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -37,6 +59,8 @@ jobs:
         with: { name: darwin-arm64, path: "axis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
 
   darwin-amd64: # Intel Macs: the x86-64 AEAD tiers in Mach-O form (D012)
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
@@ -52,9 +76,13 @@ jobs:
         with: { name: darwin-amd64, path: "axis-tun-darwin-amd64\naxis-tun-darwin-amd64.dSYM.zip" }
 
   macos-kext: # the kernel data path for Apple silicon, ad-hoc signed (D012; SIP off, see its README)
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     uses: ./.github/workflows/macos-kext.yml
 
   linux-arm64:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     # static musl build for any ARMv8 Linux with the Crypto Extension (OpenWrt included)
     runs-on: ubuntu-24.04-arm
     steps:
@@ -72,6 +100,8 @@ jobs:
         with: { name: linux-arm64, path: "axis-tun-linux-arm64*" }
 
   linux-amd64:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     # static build; AEAD by direct call (arch/x86_64); OpenSSL only for the comparison test
     runs-on: ubuntu-24.04
     container: alpine:3.22
@@ -89,9 +119,13 @@ jobs:
         with: { name: linux-amd64, path: "axis-tun-linux-amd64*" }
 
   windows-driver: # test-signed driver package: the same job as every driver CI build
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     uses: ./.github/workflows/windows-driver.yml
 
   windows-amd64:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -102,6 +136,8 @@ jobs:
         with: { name: windows-amd64, path: core/build/axis-tun.exe }
 
   windows-arm64:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -110,8 +146,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows-arm64, path: axis-tun-arm64.exe }
 
-  publish: # runs on every dispatch too: packages and checksums are checked, publishing only for a tag
-    needs: [darwin-arm64, darwin-amd64, macos-kext, linux-arm64, linux-amd64, windows-driver, windows-amd64, windows-arm64]
+  publish:
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.tag }}
+      BACKFILL: ${{ inputs.tag }}
+    needs: [plan, darwin-arm64, darwin-amd64, macos-kext, linux-arm64, linux-amd64, windows-driver, windows-amd64, windows-arm64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
@@ -138,9 +179,7 @@ jobs:
       - run: test -s src/.github/release-notes.md
       - name: AXIS packages and checksums
         run: |
-          version=dev
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
-          bash src/app/package.sh "$version"
+          bash src/app/package.sh "${VERSION:-dev}"
           cp src/mesh/native/build/pq/packages/axis-mesh-linux-*.tar.gz .
           sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -152,30 +191,34 @@ jobs:
       - name: Build and inspect twelve Linux and OpenWrt packages
         if: inputs.tag == ''
         run: |
-          tag=$(cat src/packages/VERSION)
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
-          bash src/packages/scripts/release.sh "$tag"
+          bash src/packages/scripts/release.sh "${VERSION:-$(cat src/packages/VERSION)}"
           cp native/axis* native/openwrt-* .
           cat native/SHA256SUMS-linux >> SHA256SUMS
           sha256sum -c SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
         run: | # the release's other assets stay as published: only the package's line is added
-          mkdir old && gh release download "${{ inputs.tag }}" -p SHA256SUMS -D old --repo "$GITHUB_REPOSITORY"
+          mkdir old && gh release download "$BACKFILL" -p SHA256SUMS -D old --repo "$GITHUB_REPOSITORY"
           { grep -v ' axis-tun-windows-amd64.zip$' old/SHA256SUMS; sha256sum axis-tun-windows-amd64.zip; } > SHA256SUMS && cat SHA256SUMS
-          gh release upload "${{ inputs.tag }}" axis-tun-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$BACKFILL" axis-tun-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
       - env: { GH_TOKEN: '${{ github.token }}' }
-        if: inputs.tag == '' && startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         run: |
-          sed "s/@TAG@/$GITHUB_REF_NAME/g" src/.github/release-notes.md > release-notes.md
+          sed "s/@TAG@/$VERSION/g" src/.github/release-notes.md > release-notes.md
           mapfile -t assets < <(awk '{print $2}' SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${assets[@]}" SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --title "AXIS $GITHUB_REF_NAME" --prerelease \
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            # Reserve the tested commit only after all packages pass. Never move an existing tag.
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" --silent; then
+              [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha) == "$GITHUB_SHA" ]]
+            fi
+          fi
+          gh release create "$VERSION" --verify-tag "${assets[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --title "AXIS $VERSION" --prerelease \
             --notes-file release-notes.md
 
   feeds:
     needs: publish
-    if: inputs.tag == '' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     permissions:
       contents: read
       pages: write

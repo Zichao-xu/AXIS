@@ -16,6 +16,8 @@ AXIS v3 is experimental. Upgrade all peers and kernel drivers together and re-en
 
 ## Run AXIS
 
+[Download the current preview](https://github.com/Zichao-xu/AXIS/releases) or [add a signed package repository](https://zichao-xu.github.io/AXIS/).
+
 The main package is `axis-<os>-<arch>.zip` for macOS (`darwin`), Linux and Windows. Use `arm64` or `amd64` to match the host. Keep the two executables together. The `axis` command opens the terminal interface and `axis-tun` runs the tunnel. Older releases may only include the tunnel program. See the [build instructions](app/README.md) for unreleased versions.
 
 ```sh
@@ -24,7 +26,7 @@ axis status           # Print one snapshot.
 axis up -f FILE       # Start a foreground tunnel.
 ```
 
-[Linux and OpenWrt packages](packages/README.md) are built automatically on release tags. Add the [signed preview repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
+[Linux and OpenWrt packages](packages/README.md) are built automatically on main code changes and release tags. Add the [signed preview repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
 
 On Linux the same client includes [Mesh](mesh/README.md). Keep the extracted
 `lib` directory with the client. Run `axis mesh` for commands or press **m**
