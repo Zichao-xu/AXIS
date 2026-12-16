@@ -6,6 +6,14 @@ AXIS is the connection core; products are built around it. The first use is repl
 
 AXIS is kernel-driven: the kernel data path is the main line on every platform. The owner decided on 2026-12-12 to build kernel data paths now rather than after the protocol freeze ([D009](kb/decisions/D009-linux-kernel-data-path.md) Linux, [D010](kb/decisions/D010-windows-kernel-data-path.md) Windows, [D012](kb/decisions/D012-shared-kernel-core.md) one kernel core and the macOS kext); the handshake stays in userspace (`axis-tun`, [D011](kb/decisions/D011-kernel-control-interface.md)). The userspace data path is the reference implementation and the fallback until each platform's kernel path is accepted on real devices (wording settled by the owner, 2026-12-14). Mesh (discovery, traversal, relays) and App come after.
 
+## Terminal application (2026-12-16, codex/axis-cli, local)
+
+The optional Go client in [app](../app/README.md) is built separately from the C tunnel. It consumes the existing read-only status channel. Selection, scrolling, ANSI rendering and interactive testing adapt the CustHub terminal design to tunnel peers. No protocol, data path, driver, release or deployed service changes.
+
+All six OS/architecture combinations built locally. Native Go race tests, vet and five core test groups passed. Two temporary macOS ARM64 userspace tunnels completed handshakes with a shared key and passed interactive pseudo-terminal tests. Two Linux ARM64 VM namespaces exchanged six pings without loss and reported nonzero counters. A temporary systemd unit passed start, status, restart, log and stop checks. Linux also logged two unrouted TUN reads per node outside the six delivered packets. Their source remains unverified.
+
+Remaining: hosted CI, Windows runtime and console, macOS service management, OpenWrt, kernel-mode and physical-device acceptance. No live configuration writes over the status channel. NAT and membership remain Mesh work.
+
 ## Current milestone
 
 Run AXIS beside the existing WireGuard links, one link at a time, then switch:

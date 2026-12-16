@@ -12,6 +12,7 @@ AXIS v2 is experimental. It is being developed as the transport core for Xtrim a
 
 ## Documentation
 
+- [Terminal client](app/README.md) — local CLI and live terminal view
 - [Protocol specification](docs/spec/axis-v2.md) and [test vectors](docs/spec/axis-v2-vectors.txt)
 - [Design principles](docs/PRINCIPLES.md) and [review guide](docs/REVIEW.md)
 - [Platform integrations and deployment files](platform/README.md), [Mesh plan](docs/mesh.md), [App plan](docs/app.md)

@@ -1,0 +1,40 @@
+name: AXIS terminal client
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - working-directory: app
+        run: |
+          go vet ./...
+          go test -race ./...
+          for os in darwin linux windows; do
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o /dev/null .
+            done
+          done
+      - name: Two Linux nodes
+        run: |
+          make -C core -j2 linux-x86
+          (cd app && go build -o ../core/build/x86/axis .)
+          sudo bash app/traffic.sh core/build/x86/axis
+  terminal:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - run: |
+          brew list openssl@3 >/dev/null || brew install openssl@3
+          make -C core -j2 build/axis-tun
+          (cd app && go build -o ../core/build/axis .)
+          sudo /usr/bin/python3 app/smoke.py core/build/axis
