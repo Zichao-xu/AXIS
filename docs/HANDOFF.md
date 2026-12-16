@@ -1,5 +1,24 @@
 # AXIS handoff
 
+## All native repositories · codex/unified-axis · 8cc397b
+
+The [six-feed deployment](https://github.com/Zichao-xu/AXIS/actions/runs/49863883379)
+extended v6 to DNF/YUM, pacman and Alpine apk. All 53 public files matched
+the site manifest. Both architectures passed package and metadata checks.
+The publisher uses existing package signing keys and separate APK v2 and
+v3 indexes. It never rebuilds the twelve release assets. The
+[package job](https://github.com/Zichao-xu/AXIS/actions/runs/49864292339)
+now checks every native filename against the publisher before release.
+Local checks rejected 36 checksum errors and an extra package type.
+
+[Publisher checks](https://github.com/Zichao-xu/AXIS/actions/runs/49864601689) passed DNF repository discovery and isolated
+RPM, pacman and Alpine installs on amd64. These tests skip or simulate
+iproute dependencies. Alpine arm64 installed and ran v6 from a copy of
+the public repository in a VM. Full distribution upgrades, physical
+routers, a separate yum client and the next release tag remain untested.
+GitHub reports a Node 20 deprecation warning for Pages actions running on Node 24.
+Use the [setup and upgrade instructions](../packages/README.md).
+
 ## Signed preview repositories · codex/unified-axis · 7a668a9
 
 Tag a descendant of this commit. The release workflow calls the feed

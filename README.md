@@ -24,7 +24,7 @@ axis status           # Print one snapshot.
 axis up -f FILE       # Start a foreground tunnel.
 ```
 
-[Linux and OpenWrt packages](packages/README.md) are built automatically on release tags. Add the [signed preview repository](https://zichao-xu.github.io/AXIS/) once for APT, OpenWrt opkg or OpenWrt apk.
+[Linux and OpenWrt packages](packages/README.md) are built automatically on release tags. Add the [signed preview repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
 
 On Linux the same client includes [Mesh](mesh/README.md). Keep the extracted
 `lib` directory with the client. Run `axis mesh` for commands or press **m**
