@@ -1,5 +1,22 @@
 # AXIS handoff
 
+## Linux packages on release tags · codex/unified-axis
+
+The release job builds 12 packages from the verified Linux ZIPs and Mesh
+archives before creating a prerelease. Use a numeric tag on this branch
+or a descendant. The older main branch does not include this workflow.
+Package check run 49854237742 passed with published v6 inputs, including
+amd64 Debian install, 46 pairing checks and removal. A separate arm64 VM
+passed installation, 46 pairing checks, standalone traffic, eight LAN
+checks and removal. The v6 release predates automation. Its 12 checked
+packages and SHA256SUMS-linux were appended without replacing any prior
+assets. GitHub digests matched. Subsequent tags use one SHA256SUMS.
+
+The new tag upload path awaits the next real release. Signed feed promotion,
+full target OS installs and router acceptance remain open. No signing keys
+were installed or transferred.
+
+
 ## Unified checkout (2026-12-17, codex/unified-axis)
 
 Develop the [terminal](../app/README.md), [Mesh](../mesh/README.md) and

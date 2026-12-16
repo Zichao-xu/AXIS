@@ -24,6 +24,8 @@ axis status           # Print one snapshot.
 axis up -f FILE       # Start a foreground tunnel.
 ```
 
+[Linux and OpenWrt packages](packages/README.md) are built automatically on release tags.
+
 On Linux the same client includes [Mesh](mesh/README.md). Keep the extracted
 `lib` directory with the client. Run `axis mesh` for commands or press **m**
 then **M** in the dashboard. For a small Linux or OpenWrt installation,
@@ -36,7 +38,7 @@ the native Mesh archive also works without the terminal application.
 | `make` | Local terminal client and engine under `core/build`, including Mesh on Linux |
 | `make test` | Core, terminal and Mesh unit checks |
 | `make mesh` | Static Linux arm64 and amd64 archives in `mesh/native/build/pq/packages` |
-| `make packages` | Twelve [Linux and OpenWrt packages](packages/README.md) on a Linux builder |
+| `make packages RELEASE_DIR=/input` | Twelve [Linux and OpenWrt packages](packages/README.md) on a Linux builder |
 
 The [client](app/README.md), [Mesh](mesh/native/README.md#build) and
 [distribution tools](packages/README.md) share this source tree. No sibling
