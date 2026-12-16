@@ -1,6 +1,6 @@
 name: release
 
-# Tag vX.Y.Z to build, test, and publish axis-tun for every supported target.
+# Tag vX.Y.Z to build, test, and publish AXIS for every supported target.
 on:
   push:
     tags: ['v*']
@@ -108,8 +108,17 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with: { merge-multiple: true }
-      - uses: actions/checkout@v5 # the release notes only, beside the artifacts
-        with: { path: src, sparse-checkout: .github/release-notes.md, sparse-checkout-cone-mode: false }
+      - uses: actions/checkout@v5
+        with:
+          path: src
+          sparse-checkout: |
+            app
+            platform
+            .github
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: src/app/go.mod
+          cache-dependency-path: src/app/go.sum
       - name: Windows packages (test-signed driver, service, scripts)
         run: |
           for a in amd64:x64:axis-tun.exe arm64:ARM64:axis-tun-arm64.exe; do
@@ -119,7 +128,13 @@ jobs:
           done
           rm axis-tun-arm64.exe # inside its zip; loose, it would be published as an asset
       - run: test -s src/.github/release-notes.md
-      - run: chmod 755 axis-tun-darwin-arm64 axis-tun-darwin-amd64 axis-tun-linux-arm64 axis-tun-linux-amd64 && sha256sum axis-tun-* axis-kext-* > SHA256SUMS && cat SHA256SUMS
+      - name: AXIS packages and checksums
+        run: |
+          version=dev
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
+          bash src/app/package.sh "$version"
+          sha256sum axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
         run: | # the release's other assets stay as published: only the package's line is added
@@ -129,6 +144,6 @@ jobs:
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag == '' && startsWith(github.ref, 'refs/tags/v')
         run: >
-          gh release create "$GITHUB_REF_NAME" axis-tun-* axis-kext-* SHA256SUMS --repo "$GITHUB_REPOSITORY"
-          --title "$GITHUB_REF_NAME" --prerelease
+          gh release create "$GITHUB_REF_NAME" axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          --title "AXIS $GITHUB_REF_NAME" --prerelease
           --notes-file src/.github/release-notes.md

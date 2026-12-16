@@ -10,6 +10,16 @@ AXIS is a kernel-driven tunnel: on every platform the data path runs in the kern
 
 AXIS v2 is experimental. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the core; the core keeps a set of paths per peer and recovers from a peer restart (D008).
 
+## Run AXIS
+
+The main package is `axis-<os>-<arch>.zip` for macOS (`darwin`), Linux and Windows. Use `arm64` or `amd64` to match the host. Keep the two executables together. The `axis` command opens the terminal interface and `axis-tun` runs the tunnel. Older releases may only include the tunnel program. See the [build instructions](app/README.md) for unreleased versions.
+
+```sh
+axis                  # Open the dashboard. Press m for actions.
+axis status           # Print one snapshot.
+axis up -f FILE       # Start a foreground tunnel.
+```
+
 ## Documentation
 
 - [Terminal client](app/README.md) — local CLI and live terminal view

@@ -27,6 +27,8 @@ Build for the host OS and CPU architecture. Each integration applies peer config
 
 ## Binary release targets
 
+The AXIS packages pair the [`axis` terminal client](../app/README.md) with the `axis-tun` engine. Run `axis` for the dashboard or `axis help` for commands. The engine retains its existing name for services and host integrations.
+
 | Host | Architecture | Kernel data path | `axis-tun` |
 | --- | --- | --- | --- |
 | Linux | `amd64`, `arm64` | module, built from source against the running kernel | handshake; userspace fallback |
@@ -47,16 +49,16 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 | [`openwrt/axis.init`](openwrt/axis.init) | `/etc/init.d/axis` | procd service, respawned on exit |
 | [`openwrt/firewall.sh`](openwrt/firewall.sh) | run once | zone `axis`, forwarding to lan and wan, inbound UDP port |
 | [`macos/axis-tun.plist`](macos/axis-tun.plist) | `/Library/LaunchDaemons/com.adams.axis-tun.plist` | launchd daemon, restarted on exit, log `/var/log/axis-tun.log` |
-| [`axis.conf.example`](axis.conf.example) | `/etc/axis/axis0.conf` (0600) | configuration for `axis-tun -f`, in wg-quick's format |
+| [`axis.conf.example`](axis.conf.example) | `/etc/axis/axis0.conf` (0600) | configuration for `axis up -f`, in wg-quick's format |
 
 ## Interface to a host application
 
 `axis-tun` follows WireGuard's split between the tunnel and whoever owns the host's network:
 
-- **Configuration**: `axis-tun -f FILE` reads wg-quick's format (`[Interface]`, `[Peer]`). AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
+- **Configuration**: `axis up -f FILE` starts the engine, which reads wg-quick's format (`[Interface]`, `[Peer]`). AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
 - **Data path**: `DataPath = kernel` hands the data path to the platform's kernel path (module, driver or kext) and keeps the handshake, timers and path set in `axis-tun`; without it, `axis-tun` carries packets itself (the fallback).
 - **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
-- **State**. Run `axis-tun show IFACE` as root on Linux or macOS. Both data paths listen on `/var/run/axis/IFACE.sock`. Run `axis-tun show NAME` as an administrator on Windows, using the configuration filename without its directory or `.conf` suffix. The foreground process and service use the local named pipe `\\.\pipe\axis\NAME` (Administrators and SYSTEM).
+- **State**. Run `axis show IFACE` as root on Linux or macOS. Both data paths listen on `/var/run/axis/IFACE.sock`. Run `axis show NAME` as an administrator on Windows, using the configuration filename without its directory or `.conf` suffix. The foreground process and service use the local named pipe `\\.\pipe\axis\NAME` (Administrators and SYSTEM).
 - **Applications**. Send `get=1\n\n` with LF line endings. The reply includes public keys, endpoints, handshake times, byte counts, allowed IPs, `protocol_version=2` and each path's endpoint, state and RTT in microseconds. A successful reply ends in `errno=0\n\n`. Private and preshared keys stay local. Runtime changes (`set=1`) return `errno=95`. Open a fresh connection per poll. Windows releases an idle client after five 100 ms service ticks.
 
 ### Status checks

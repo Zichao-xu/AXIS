@@ -4,7 +4,11 @@ The Windows kernel data path (D010) and its service (D011). The driver is **test
 loads only with test signing on, which lowers the system's driver checks. For trying AXIS, not
 for production machines.
 
-Release asset `axis-tun-windows-amd64.zip`: `axis-tun.exe`, the driver package (`axis.sys`,
+Use `axis-windows-amd64.zip` or `axis-windows-arm64.zip` for the full AXIS package.
+Run `axis.exe` for the dashboard and `axis.exe status` for a snapshot.
+The compatibility packages (`axis-tun-windows-*.zip`) omit the terminal client.
+
+Both include `axis-tun.exe`, the driver package (`axis.sys`,
 `axis.inf`, `axis.cat`), `install.ps1`, `uninstall.ps1`. As administrator:
 
 ```
@@ -14,7 +18,7 @@ axis-tun /installtunnelservice C:\path\wg0.conf
 ```
 
 `wg0.conf` is wg-quick's format (see `platform/axis.conf.example`); the service is
-`AxisTunnel$wg0`, starts at boot and logs to `%ProgramData%\AXIS\wg0.log`. `axis-tun -f wg0.conf`
+`AxisTunnel$wg0`, starts at boot and logs to `%ProgramData%\AXIS\wg0.log`. `axis up -f wg0.conf` (or `axis-tun -f wg0.conf` in a compatibility package)
 runs it in the foreground instead. Remove with `axis-tun /uninstalltunnelservice wg0`, then
 `uninstall.ps1`. IPv4, up to 16 peers.
 

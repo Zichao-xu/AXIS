@@ -6,7 +6,13 @@ AXIS is the connection core; products are built around it. The first use is repl
 
 AXIS is kernel-driven: the kernel data path is the main line on every platform. The owner decided on 2026-12-12 to build kernel data paths now rather than after the protocol freeze ([D009](kb/decisions/D009-linux-kernel-data-path.md) Linux, [D010](kb/decisions/D010-windows-kernel-data-path.md) Windows, [D012](kb/decisions/D012-shared-kernel-core.md) one kernel core and the macOS kext); the handshake stays in userspace (`axis-tun`, [D011](kb/decisions/D011-kernel-control-interface.md)). The userspace data path is the reference implementation and the fallback until each platform's kernel path is accepted on real devices (wording settled by the owner, 2026-12-14). Mesh (discovery, traversal, relays) and App come after.
 
-## Terminal application (2026-12-16, codex/axis-cli, local)
+## AXIS packaging (2026-12-16, codex/axis-cli)
+
+Use AXIS for product display, `axis` for the user command and `axis-tun` for the existing engine and service. Tagged builds inject the release tag into `axis version`. The six primary ZIPs include both programs. Compatibility downloads and service identifiers stay unchanged.
+
+Local packaging rehearsal: six archives passed integrity and SHA-256 checks using local engine builds and the v5 Windows driver packages. Both extracted macOS clients reported the test version (amd64 under translation). The ARM64 client passed the menu and two-tunnel tests. The macOS kext display name changed, signature verification passed and all 69 symbols resolved without loading. The SDK warned that libkmod targets a newer OS than the deployment target. No release published. Hosted packaging and Windows runtime checks remain open.
+
+## Terminal application (2026-12-16, codex/axis-cli)
 
 The `m` menu exposes 25 actions through the same CLI executable. It follows CustHub's prompt, confirmation, pager and terminal handoff model. The editor opens the actual configuration. Peer changes apply at next start. No service or profile is inferred from the interface name.
 

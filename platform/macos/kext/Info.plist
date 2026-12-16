@@ -6,7 +6,7 @@
 	<key>CFBundleExecutable</key><string>axis</string>
 	<key>CFBundleIdentifier</key><string>org.axis.kext</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>axis</string>
+	<key>CFBundleName</key><string>AXIS</string>
 	<key>CFBundlePackageType</key><string>KEXT</string>
 	<key>CFBundleShortVersionString</key><string>0.1</string>
 	<key>CFBundleVersion</key><string>0.1</string>

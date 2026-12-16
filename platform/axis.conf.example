@@ -1,5 +1,5 @@
-# axis-tun -f /etc/axis/axis0.conf   (mode 0600: it holds the private key)
-# wg-quick's format; keys as 64 hex digits (axis-tun genkey) or 44 base64 characters.
+# axis up -f /etc/axis/axis0.conf   (mode 0600: it holds the private key)
+# wg-quick's format; keys as 64 hex digits (axis genkey) or 44 base64 characters.
 [Interface]
 PrivateKey = <this node's private key>
 ListenPort = 51820
