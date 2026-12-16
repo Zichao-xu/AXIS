@@ -56,7 +56,7 @@ for change, expected in cases.items():
     actual = {name for name, job in workflows.items() if selected(job["on"].get("push"), change, change == "v7")}
     if expected != actual:
         raise SystemExit(f"{change} expected {sorted(expected)}, got {sorted(actual)}")
-main = {"README.md": set(), "docs/HANDOFF.md": set(), "app/main.go": {"release"},
+main = {".github/workflows/release.yml": set(), "README.md": set(), "docs/HANDOFF.md": set(), "app/main.go": {"release"},
         "packages/scripts/build.py": {"release"}, "packages/feeds/setup.sh": {"release"},
         "platform/kernel/kcore.c": {"release", "linux-kmod"}}
 for path, expected in main.items():
@@ -68,9 +68,9 @@ assert choose(tags, "next") == "v7"
 assert choose(tags, "abc") == "v6"
 assert choose(tags + ["ghi v10.2.1"], "next") == "v11"
 release = workflows["release"]
-if release["jobs"]["feeds"]["needs"] != "publish" or "workflow_call" not in workflows["feeds"]["on"]:
+if release["jobs"]["feeds"]["needs"] != "publish" or release["jobs"]["feeds"]["environment"]["name"] != "github-pages":
     raise SystemExit("Feeds must run after release publication")
-for name in ("windows-driver", "macos-kext", "feeds"):
+for name in ("windows-driver", "macos-kext"):
     if release["jobs"][name]["uses"] != f"./.github/workflows/{name}.yml":
         raise SystemExit(f"Release no longer builds {name}")
 print(f"{len(cases)+len(main)} routing checks passed across {len(workflows)} workflows")
