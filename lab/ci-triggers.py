@@ -28,6 +28,8 @@ cases = {
     "mesh/native/README.md": set(),
     ".github/release-notes.md": set(),
     "packages/README.md": set(),
+    "packages/feeds/setup.sh": {"feeds"},
+    "packages/scripts/feeds.py": {"feeds"},
     "packages/scripts/build.py": {"packages"},
     "app/main.go": clients,
     "mesh/native/lan.c": {"axis-cli"},
@@ -43,7 +45,9 @@ for change, expected in cases.items():
     if expected != actual:
         raise SystemExit(f"{change} expected {sorted(expected)}, got {sorted(actual)}")
 release = workflows["release"]
-for name in ("windows-driver", "macos-kext"):
+if release["jobs"]["feeds"]["needs"] != "publish" or "workflow_call" not in workflows["feeds"]["on"]:
+    raise SystemExit("Feeds must run after release publication")
+for name in ("windows-driver", "macos-kext", "feeds"):
     if release["jobs"][name]["uses"] != f"./.github/workflows/{name}.yml":
         raise SystemExit(f"Release no longer builds {name}")
 print(f"{len(cases)} routing checks passed across {len(workflows)} workflows")

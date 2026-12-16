@@ -4,6 +4,8 @@ on:
     branches: ['**']
     paths: &inputs
       - 'packages/scripts/**'
+      - '!packages/scripts/feeds.*'
+      - '!packages/scripts/index.py'
       - 'packages/VERSION'
       - '.github/workflows/packages.yml'
       - '.github/workflows/release.yml'
