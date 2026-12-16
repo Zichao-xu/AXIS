@@ -22,15 +22,11 @@ The terminal client has been exercised on macOS ARM64 and in a Linux ARM64 VM. O
 
 Experimental wire protocol v3. Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
 
-| Asset | Data path | Status |
-|---|---|---|
-| `axis-tun-linux-amd64`, `axis-tun-linux-arm64` | userspace (TUN); kernel module from source (`platform/linux/kmod`, D009) with `DataPath = kernel` | userspace in use since v1; kernel module checked against userspace and kernel peers, x86-64 on hardware |
-| `axis-tun-darwin-arm64` | userspace (utun) | in use since v1 |
-| `axis-tun-darwin-amd64` | userspace (utun) | **new; builds and passes the core tests on an Intel runner; no tunnel run on an Intel Mac yet** |
-| `axis-kext-darwin-arm64.zip` | kernel (kext, D012), driven by `axis-tun` with `DataPath = kernel` | **new, experimental; ad-hoc signed: needs Reduced Security and SIP off (see its README). Checked on macOS 27.2: load, handshake, ping, rekey, peer restart. Throughput not yet measured** |
-| `axis-tun-windows-amd64.zip` | kernel (NDIS driver, D010) and the `axis-tun` service (D011) | test-signed: test-signing mode only, see its README. Checked on hardware: install, service, rekey, restart, uninstall |
-| `axis-tun-windows-arm64.zip` | kernel (NDIS driver) and service | **new, experimental; test-signed. Checked in a VM: the driver loads and the service completes a handshake. Data, rekey, peer restart and the service form are not yet checked** |
+| Component | Use |
+| --- | --- |
+| `axis-tun-linux-*` | Linux TUN engine. Build the matching optional kernel module from the v6 source. |
+| `axis-tun-darwin-*` | macOS utun engine. |
+| `axis-kext-darwin-arm64.zip` | Experimental, ad-hoc signed Apple silicon kernel extension for isolated testing. |
+| `axis-tun-windows-*.zip` | Windows service with a test-signed driver. Windows requires the kernel driver. |
 
-New in v5: on macOS and Linux, `axis-tun` on the kernel data path (`DataPath = kernel`) serves the same UAPI socket (`/var/run/axis/IFACE.sock`, `get=1`) as the userspace path, so host applications and `axis-tun show` read handshakes, counters and paths on either path. macOS: checked on 27.2 with the kext (kernel instance against a userspace instance over loopback, handshake and `get=1` / `show` through the socket, socket and interface removed on exit). Linux: same code (`kmode.h`), built in CI, not yet run on hardware. The current Windows service exposes read-only status over a local named pipe. The pipe has been tested in a VM without the driver.
-
-All kernel data paths share one kernel core (`platform/kernel/kcore.c`, D012) and one control interface (D011). Windows has no userspace data path yet.
+The macOS engines passed the core suites on Apple silicon, including the Intel build under Rosetta. Native Intel hardware, Windows driver operation, physical routers and public-network conditions still need validation.
