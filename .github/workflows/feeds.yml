@@ -41,8 +41,12 @@ jobs:
           fi
           sums=SHA256SUMS
           if [[ "$tag" == v6 ]]; then sums=SHA256SUMS-linux; fi
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D downloads -p "$sums" -p '*.deb' -p 'openwrt-*'
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D downloads -p "$sums" -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst' -p 'axis_*.apk' -p 'openwrt-*'
           echo "FEED_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Install repository tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends rpm createrepo-c zstd
       - name: Prepare pinned OpenWrt tools
         run: |
           work=$(mktemp -d)
@@ -54,7 +58,7 @@ jobs:
           cd "$work/usign"
           cc -O2 -std=gnu99 ed25519.c edsign.c f25519.c fprime.c sha512.c main.c base64.c -o "$work/bin/usign"
           echo "$work/bin" >> "$GITHUB_PATH"
-      - name: Verify packages and sign all three feeds
+      - name: Verify packages and sign all six feeds
         env:
           AXIS_APT_SECRET: ${{ secrets.AXIS_APT_SECRET }}
           AXIS_APK_SECRET: ${{ secrets.AXIS_APK_SECRET }}
