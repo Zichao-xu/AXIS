@@ -136,6 +136,15 @@ jobs:
           cp src/mesh/native/build/pq/packages/axis-mesh-linux-*.tar.gz .
           sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: Build and inspect twelve Linux and OpenWrt packages
+        if: inputs.tag == ''
+        run: |
+          tag=$(cat src/packages/VERSION)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          bash src/packages/scripts/release.sh "$tag"
+          cp native/axis* native/openwrt-* .
+          cat native/SHA256SUMS-linux >> SHA256SUMS
+          sha256sum -c SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
         run: | # the release's other assets stay as published: only the package's line is added
@@ -144,7 +153,8 @@ jobs:
           gh release upload "${{ inputs.tag }}" axis-tun-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag == '' && startsWith(github.ref, 'refs/tags/v')
-        run: >
-          gh release create "$GITHUB_REF_NAME" axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY"
-          --title "AXIS $GITHUB_REF_NAME" --prerelease
-          --notes-file src/.github/release-notes.md
+        run: |
+          mapfile -t assets < <(awk '{print $2}' SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${assets[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --title "AXIS $GITHUB_REF_NAME" --prerelease \
+            --notes-file src/.github/release-notes.md

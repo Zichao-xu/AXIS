@@ -15,6 +15,7 @@ test:
 	$(MAKE) -C core test
 	cd app && go test ./...
 	cd mesh && python3 -m unittest discover -s tests
-packages: mesh
-	python3 packages/scripts/build.py mesh/native/build/pq/packages
-	packages/scripts/check.sh mesh/native/build/pq/packages packages/dist/$$(cat packages/VERSION)
+RELEASE_DIR ?= packages/input
+packages:
+	python3 packages/scripts/build.py "$(RELEASE_DIR)"
+	packages/scripts/check.sh "$(RELEASE_DIR)" packages/dist/$$(cat packages/VERSION)
