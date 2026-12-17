@@ -17,7 +17,7 @@
 
 #include "axis/aead.h"
 
-#define AXIS_PROTOCOL_VERSION 3 // byte 1 of every message
+#define AXIS_PROTOCOL_VERSION 247 // byte 1 of every message
 #define AXIS_MSG_DATA 4
 #define AXIS_HDR_LEN 16
 #define AXIS_OVERHEAD (AXIS_HDR_LEN + AXIS_TAG_LEN)
