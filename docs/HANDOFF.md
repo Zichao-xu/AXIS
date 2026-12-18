@@ -12,6 +12,17 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## macOS engine feed · codex/macos-engine-updates
+
+The Pages publisher checks the Apple silicon engine against the release
+checksums and signs its tag, digest and tagged wire/driver versions.
+The app update client stages verified engines and retains the previous
+compatible engine until startup succeeds. No protocol or driver changes.
+Go race tests and vet passed. A temporary RSA key signed v8 metadata
+accepted by the client. Altered bytes failed publication. Xtrim v8 tests
+passed local macOS userspace and kernel-to-userspace traffic. Check the
+live signed feed after deployment. Remote peers remain untested.
+
 ## E055 · E047 integration · codex/unified-axis · c2ee76a + local edits
 
 After reboot the loaded physical Mac driver UUID matched the installed

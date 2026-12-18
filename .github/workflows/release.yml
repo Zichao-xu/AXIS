@@ -254,6 +254,10 @@ jobs:
           sums=SHA256SUMS
           if [[ "$tag" == v6 ]]; then sums=SHA256SUMS-linux; fi
           gh release download "$tag" -R "$GITHUB_REPOSITORY" -D downloads -p "$sums" -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst' -p 'axis_*.apk' -p 'openwrt-*'
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D engine -p axis-tun-darwin-arm64
+          for header in core/include/axis/dataplane.h platform/kernel/axis_kif.h; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$header?ref=$tag" --jq .content | base64 -d > "engine/${header##*/}"
+          done
           echo "FEED_TAG=$tag" >> "$GITHUB_ENV"
       - name: Install repository tools
         run: |
