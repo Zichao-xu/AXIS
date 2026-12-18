@@ -1,5 +1,18 @@
 # AXIS handoff
 
+## Carrier and handoff acceptance · codex/mesh-field-evidence
+
+[Checklist](../mesh/README.md) 48/48 including four milestones, four
+defensive reviews and the lab-only measurements. This count does not
+establish a traversal success rate. [Field evidence](../mesh/research/README.md#native-measurements)
+closes 31 and 40. Across two access networks the predictor added no
+matches. The native userspace tunnel delivered 200/200 echoes across
+four physical path changes. The single-initiator run verified no new
+handshake during either transition. The test selected both paths
+explicitly. Automatic path selection and kernel handoff on those devices
+remain unverified. No runtime or protocol changes in this follow-up. `make test` passed,
+including carrier replay and checklist consistency.
+
 ## Mesh field checks · codex/mesh-field-evidence
 
 [Checklist](../mesh/README.md) 46/48. Two independent public routers
@@ -17,8 +30,7 @@ restart and subsequent hub loss with UDP blocked. TCP simultaneous open,
 gateway roaming and alternate-interface ICE also passed. The latter saw
 a 1,160.86 ms maximum gap. This was an isolated interface change.
 
-Open 31 needs a second carrier access network. Open 40 needs a real
-Wi-Fi and cellular handoff with interruption measured on the same stream.
+Items 31 and 40 were open at this checkpoint. See the follow-up above.
 The standalone Mesh archive has no CLI relay helper. macOS Mesh built
 but did not run the relay test. CLI builds passed for Linux, macOS and
 Windows on amd64 and arm64. Windows has no Mesh runtime. Core tests,
