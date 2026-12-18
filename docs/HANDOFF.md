@@ -1,5 +1,14 @@
 # AXIS handoff
 
+## Interactive signing · codex/native-c-client · 2026-12-19
+
+The Linux menu test reproduced the release timeout after 12 bytes.
+Captured output hid the signing prompt. Signing now uses the interactive
+terminal and prompts only after disabling echo. Linux arm64 guest menu
+tests passed twice including creation, wrong password rejection, unlock
+and signed roster verification. Native interop and local app tests passed.
+macOS arm64 and Windows amd64 CLI builds passed without device retests.
+
 ## Phase two native integration · codex/native-c-client · 2026-12-19
 
 [Design](mesh-phase-two.md) · [operation](../mesh/native/MANAGED.md) ·
