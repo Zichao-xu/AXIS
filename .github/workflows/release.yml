@@ -59,9 +59,12 @@ jobs:
           mv core/build/axis-tun.dSYM axis-tun-darwin-arm64.dSYM
           test -s axis-tun-darwin-arm64.dSYM/Contents/Resources/DWARF/axis-tun
           ditto -c -k --keepParent axis-tun-darwin-arm64.dSYM axis-tun-darwin-arm64.dSYM.zip
+          sh mesh/native/darwin.sh
+          sh mesh/native/test-pair.sh core/build
+          cp core/build/lib/axis-mesh/axis-mesh mesh-darwin-arm64
           strip -o axis-tun-darwin-arm64 core/build/axis-tun
       - uses: actions/upload-artifact@v5
-        with: { name: darwin-arm64, path: "axis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
+        with: { name: darwin-arm64, path: "mesh-darwin-arm64\naxis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
 
   darwin-amd64: # Intel Macs: the x86-64 AEAD tiers in Mach-O form (D012)
     needs: plan
@@ -76,9 +79,11 @@ jobs:
           mv core/build/axis-tun.dSYM axis-tun-darwin-amd64.dSYM
           test -s axis-tun-darwin-amd64.dSYM/Contents/Resources/DWARF/axis-tun
           ditto -c -k --keepParent axis-tun-darwin-amd64.dSYM axis-tun-darwin-amd64.dSYM.zip
+          sh mesh/native/darwin.sh
+          cp core/build/lib/axis-mesh/axis-mesh mesh-darwin-amd64
           strip -o axis-tun-darwin-amd64 core/build/axis-tun
       - uses: actions/upload-artifact@v5
-        with: { name: darwin-amd64, path: "axis-tun-darwin-amd64\naxis-tun-darwin-amd64.dSYM.zip" }
+        with: { name: darwin-amd64, path: "mesh-darwin-amd64\naxis-tun-darwin-amd64\naxis-tun-darwin-amd64.dSYM.zip" }
 
   macos-kext: # the kernel data path for Apple silicon, ad-hoc signed (D012; SIP off, see its README)
     needs: plan
@@ -192,6 +197,7 @@ jobs:
         run: |
           (cd src/app && go vet ./... && go test -race ./...)
           unzip -q axis-linux-amd64.zip -d "$RUNNER_TEMP"
+          sh src/mesh/native/test-pair.sh "$RUNNER_TEMP/axis-linux-amd64"
           bash src/.github/test-client.sh "$RUNNER_TEMP/axis-linux-amd64"
       - name: Build and inspect twelve Linux and OpenWrt packages
         if: inputs.tag == ''

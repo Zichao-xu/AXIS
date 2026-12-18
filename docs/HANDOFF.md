@@ -12,6 +12,18 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## Two-member gateway preview · codex/mesh-mvp
+
+The macOS CLI and OpenWrt launcher use signed Mesh format 4 and the
+existing managed userspace engine. No wire, driver or core changes.
+The Linux discovery and hub commands remain available. Mac-to-Linux VM
+tests passed both directions (six replies) and a routed loopback (two).
+Core tests and vectors, Go race tests, vet, dual Linux builds, enrollment,
+conflict rejection and a mock gateway enable/repeat/off passed.
+Pending release, physical OpenWrt, IPv4 exit and off-site acceptance.
+See the [gateway guide](../mesh/native/README.md#link-a-mac-and-openwrt)
+for scope and limitations.
+
 ## macOS engine feed · codex/macos-engine-updates
 
 The Pages publisher checks the Apple silicon engine against the release

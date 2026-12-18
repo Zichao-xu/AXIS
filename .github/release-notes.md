@@ -1,6 +1,6 @@
 ## AXIS @TAG@ preview
 
-AXIS brings the terminal client and Linux Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
+AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
 
 **Migration from earlier wire protocols** — Upgrade all peers, services and drivers together. Keep signed v3 profiles, cards and pair records. E047 uses wire and driver interface 247 with no downgrade. It hides receipt numbers and peer slots. Packet sizes, offsets and timing remain visible. Profiles from before AXIS v3 and Mesh groups from before format 4 are incompatible. Pairing and handshakes both depend on ML-KEM-768, with no classical fallback.
 
@@ -8,7 +8,7 @@ AXIS brings the terminal client and Linux Mesh together with fully post-quantum 
 
 Download **`axis-<os>-<arch>.zip`** and extract the entire directory. Run `axis` (Windows: `axis.exe`) for the dashboard, press **m** for actions, or use `axis status` for a snapshot. Keep the companion `axis-tun` executable beside the client.
 
-Linux ZIPs include Mesh. Keep the lib directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client. Existing Mesh format 4 enrollment remains valid.
+macOS and Linux ZIPs include Mesh. [Link a Mac and OpenWrt](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#link-a-mac-and-openwrt) with `axis link`, then run `axis connect` or opt into an IPv4 exit with `axis connect --exit-v4`. IPv6 stays local. Keep the lib directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client. Existing Mesh format 4 enrollment remains valid.
 
 | Platform | ARM64 | AMD64 |
 | --- | --- | --- |

@@ -6,6 +6,10 @@ all: mesh
 	case "$$(uname -m)" in aarch64|arm64) cpu=arm64 ;; x86_64) cpu=amd64 ;; *) exit 2 ;; esac; \
 	tar -xzf mesh/native/build/pq/packages/axis-mesh-linux-$$cpu.tar.gz -C core/build/lib
 endif
+ifeq ($(shell uname -s),Darwin)
+all:
+	sh mesh/native/darwin.sh
+endif
 client:
 	$(MAKE) -C core build/axis-tun
 	cd app && go build -trimpath -ldflags="-s -w" -o ../core/build/axis .
