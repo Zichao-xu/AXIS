@@ -1,5 +1,30 @@
 # AXIS handoff
 
+## Mesh field checks · codex/mesh-field-evidence
+
+[Checklist](../mesh/README.md) 46/48. Two independent public routers
+passed native STUN and two-way E047 on the same UDP sockets (04, 05).
+The [allocation experiments](../mesh/research/README.md#native-measurements)
+measure 28–30 in a closed loopback fixture. No predicted destinations
+are probed in production. A read-only helper review found assignments on
+two of four gateways. Item 33 remains a defensive review only.
+
+For 45 the bundled CLI uses the upstream DERP client with an ephemeral
+transport key. The native candidate exchange authenticates relay routes.
+No change to E047, enrollment or default paths. The Linux arm64 WAN lab
+kept an inner TCP stream and handshake timestamps across relay shutdown,
+restart and subsequent hub loss with UDP blocked. TCP simultaneous open,
+gateway roaming and alternate-interface ICE also passed. The latter saw
+a 1,160.86 ms maximum gap. This was an isolated interface change.
+
+Open 31 needs a second carrier access network. Open 40 needs a real
+Wi-Fi and cellular handoff with interruption measured on the same stream.
+The standalone Mesh archive has no CLI relay helper. macOS Mesh built
+but did not run the relay test. CLI builds passed for Linux, macOS and
+Windows on amd64 and arm64. Windows has no Mesh runtime. Core tests,
+vectors, Go tests, race tests, vet and checklist checks passed.
+E047 size stayed at 1,687 protocol and 9,784 total lines.
+
 ## Mesh reachability · codex/mesh-reachability
 
 [Checklist](../mesh/README.md) 40/48. Items 02, 03, 08–14, 20, 22,
