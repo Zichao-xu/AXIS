@@ -73,7 +73,7 @@ static void die(const char *m) { perror(m); exit(1); }
 
 typedef struct {
     axis_device dev;
-    int listener;
+    int listener, stop_status;
     pthread_t status_thread;
 #ifdef AXIS_MESH_ENGINE
     pthread_rwlock_t membership;
@@ -85,7 +85,7 @@ typedef struct {
     int tfq[MAXL], rs[MAXL], ss[MAXL]; // per lane: TUN queue, receiving socket, sending socket
     int us;              // handshakes, cookies, keepalives and lane 0 leave from here
     uint64_t load_t0, load_n, load_limit, last_tick;
-    const char *host[TUN_PEERS]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
+    char *host[TUN_PEERS]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
     uint64_t resolved_ns[TUN_PEERS], switches[TUN_PEERS];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
         ck_sent, ck_rx, rx_spoof, tx_dup, rx_dup, resets;
@@ -557,7 +557,7 @@ static void *uapi_serve(void *arg) {
     size_t used[1 + STATUS_CLIENTS] = {0};
     for (int i = 1; i <= STATUS_CLIENTS; i++) fds[i].fd = -1;
     int next = 1;
-    while (!g_stop) {
+    while (!g_stop && !__atomic_load_n(&c->stop_status, __ATOMIC_RELAXED)) {
         if (poll(fds, 1 + STATUS_CLIENTS, 500) <= 0) continue;
         for (int i = 1; i <= STATUS_CLIENTS; i++) {
             if (!fds[i].revents) continue;
@@ -627,6 +627,7 @@ static void interface_ready(tun_ctx *c, const char *addr, const char *paddr, con
 
 static void uapi_stop(tun_ctx *c) {
     if (c->listener < 0) return;
+    __atomic_store_n(&c->stop_status, 1, __ATOMIC_RELAXED);
     pthread_join(c->status_thread, NULL);
     struct sockaddr_un a;
     uapi_path(c->ifn, &a);
@@ -691,37 +692,7 @@ static int under_load(tun_ctx *c, uint64_t now) {
     return c->force_load || ++c->load_n > c->load_limit;
 }
 
-// handshake messages per second this core can answer: time the responder's two steps
-static uint64_t handshake_capacity(void) {
-    axis_identity a, b;
-    axis_peer pa, pb;
-    axis_biscuits bis = {0};
-    uint8_t m1[AXIS_HS1_LEN], m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
-    axis_session_keys k;
-    if (axis_identity_generate(&a) || axis_identity_generate(&b)) die("randomness");
-    uint8_t pair[32];
-    if (axis_randombytes(pair, sizeof pair) || axis_peer_init(&pa, &a, b.pub, pair) ||
-        axis_peer_init(&pb, &b, a.pub, pair)) die("handshake calibration");
-    axis_wipe(pair, sizeof pair);
-    axis_biscuits_rotate(&bis, 1);
-    uint64_t best = UINT64_MAX;
-    for (int i = 0; i < 5; i++) {
-        axis_hs3 h;
-        axis_hs1_create(&pa, (uint32_t)i + 1, m1);
-        uint64_t t0 = pipe_ns();
-        axis_hs2_create(&b, &bis, 0, 7, m1, sizeof m1, m2);
-        uint64_t t1 = pipe_ns();
-        axis_hs2_consume(&a, &pa, m2, sizeof m2, m3, &k);
-        uint64_t t2 = pipe_ns();
-        if (!axis_hs3_open(&b, &bis, m3, sizeof m3, &h)) axis_hs3_finish(&pb, &h, &k);
-        axis_wipe(&h, sizeof h);
-        uint64_t t = (t1 - t0) + (pipe_ns() - t2);
-        if (t < best) best = t;
-    }
-    axis_wipe(&a, sizeof a), axis_wipe(&b, sizeof b), axis_wipe(&k, sizeof k), axis_wipe(&bis, sizeof bis);
-    axis_peer_wipe(&pa), axis_peer_wipe(&pb);
-    return 2 * 1000000000ULL / (best ? best : 1); // two messages (hello, conf) per handshake
-}
+#include "capacity.h"
 
 static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in6 *from, uint64_t now) {
     axis_endpoint e;
@@ -1109,19 +1080,22 @@ int main(int argc, char **argv) {
     static conf cf;
     const char *conff = NULL, *addr = NULL, *paddr = NULL;
     char *routes[64];
-    int nr = 0, np, kernel_mode = 0;
+    int nr = 0, np, kernel_mode = -1;
 #ifdef AXIS_MESH_ENGINE
     if (argc != 2 || strcmp(argv[1], "-R") || live_init(&cf) ||
         pthread_rwlock_init(&c.membership, NULL)) return 2;
     const size_t capacity = TUN_PEERS;
 #else
     int opt;
+#ifdef AXISCORE_VERSION
+    if (argc == 2 && !strcmp(argv[1], "--version")) { puts(AXISCORE_VERSION); return 0; }
+#endif
     if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
     int result = pq_dispatch(argc, argv);
     if (result >= 0) return result;
     if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     while ((opt = getopt(argc, argv, "f:LM:")) != -1) {
-        if (opt == 'M') kernel_mode = !strcmp(optarg, "kernel");
+        if (opt == 'M') { if ((kernel_mode = data_path(optarg)) < 0) return 2; }
         else if (opt == 'L') c.force_load = 1;
         else if (opt == 'f' && !conff) conff = optarg;
         else {
@@ -1130,17 +1104,28 @@ int main(int argc, char **argv) {
         }
     }
     if (!conff || optind != argc) {
-        fprintf(stderr, "usage: axis-tun -f PROFILE [-M kernel] [-L] | show IFACE | init FILE | pair PROFILE CARD OUTPUT\n");
+        fprintf(stderr, "usage: axis-tun -f PROFILE [-M auto|kernel|userspace] [-L] | show IFACE | init FILE | pair PROFILE CARD OUTPUT\n");
         return 2;
     }
+restart:
     if (load_conf(conff, &cf)) return 2;
     const size_t capacity = (size_t)cf.npeers;
 #endif
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
-    cf.kernel |= kernel_mode;
+    if (kernel_mode >= 0) cf.kernel = kernel_mode;
+    if (cf.kernel == PATH_AUTO || kernel_mode == PATH_USER) {
+        if (!cf.port) cf.port = 51820;
+        for (int i = 0; i < np; i++) {
+            const char *ips = cf.peer[i].aips;
+            int prefixes = 1;
+            for (const char *p = ips; *p; p++) prefixes += *p == ',';
+            if (strchr(ips, ':') || strchr(cf.peer[i].eps, '[') || prefixes > AXIS_KIF_AIPS)
+                cf.kernel = PATH_USER;
+        }
+    }
     if (axis_device_init(&c.dev, cf.priv, capacity)) { fprintf(stderr, "bad private key\n"); return 1; }
-    c.dev.export_keys = cf.kernel; // the kernel data path gets the session keys (D011)
+    c.dev.export_keys = !!cf.kernel; // the kernel data path gets the session keys (D011)
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < np; i++) {
         peer_cfg *pc = &cf.peer[i];
@@ -1155,6 +1140,8 @@ int main(int argc, char **argv) {
             axis_endpoint e;
             if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
             ep_of(&e, &sa);
+            if (cf.kernel == PATH_AUTO && !IN6_IS_ADDR_V4MAPPED(&sa.sin6_addr))
+                cf.kernel = PATH_USER, c.dev.export_keys = 0;
             if (first) dp->ep = e, dp->have_ep = 1, c.host[i] = strdup(h), c.resolved_ns[i] = now_ns();
             if (strchr(pc->eps, ',') && axis_device_add_path(&c.dev, dp, &e)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }
         }
@@ -1178,7 +1165,21 @@ int main(int argc, char **argv) {
             char *dot = strrchr(name, '.');
             if (dot) *dot = 0;
         }
-        return kmode_run(&c, name, addr, paddr, &cf, routes, nr);
+        int result = kmode_run(&c, name, addr, paddr, &cf, routes, nr);
+#ifndef AXIS_MESH_ENGINE
+        if (result && cf.kernel == PATH_AUTO && !g_stop) {
+            fprintf(stderr, "AXIS Core: kernel unavailable, reconnecting in userspace\n");
+            axis_device_free(&c.dev);
+            axis_aip_free(&c.aip);
+            pthread_mutex_destroy(&c.smu);
+            for (int i = 0; i < np; i++) { free(c.aips[i]); free(c.host[i]); }
+            while (nr) free(routes[--nr]);
+            memset(&c, 0, sizeof c);
+            kernel_mode = PATH_USER;
+            goto restart;
+        }
+#endif
+        return result;
     }
 #else
     if (cf.kernel) { fprintf(stderr, "axis-tun: no kernel data path on this system\n"); return 2; }

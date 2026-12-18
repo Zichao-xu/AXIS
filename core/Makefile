@@ -36,7 +36,7 @@ SSL_LIB := -lcrypto
 LIBS :=
 endif
 PQ := -I../third_party/mldsa-native/mldsa
-TUN_HEADERS := ../platform/kernel/axis_kif.h tools/pair.h src/auth.c include/axis/auth.h tools/conf.h tools/kmode.h tools/kmode_core.h tools/status.h
+TUN_HEADERS := ../platform/kernel/axis_kif.h tools/pair.h src/auth.c include/axis/auth.h tools/conf.h tools/capacity.h tools/kmode.h tools/kmode_core.h tools/status.h
 OBJ := $(OUT)/obj
 NATIVE := $(addprefix $(OBJ)/,$(SRC:.c=.o) $(ASM_PQ:.S=.o) $(ASM_NATIVE:.S=.o))
 AUTH := $(OBJ)/src/auth.o

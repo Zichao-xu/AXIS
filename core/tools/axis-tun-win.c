@@ -44,8 +44,9 @@ static int km_nt_cmd(km *k, int c, const void *body, int len, void *reply, int r
     o.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     BOOL ok = DeviceIoControl(t->h, AXIS_IOC_KIF(c), (void *)body, (DWORD)len, reply, (DWORD)rlen, &got, &o);
     if (!ok && GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(t->h, &o, &got, TRUE);
+    int error = ok ? 0 : -(int)GetLastError();
     CloseHandle(o.hEvent);
-    return ok ? 0 : -(int)GetLastError();
+    return error;
 }
 
 static int km_nt_arm(km_nt *t) { // a pended read for the next event (inverted call)
@@ -149,6 +150,9 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) { // HOST:POR
     return 0;
 }
 
+#ifdef AXISCORE_VERSION
+#include "wintun_io.h"
+#endif
 static int run(const char *path) {
     static conf cf;
     static axis_device dev;
@@ -156,9 +160,15 @@ static int run(const char *path) {
     static uint64_t ptx[16], prx[16];
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
+    int retry = 0;
+restart:
     if (load_conf(path, &cf)) return 2;
+    if (retry) cf.kernel = PATH_USER;
+#ifndef AXISCORE_VERSION
+    if (cf.kernel != PATH_KERNEL) return 2;
+#endif
     if (axis_device_init(&dev, cf.priv, (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
-    dev.export_keys = 1; // the driver gets the session keys
+    dev.export_keys = cf.kernel != PATH_USER; // the driver gets the session keys
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < cf.npeers; i++) {
         peer_cfg *pc = &cf.peer[i];
@@ -181,17 +191,22 @@ static int run(const char *path) {
         aips[i] = _strdup(pc->aips);
     }
     km_nt t = { 0 };
-    t.h = CreateFileW(AXIS_IOC_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    if (t.h == INVALID_HANDLE_VALUE) { fprintf(stderr, "axis-tun: cannot open the AXIS driver (installed? administrator?)\n"); return 1; }
-    if (find_adapter(&g_luid)) { fprintf(stderr, "axis-tun: no \"AXIS Tunnel\" adapter\n"); return 1; }
-    t.ev.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
     axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
-    int err = km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0);
-    if (err) { fprintf(stderr, "axis-tun: check the AXIS E047 driver and listening port %u (error %d)\n", d.port, -err); return 1; }
-    static status_pipe pipe;
     char name[128];
     name_of(path, name, sizeof name);
+    int rc = 1;
+#ifdef AXISCORE_VERSION
+    if (cf.kernel == PATH_USER) {
+        rc = user_run(&cf, &k, name, retry);
+        goto cleanup;
+    }
+#endif
+    t.h = CreateFileW(AXIS_IOC_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    if (t.h == INVALID_HANDLE_VALUE || find_adapter(&g_luid)) goto cleanup;
+    t.ev.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!t.ev.hEvent || km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0)) goto cleanup;
+    static status_pipe pipe;
     int serving = status_open(&pipe, name);
     if (!serving) fprintf(stderr, "axis-tun: status unavailable for %s\n", name);
     net_up(&cf);
@@ -199,10 +214,10 @@ static int run(const char *path) {
     svc_state(SERVICE_RUNNING, 0);
     uint64_t now = now_ns(), next = now + 100000000ULL;
     km_start(&k, now);
-    int rc = 0;
-    if (km_nt_arm(&t)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1, SetEvent(g_stop); }
+    rc = 0;
+    if (km_nt_arm(&t)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1; }
     HANDLE hs[] = { g_stop, t.ev.hEvent, pipe.io.hEvent };
-    for (;;) {
+    while (!rc && !k.failed) {
         DWORD wait = (DWORD)((next > now ? next - now : 0) / 1000000ULL);
         DWORD r = WaitForMultipleObjects(serving ? 3 : 2, hs, FALSE, wait);
         if (r == WAIT_OBJECT_0) break;
@@ -226,7 +241,10 @@ static int run(const char *path) {
         CloseHandle(pipe.h);
         CloseHandle(pipe.io.hEvent);
     }
+    if (k.failed) rc = 1;
     CancelIoEx(t.h, &t.ev);
+    DWORD ignored;
+    GetOverlappedResult(t.h, &t.ev, &ignored, TRUE);
     net_down();
     for (int i = 0; i < cf.npeers; i++) // the driver forgets our keys: nothing is sealed for a session that is gone
         for (int j = 0; j < 3; j++)
@@ -234,8 +252,18 @@ static int run(const char *path) {
                 axis_kif_txkey x = { .peer = (uint32_t)i, .local_index = k.keys[i][j] };
                 km_nt_cmd(&k, AXIS_KIF_DEL_KEY, &x, sizeof x, NULL, 0);
             }
-    CloseHandle(t.h);
+cleanup:
+    if (t.ev.hEvent) CloseHandle(t.ev.hEvent);
+    if (t.h && t.h != INVALID_HANDLE_VALUE) CloseHandle(t.h);
     axis_device_free(&dev);
+    for (int i = 0; i < cf.npeers; i++) free(aips[i]);
+    if (rc && cf.kernel == PATH_AUTO && WaitForSingleObject(g_stop, 0) == WAIT_TIMEOUT) {
+        fprintf(stderr, "AXIS Core: kernel unavailable, reconnecting in userspace\n");
+        retry = 1;
+        goto restart;
+    }
+    if (rc) fprintf(stderr, "AXIS: tunnel failed, check driver, adapter and port\n");
+    WSACleanup();
     fprintf(stderr, "axis-tun: stopped\n");
     return rc;
 }
@@ -320,6 +348,9 @@ static int svc_uninstall(const char *name) {
 }
 
 int main(int argc, char **argv) {
+#ifdef AXISCORE_VERSION
+    if (argc == 2 && !strcmp(argv[1], "--version")) { puts(AXISCORE_VERSION); return 0; }
+#endif
     if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
     int result = pq_dispatch(argc, argv);
     if (result >= 0) return result;

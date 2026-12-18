@@ -12,6 +12,28 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## AXIS Core · codex/axiscore-release · axiscore-v0.1.0
+
+The public SDK has its own tag sequence and defaults to auto. Application
+release numbering, managed Mesh defaults, E047 and KIF 247 are unchanged.
+The old forced path could exit on an absent driver or ignore failed counter
+reads indefinitely. Auto now tries userspace once with fresh sessions.
+Windows requires a virtual interface independent of AXIS NDIS. Wintun
+provides that I/O. The SDK exposes direct C primitives and a blocking
+launcher for the hybrid executable. See packages/axiscore.
+
+Approved principle 11 extension only for this work. The original totals
+were 1687/9464. The measured 1687/9786 includes 322 net new lines for the
+SDK, reconnect handling and Windows I/O. No protocol allowance was added.
+Core tests and vectors, Mesh Darwin build, both Windows service builds,
+eight target SDK builds and sixteen consumer links passed. Linux ARM64 VM
+network namespaces passed 30/30 probes each with glibc and musl executables
+(no driver, kernel pair, then one live interface removed). Mac ARM64 kernel
+to Linux ARM64 userspace passed 10/10 directly and 10/10 via the library
+launchers. Mac Intel library smoke ran in translation. Windows runtime,
+physical OpenWrt, x86 hardware, Mac driver loss and sustained load remain
+open. Test-signed or experimental drivers are separate. Keep this a preview.
+
 ## Signed direct groups · codex/direct-roster
 
 Format 5 binds endpoints, names, exit authorization and individual

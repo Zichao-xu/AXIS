@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check the integrated implementation against the E052 and E053 limits.
+# Check the integrated implementation against the approved limits in docs/PRINCIPLES.md.
 set -eu
 cd "$(dirname "$0")/../.."
 lines() { awk 'END {print NR}' "$@"; }
@@ -20,4 +20,4 @@ shared=$(sources platform/kernel)
 adapters=$(sources platform/linux platform/macos platform/windows platform/openwrt)
 total=$((core+shared+adapters))
 printf 'E047 protocol=%d core=%d kernel=%d platforms=%d total=%d\n' "$count" "$core" "$shared" "$adapters" "$total"
-test "$count" -le 1687 && test "$total" -le 9464
+test "$count" -le 1687 && test "$total" -le 9786

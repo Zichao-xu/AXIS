@@ -14,6 +14,12 @@
 #define AXIS_CONF_NOMODE 0
 #endif
 
+enum { PATH_USER, PATH_KERNEL, PATH_AUTO };
+static int data_path(const char *s) {
+    if (!strcasecmp(s, "auto")) return PATH_AUTO;
+    if (!strcasecmp(s, "kernel")) return PATH_KERNEL;
+    return !strcasecmp(s, "userspace") ? PATH_USER : -1;
+}
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
     uint8_t priv[32];
@@ -101,6 +107,11 @@ static int load_conf(const char *path, conf *cf) {
     int sec = 0, ln = 0;
     peer_cfg *p = NULL;
     memset(cf, 0, sizeof *cf);
+#ifdef AXISCORE_VERSION
+    cf->kernel = PATH_AUTO;
+#elif defined(_WIN32)
+    cf->kernel = PATH_KERNEL;
+#endif
     cf->dup = 1, cf->workers = -1;
     while (fgets(line, sizeof line, f)) {
         ln++;
@@ -137,7 +148,7 @@ static int load_conf(const char *path, conf *cf) {
         else if (sec == 1 && !strcasecmp(k, "Lanes")) cf->lanes = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Workers")) cf->workers = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Duplicate")) cf->dup = strcasecmp(v, "off") != 0;
-        else if (sec == 1 && !strcasecmp(k, "DataPath")) cf->kernel = !strcasecmp(v, "kernel");
+        else if (sec == 1 && !strcasecmp(k, "DataPath")) { if ((cf->kernel = data_path(v)) < 0) goto bad; }
         else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
             fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (rec.pub++ || parse_key(v, p->pub)) goto bad; }

@@ -66,30 +66,33 @@ static int km_family(int fd) {
 }
 
 static const char *km_ifn;
+static unsigned km_index;
 static void km_close(km_tp *t) {
     char cmdline[96];
-    (void)t;
-    if (!km_ifn) return;
+    if (t) {
+        if (t->cmd >= 0) close(t->cmd);
+        if (t->ev >= 0) close(t->ev);
+    }
+    if (!km_ifn || !km_index || if_nametoindex(km_ifn) != km_index) return;
     snprintf(cmdline, sizeof cmdline, "ip link del %s 2>/dev/null", km_ifn);
     if (system(cmdline)) {}
     km_ifn = NULL;
 }
 static void km_atexit(void) { km_close(NULL); }
 
-// A fixed name, as wg-quick (FILE.conf -> FILE; flags -> axis0): a device of that name left by an
-// earlier run of ours goes first, so a restarted service takes over its port. The event socket
-// registers itself: events come to the port that sent SET_DEV.
 static int km_open(km_tp *t, const char *name, char *ifn, size_t ifnlen, uint16_t port) {
     char cmdline[200];
     t->cmd = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC), t->ev = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC);
-    if (t->cmd < 0 || t->ev < 0) die("netlink socket");
-    if ((t->fam = km_family(t->cmd)) < 0) die("kernel module axis not loaded (platform/linux/kmod)");
+    if (t->cmd < 0 || t->ev < 0) return -errno;
+    if ((t->fam = km_family(t->cmd)) < 0) return -ENODEV;
     snprintf(ifn, ifnlen, "%s", name && *name ? name : "axis0");
-    snprintf(cmdline, sizeof cmdline, "ip link del %s 2>/dev/null; ip link add %s type axis", ifn, ifn);
-    if (!system(cmdline)) t->ifi = if_nametoindex(ifn);
+    if (strspn(ifn, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(ifn)) return -EINVAL;
+    snprintf(cmdline, sizeof cmdline, "ip link add %s type axis", ifn);
+    if (system(cmdline)) return -EIO;
+    km_index = t->ifi = if_nametoindex(ifn);
     km_ifn = ifn;
     atexit(km_atexit); // die() exits: the device does not outlive us
-    if (!t->ifi) die("cannot create an axis interface");
+    if (!t->ifi) return -ENODEV;
     axis_kif_dev d = { .port = port, .version = AXIS_KIF_VERSION };
     km_msg m, r;
     km_init(&m, t->fam, AXIS_KIF_SET_DEV, NLM_F_ACK);
@@ -129,12 +132,12 @@ static int km_open(km_tp *t, const char *name, char *ifn, size_t ifnlen, uint16_
     struct sockaddr_ctl sc = { .sc_len = sizeof sc, .sc_family = AF_SYSTEM, .ss_sysaddr = AF_SYS_CONTROL };
     socklen_t sl = sizeof sc;
     (void)name;
-    if ((t->fd = socket(PF_SYSTEM, SOCK_DGRAM, SYSPROTO_CONTROL)) < 0) die("control socket");
+    if ((t->fd = socket(PF_SYSTEM, SOCK_DGRAM, SYSPROTO_CONTROL)) < 0) return -errno;
     snprintf(ci.ctl_name, sizeof ci.ctl_name, "%s", AXIS_KIF_KCTL);
-    if (ioctl(t->fd, CTLIOCGINFO, &ci)) die("kext org.axis.kext not loaded (platform/macos/kext)");
+    if (ioctl(t->fd, CTLIOCGINFO, &ci)) return -errno;
     sc.sc_id = ci.ctl_id;
     if (connect(t->fd, (struct sockaddr *)&sc, sizeof sc) || getpeername(t->fd, (struct sockaddr *)&sc, &sl))
-        die("cannot connect to the kext (root?)");
+        return -errno;
     snprintf(ifn, ifnlen, "axis%u", sc.sc_unit - 1);
     int rcv = 1 << 20;
     setsockopt(t->fd, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof rcv);
@@ -159,6 +162,8 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
     uint16_t lport = (uint16_t)(cf->port ? cf->port : 51820);
     int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);
     if (open_err) {
+        km_close(&t);
+        if (cf->kernel == PATH_AUTO) return 1;
         errno = -open_err;
         die("Cannot start tunnel. Check the AXIS E047 driver and listening port");
     }
@@ -169,12 +174,14 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
     pthread_mutex_lock(&c->smu);
     km_start(&k, now);
     pthread_mutex_unlock(&c->smu);
-    while (!g_stop) {
+    while (!g_stop && !k.failed) {
         struct pollfd pf = { .fd = km_fd(&t), .events = POLLIN };
         axis_kif_event *e;
         now = now_ns();
         int wait = next_tick > now ? (int)((next_tick - now) / 1000000) : 0;
-        if (poll(&pf, 1, wait) > 0 && (e = km_recv(&t))) {
+        int ready = poll(&pf, 1, wait);
+        if ((ready < 0 && errno != EINTR) || (pf.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+        if (ready > 0 && (e = km_recv(&t))) {
             pthread_mutex_lock(&c->smu);
             km_event(&k, e, now_ns());
             pthread_mutex_unlock(&c->smu);
@@ -188,5 +195,5 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
     }
     km_close(&t);
     uapi_stop(c);
-    return 0;
+    return g_stop ? 0 : 1;
 }

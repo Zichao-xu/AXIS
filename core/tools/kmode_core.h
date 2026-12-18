@@ -17,6 +17,7 @@ typedef struct km km;
 // a command to the kernel: body of len bytes; reply (if any) copied into reply, up to rlen; 0 or -errno
 typedef int (*km_cmd_fn)(km *k, int cmd, const void *body, int len, void *reply, int rlen);
 struct km {
+    int failed;
     km_cmd_fn cmd;
     void *tp;            // the transport's state
     axis_device *dev;
@@ -76,7 +77,7 @@ static void km_sync(km *k, int i, uint64_t now) {
         for (int w = 0; w < 3; w++) keep |= want[w] && want[w]->in_use && want[w]->kp.local_index == k->keys[i][j];
         if (keep) continue;
         axis_kif_txkey d = { .peer = (uint32_t)i, .local_index = k->keys[i][j] };
-        k->cmd(k, AXIS_KIF_DEL_KEY, &d, sizeof d, NULL, 0);
+        if (k->cmd(k, AXIS_KIF_DEL_KEY, &d, sizeof d, NULL, 0)) k->failed = 1;
         if (k->tx[i] == k->keys[i][j]) k->tx[i] = 0;
         k->keys[i][j] = 0;
     }
@@ -92,6 +93,7 @@ static void km_sync(km *k, int i, uint64_t now) {
         axis_kif_key a = { .peer = (uint32_t)i, .local_index = s->kp.local_index, .remote_index = s->kp.remote_index };
         memcpy(a.tx, s->key_tx, 32), memcpy(a.rx, s->key_rx, 32);
         if (!k->cmd(k, AXIS_KIF_ADD_KEY, &a, sizeof a, NULL, 0)) k->keys[i][free_at] = s->kp.local_index;
+        else k->failed = 1;
         axis_wipe(&a, sizeof a);
     }
     // data goes under the current key while it lives (device.c axis_device_tx)
@@ -99,6 +101,7 @@ static void km_sync(km *k, int i, uint64_t now) {
     if (tx != k->tx[i]) {
         axis_kif_txkey t = { .peer = (uint32_t)i, .local_index = tx };
         if (!k->cmd(k, AXIS_KIF_SET_TX, &t, sizeof t, NULL, 0)) k->tx[i] = tx;
+        else k->failed = 1;
     }
     axis_endpoint pri, sec;
     axis_kif_peer pe = { .peer = (uint32_t)i };
@@ -112,6 +115,7 @@ static void km_sync(km *k, int i, uint64_t now) {
             if (km_ipv4(t, pe.aip[pe.naip].addr)) pe.aip[pe.naip++].family = 4;
         }
         if (!k->cmd(k, AXIS_KIF_SET_PEER, &pe, sizeof pe, NULL, 0)) k->ep[i] = pe.ep[0];
+        else k->failed = 1;
     }
 }
 
@@ -151,7 +155,10 @@ static void km_tick(km *k, uint64_t now) {
         axis_dpeer *p = &k->dev->peers[i];
         axis_kif_txkey q = { .peer = (uint32_t)i };
         axis_kif_stats st, *s = &st;
-        if (k->cmd(k, AXIS_KIF_GET_PEER, &q, sizeof q, &st, sizeof st)) continue;
+        if (k->cmd(k, AXIS_KIF_GET_PEER, &q, sizeof q, &st, sizeof st)) {
+            k->failed = 1;
+            return;
+        }
         if (k->ptx) k->ptx[i] = s->tx_bytes, k->prx[i] = s->rx_bytes;
         if (s->rx_data > k->rx_data[i] && p->cur) axis_device_rx_ok(k->dev, p, &p->cur->kp, NULL, now, 1); // liveness
         if (s->tx_packets > k->tx_pk[i] || s->tx_nokey > k->nokey[i]) { // data went out, or waited for a key

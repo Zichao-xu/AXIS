@@ -62,6 +62,7 @@ See [recovery comparisons](kb/experiments/E044-slack.md) and
 **11. 小到能被审完。** 协议本身两小时读完；连同密码学胶水、平台和性能机制，一天读完。
 - The original review targets are 1,300 protocol lines and 3,500 total lines. The two-hour and one-day reading goals remain unverified.
 - [E052 budget decision](kb/experiments/E052-e047-acceptance.md#budget-decision). The reviewed v3 baseline is 1,542 protocol lines and 9,319 total lines, including the [six-line Linux UDP adapter](kb/experiments/E053-openwrt-kernel.md) required by both builds. Permit E047 alone up to 145 additional physical lines in each overlapping count, capped at 1,687 and 9,464 respectively. No unused allowance transfers to other work. A larger change requires a new review.
+- AXIS Core hybrid release (approved 2026-12-18). The standalone SDK, driver failure handling and Windows user I/O add 322 net lines to the total only. The limits are 1,687 protocol and 9,786 total. This allowance does not transfer.
 - Count comments and blank lines. Keep the authentication, failure handling and erasure steps explicit. Run `sh lab/privacy/e047-size.sh` before adoption. After adoption count the integrated tree directly against the same limits.
 - 性能机制（TSO/GRO 卸载、多核流水线）不算协议，但也要守预算：它们存在的理由是实测收益（E011：卸载约 2.4 倍；D007：单流约 +35%），收益消失就删。
 

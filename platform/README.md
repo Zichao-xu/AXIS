@@ -2,7 +2,7 @@
 
 AXIS Platform integrates the AXIS tunnel with host operating systems and packages it for desktops, mobile devices, servers, and gateways.
 
-**The data path runs in the kernel on every platform.** A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
+[AXIS Core](../packages/axiscore/README.md) prefers the kernel and reconnects in userspace on detected driver failure. A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
 
 Upgrade drivers with the engine. AXIS E047 requires control version 247 and rejects older drivers.
 
@@ -13,7 +13,7 @@ AXIS Platform targets four kernels. Hosts that share a kernel can still require 
 | Kernel | Target systems | Integration path |
 | --- | --- | --- |
 | Linux | Linux distributions, OpenWrt, Android | Kernel module [`linux/kmod`](linux/kmod/README.md) (D009), driven by `axis-tun`. Fallback: TUN. Standard Android apps use `VpnService`. |
-| NT | Windows | NDIS driver [`windows/kmod`](windows/kmod) (D010) and the `axis-tun` Windows service. No userspace data path yet. |
+| NT | Windows | NDIS driver [`windows/kmod`](windows/kmod) (D010) and the `axis-tun` Windows service. The standalone Core SDK uses Wintun for fallback. |
 | XNU | macOS, iOS, iPadOS | kext [`macos/kext`](macos/kext) (D012), driven by `axis-tun`. Fallback: utun. Network Extension for app deployments on iOS and iPadOS. |
 | FreeBSD | FreeBSD hosts and gateways such as OPNsense | Deferred. A userspace node using [`tun(4)`](https://man.freebsd.org/cgi/man.cgi?query=tun&sektion=4) when a deployment needs it. |
 
