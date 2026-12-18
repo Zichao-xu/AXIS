@@ -12,6 +12,20 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## Exit DNS · codex/exit-dns
+
+The Mac binds a DNS check to the tunnel and temporarily prefers the signed
+exit's resolver. Managed OpenWrt gateways reuse dnsmasq on the tunnel.
+No core, wire, membership or device-name changes. Mac to Linux VM traffic
+passed both directions, UDP and TCP queries returned a fixture specific
+to the gateway, and the system resolver returned it and restored its prior
+configuration on exit. Without a listener, the real exit command failed
+before installing default routes. Pair tests, Go tests, gateway mocks,
+package hook checks and OpenWrt dnsmasq syntax passed. Physical upgrade
+and off-site browsing remain unverified. See [selection beyond a pair](exit-selection.md)
+for scale and migration requirements. Existing GUI bundles need their own
+Mesh client refresh.
+
 ## Two-member gateway preview · codex/mesh-mvp
 
 The macOS CLI and OpenWrt launcher use signed Mesh format 4 and the
