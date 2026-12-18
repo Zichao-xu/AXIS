@@ -222,7 +222,7 @@ int kc_peer_of(kc *k, uint32_t dst) {
         uint32_t n = kc_ld32(&p->naip);
         for (uint32_t j = 0; j < n; j++)
             if (((h ^ p->aip[j].addr) & p->aip[j].mask) == 0 && (pi < 0 || p->aip[j].mask > best))
-                pi = i, best = p->aip[j].mask;
+                pi = (int)i, best = p->aip[j].mask;
     }
     return pi;
 }
