@@ -1,5 +1,41 @@
 # AXIS handoff
 
+## One C Mesh client · codex/native-c-client
+
+Linux (including OpenWrt), macOS and Windows build the same Mesh sources.
+Windows passes edits on the engine thread to the shared live membership
+code. No additional membership format, wire version, relay or cryptographic
+dependency. Shared endpoint resolution reduces the counted core from
+9,784 to 9,774 lines. Protocol remains at 1,687. OpenWrt packages add
+procd, persistent state and firewall integration to the Linux binaries.
+Their managed zone redirects DNS addressed to the signed exit itself
+to the existing listener. Upgrade the gateway before using exit mode.
+
+Local verification on preview builds:
+
+- Six ZIPs and twelve Linux packages passed checks. Both OpenWrt package
+  formats on both architectures matched the Linux client, engine and Mesh
+  binaries. Temporary offline directories on OpenWrt arm64, an x64 OpenWrt
+  derivative and general Linux x64 passed enrollment, tamper rejection
+  and standalone profile checks. No live router service was replaced.
+- Windows 11 x64 (Wintun fallback) to macOS arm64 (kernel) passed direct,
+  member seed and relay-only traffic, five replies per path after warmup.
+  A cold direct handshake lost the first ping. Checked signed enrollment,
+  tamper rejection, status including addresses and standalone profiles.
+  Windows arm64 was cross-built only. The test used existing driver
+  packaging assets and did not install a Windows driver.
+- Linux arm64 VM passed three-node traffic, signed live edits with TCP
+  continuity, member forwarding after hub loss, exit DNS rejection, route
+  installation and teardown. The exit test substitutes the host resolver
+  setter and uses a local DNS fixture. Linux and macOS arm64 passed the
+  packaged console checks and 48 pairing cases each. Both Mac builds
+  passed 100-member enrollment, x64 under Rosetta. Core tests, E047
+  vectors, sanitizer and signed updater checks passed.
+- Outstanding device tests include Windows kernel operation, runtime
+  driver loss, Windows live edits, LAN and exit DNS, actual router upgrade,
+  link over SSH, host resolver selection and full WAN traversal on each OS.
+  Windows reload uses Ctrl+Break. Use the bundled CLI for driver retry.
+
 ## Native C client · codex/native-c-client
 
 The terminal, action menu, Mac link flow and optional macOS engine

@@ -44,7 +44,12 @@ jobs:
           done
       - name: Native Mesh on the same engine source
         run: |
+          sudo apt-get install -y nasm >/dev/null
           make mesh
+          for arch in amd64 arm64; do
+            sh mesh/native/windows.sh "$arch"
+            test -s "mesh/native/build/pq/windows-$arch/axis-mesh.exe"
+          done
           mkdir -p core/build/x86/lib
           tar -xzf mesh/native/build/pq/packages/axis-mesh-linux-amd64.tar.gz -C core/build/x86/lib
           make -C core -j2 build/x86/axis-tun

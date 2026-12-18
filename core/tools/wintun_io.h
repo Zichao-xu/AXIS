@@ -82,6 +82,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
     uint8_t wire[1500];
     for (;;) {
         uint64_t now = now_ns();
+        if (managed_poll) managed_poll(k, &allowed, port);
         if (now >= next) {
             axis_device_tick(dev, now, udp_emit, &s);
             next = now + 100000000ULL;

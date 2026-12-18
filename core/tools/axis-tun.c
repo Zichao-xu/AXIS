@@ -29,9 +29,6 @@
 #include <sys/socket.h>
 #ifdef AXIS_MESH_ENGINE
 #include <sys/time.h>
-enum { TUN_PEERS = 99 }; // direct roster minus self
-#else
-enum { TUN_PEERS = 16 }; // standalone profiles
 #endif
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -40,6 +37,7 @@ enum { TUN_PEERS = 16 }; // standalone profiles
 #include <unistd.h>
 
 #include "axis/allowedips.h"
+#include "conf.h"
 #include "axis/dataplane.h"
 #include "axis/device.h"
 #include "axis/offload.h"
@@ -486,7 +484,6 @@ static void udp_send(tun_ctx *c, txjob *j, int s, const struct sockaddr_in6 *to,
 // ---------------------------------------------------------------------------------------
 // keys and control (shared)
 // ---------------------------------------------------------------------------------------
-#include "conf.h"
 
 static uint64_t now_ns(void) {
     struct timespec t;
@@ -695,8 +692,6 @@ static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct so
     else ADD(c->hs_bad, 1);
     send_out(c, &o);
 }
-
-static int resolve(const char *hostport, struct sockaddr_in6 *out);
 
 // A name's address can change (dynamic DNS). While an initiation has gone unanswered for 15 s,
 // look the name up again, at most every 30 s. Blocking is acceptable: no key, no traffic.
@@ -1037,25 +1032,6 @@ static void *rx_source(void *arg) {
 // ---------------------------------------------------------------------------------------
 // setup
 // ---------------------------------------------------------------------------------------
-// HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
-static int resolve(const char *hostport, struct sockaddr_in6 *out) {
-    char host[128];
-    snprintf(host, sizeof host, "%s", hostport);
-    char *colon = strrchr(host, ':'), *h = host;
-    if (!colon) return -1;
-    *colon = 0;
-    if (*h == '[') {
-        char *e = strchr(++h, ']');
-        if (!e) return -1;
-        *e = 0;
-    }
-    struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL}, *res;
-    if (getaddrinfo(h, colon + 1, &hints, &res)) return -1;
-    memcpy(out, res->ai_addr, sizeof *out);
-    freeaddrinfo(res);
-    return 0;
-}
-
 #if defined(__linux__) || defined(__APPLE__)
 #include "kmode.h" // kernel data path (D011, D012)
 #endif

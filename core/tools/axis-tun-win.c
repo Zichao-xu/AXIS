@@ -57,6 +57,7 @@ static int km_nt_arm(km_nt *t) { // a pended read for the next event (inverted c
 }
 
 // ---- the adapter, its addresses and routes ----
+static conf *managed;
 static NET_LUID g_luid;
 static int g_naddr, g_nroute;
 static MIB_UNICASTIPADDRESS_ROW g_addr[8];
@@ -95,7 +96,7 @@ static void net_up(conf *cf) {
         if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis-tun: Address %s: IPv4 only so far\n", cf->addr[i]); continue; }
         DWORD e = CreateUnicastIpAddressEntry(r);
         if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis-tun: address %s: error %lu\n", cf->addr[i], e);
-        else g_naddr++;
+        else if (!e || !managed) g_naddr++;
     }
     if (cf->table_off) return;
     for (int i = 0; i < cf->npeers; i++) {
@@ -133,37 +134,23 @@ static void svc_state(DWORD state, DWORD code) {
     SetServiceStatus(g_svc, &st);
 }
 
-static int resolve(const char *hostport, struct sockaddr_in6 *out) { // HOST:PORT, IPv4 (mapped)
-    char h[256];
-    snprintf(h, sizeof h, "%s", hostport);
-    char *c = strrchr(h, ':');
-    if (!c) return -1;
-    *c = 0;
-    struct addrinfo hint = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *r;
-    if (getaddrinfo(h, c + 1, &hint, &r)) return -1;
-    struct sockaddr_in *v4 = (struct sockaddr_in *)r->ai_addr;
-    memset(out, 0, sizeof *out);
-    out->sin6_family = AF_INET6, out->sin6_port = v4->sin_port;
-    ((uint8_t *)&out->sin6_addr)[10] = ((uint8_t *)&out->sin6_addr)[11] = 0xff;
-    memcpy((uint8_t *)&out->sin6_addr + 12, &v4->sin_addr, 4);
-    freeaddrinfo(r);
-    return 0;
-}
-
+// The managed engine drains edits on the owning I/O thread, between packets.
+static void (*managed_poll)(km *, axis_aip *, int);
 #include "wintun_io.h"
 static int run(const char *path) {
     static conf cf;
     static axis_device dev;
-    static char *aips[16];
-    static uint64_t ptx[16], prx[16];
+    static char *aips[TUN_PEERS];
+    static uint64_t ptx[TUN_PEERS], prx[TUN_PEERS];
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
     int retry = 0;
 restart:
-    if (load_conf(path, &cf)) return 2;
+    if (managed) cf = *managed;
+    else if (load_conf(path, &cf)) return 2;
     if (retry) cf.kernel = PATH_USER;
     select_path_mode(&cf);
-    if (axis_device_init(&dev, cf.priv, (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
+    if (axis_device_init(&dev, cf.priv, managed ? TUN_PEERS : (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
     dev.export_keys = cf.kernel != PATH_USER; // the driver gets the session keys
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < cf.npeers; i++) {
@@ -212,6 +199,7 @@ restart:
     if (km_nt_arm(&t)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1; }
     HANDLE hs[] = { g_stop, t.ev.hEvent, pipe.io.hEvent };
     while (!rc && !k.failed) {
+        if (managed_poll) managed_poll(&k, NULL, d.port);
         DWORD wait = (DWORD)((next > now ? next - now : 0) / 1000000ULL);
         DWORD r = WaitForMultipleObjects(serving ? 3 : 2, hs, FALSE, wait);
         if (r == WAIT_OBJECT_0) break;
@@ -240,7 +228,7 @@ restart:
     DWORD ignored;
     GetOverlappedResult(t.h, &t.ev, &ignored, TRUE);
     net_down();
-    for (int i = 0; i < cf.npeers; i++) // the driver forgets our keys: nothing is sealed for a session that is gone
+    for (int i = 0; i < k.npeers; i++) // the driver forgets our keys: nothing is sealed for a session that is gone
         for (int j = 0; j < 3; j++)
             if (k.keys[i][j]) {
                 axis_kif_txkey x = { .peer = (uint32_t)i, .local_index = k.keys[i][j] };
@@ -250,9 +238,10 @@ cleanup:
     if (t.ev.hEvent) CloseHandle(t.ev.hEvent);
     if (t.h && t.h != INVALID_HANDLE_VALUE) CloseHandle(t.h);
     axis_device_free(&dev);
-    for (int i = 0; i < cf.npeers; i++) free(aips[i]);
+    for (int i = 0; i < k.npeers; i++) free(aips[i]);
     if (rc && cf.kernel == PATH_AUTO && WaitForSingleObject(g_stop, 0) == WAIT_TIMEOUT) {
         fprintf(stderr, "AXIS Core: kernel unavailable, reconnecting in userspace\n");
+        if (managed && k.npeers) return 75; // EX_TEMPFAIL: supervisor replays the signed map
         retry = 1;
         goto restart;
     }

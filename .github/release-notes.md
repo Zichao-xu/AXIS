@@ -1,16 +1,10 @@
 ## AXIS @TAG@ preview
 
-The CLI and interactive dashboard now use C on all six targets. The optional DERP client and its Go dependencies have been removed. Remove `--derp` from existing commands. For a [trusted member relay](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#additional-paths), enable `--share-relay` on a consenting member and use `--via-member MEMBER_IP` on the other peers. No public relay is selected automatically. Pairing, signed memberships and E047 are unchanged.
+Linux, macOS and Windows now share one native C Mesh client. All six ZIPs include signed enrollment, direct and LAN connections, member relays, exit selection and the terminal menu. Linux packages for OpenWrt use the same binaries with procd and gateway integration.
 
-[Mesh reachability](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#additional-paths) adds opt-in gateway leases, idle checks, simultaneous TCP open, ICE interface failover, UDP TURN and a backup relay on a member’s tunnel address. Direct signed groups can reload membership with `--watch` and SIGHUP. Linux arm64 tests used isolated networks.
+[Connect members](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) with `axis connect`. A consenting member can offer `--share-relay`. Use `--via-member MEMBER_IP` to select it. No public relay is selected automatically. Direct groups can reload a signed roster with `--watch` and SIGHUP or Windows Ctrl+Break.
 
-[Unified Mesh](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) brings direct connections, trusted LAN discovery and optional relays to `axis connect` on Linux and macOS. A signed member can volunteer with `--assist`. Peers can combine `--lan` and `--seed`, including backup seeds. Existing signed formats 4 and 5 and the legacy commands remain supported.
-
-Members on separate seeds still need a shared contact or another reachable path. Exit routes require static endpoints. The first packet can time out during a cold start. Physical OpenWrt and public WAN validation remain open.
-
-AXIS now prefers the kernel data path by default, including Mesh on Linux, OpenWrt and macOS. It can reconnect in userspace after a driver failure. Groups exceeding driver capacity and clients with overlapping peer routes use userspace. Windows includes Wintun for profile tunnels. Windows Mesh remains unavailable.
-
-[Direct groups](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#direct-groups-and-exit-selection) support 100 signed members, named exit candidates, macOS exit selection and OpenWrt group gateways. Format 4 remains supported. Use the complete Mac ZIP for the new Mesh client.
+Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Groups exceeding driver capacity and clients with overlapping peer routes use userspace. A cold handshake can cost the first packet. Existing signed formats 4 and 5 and E047 are unchanged.
 
 AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
 
@@ -20,7 +14,7 @@ AXIS brings the terminal client and Mesh together with fully post-quantum public
 
 Download **`axis-<os>-<arch>.zip`** and extract the entire directory. Run `axis` (Windows: `axis.exe`) for the dashboard, press **m** for actions, or use `axis status` for a snapshot. Keep the companion `axis-tun` executable beside the client.
 
-macOS and Linux ZIPs include Mesh. [Link a Mac and OpenWrt](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#link-a-mac-and-openwrt) with `axis link`, then run `axis connect` or opt into an IPv4 exit with `axis connect --exit-v4`. Upgrade the OpenWrt gateway first. The Mac uses the signed gateway for system DNS during exit sessions. This requires dnsmasq and a working router resolver. IPv6 stays local. Keep the lib directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client. Existing Mesh format 4 enrollment remains valid.
+[Link a client to OpenWrt](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#link-a-client-to-openwrt) with `axis link`, then run `axis connect` or opt into an IPv4 exit with `axis connect --exit-v4`. Upgrade the OpenWrt gateway first. The client uses the signed gateway for system DNS during exit sessions. This requires dnsmasq and a working router resolver. IPv6 stays local. Keep the entire extracted directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client. Existing Mesh format 4 enrollment remains valid.
 
 | Platform | ARM64 | AMD64 |
 | --- | --- | --- |
@@ -30,9 +24,9 @@ macOS and Linux ZIPs include Mesh. [Link a Mac and OpenWrt](https://github.com/Z
 
 The terminal client has been exercised on macOS ARM64 and in a Linux ARM64 VM. Other builds await interactive verification. Windows packages include the test-signed driver. The macOS kext remains separate.
 
-### Linux and OpenWrt packages
+### Linux packages
 
-Debian, RPM, Arch and Alpine packages include the terminal and Mesh. Run `axis` for the dashboard or `axis mesh` for enrollment. OpenWrt files start with `openwrt-` and provide the lightweight `axis mesh` command without the terminal. Choose IPK for opkg or APK v3 for apk. The other APKs are for Alpine. These preview packages do not require Python.
+Debian, RPM, Arch, Alpine and OpenWrt packages include the terminal and Mesh. Run `axis` for the dashboard or `axis mesh` for enrollment. OpenWrt files start with `openwrt-`. Choose IPK for opkg or APK v3 for apk. The other APKs are for Alpine. These preview packages do not require Python.
 
 Use the [signed AXIS preview repositories](https://zichao-xu.github.io/AXIS/) for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk. These track the latest preview. For this exact release, verify the unsigned downloads against `SHA256SUMS`. Remove any retired Python preview sources before switching.
 

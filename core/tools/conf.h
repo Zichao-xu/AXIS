@@ -16,6 +16,30 @@
 #define AXIS_CONF_NOMODE 0
 #endif
 
+// HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
+static int resolve(const char *hostport, struct sockaddr_in6 *out) {
+    char host[256];
+    snprintf(host, sizeof host, "%s", hostport);
+    char *colon = strrchr(host, ':'), *h = host;
+    if (!colon) return -1;
+    *colon = 0;
+    if (*h == '[') {
+        char *e = strchr(++h, ']');
+        if (!e || e[1]) return -1;
+        *e = 0;
+    }
+    struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL}, *res;
+    if (getaddrinfo(h, colon + 1, &hints, &res)) return -1;
+    memcpy(out, res->ai_addr, sizeof *out);
+    freeaddrinfo(res);
+    return 0;
+}
+
+#ifdef AXIS_MESH_ENGINE
+enum { TUN_PEERS = 99 }; // direct roster minus self
+#else
+enum { TUN_PEERS = 16 }; // standalone profiles
+#endif
 enum { PATH_USER, PATH_KERNEL, PATH_AUTO };
 static int data_path(const char *s) {
     if (!strcasecmp(s, "auto")) return PATH_AUTO;
