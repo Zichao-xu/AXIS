@@ -8,6 +8,9 @@ Use `axis-windows-amd64.zip` or `axis-windows-arm64.zip` for the full AXIS packa
 Run `axis.exe` for the dashboard and `axis.exe status` for a snapshot.
 The compatibility packages (`axis-tun-windows-*.zip`) omit the terminal client.
 
+Keep `wintun.dll` beside `axis-tun.exe` for automatic userspace fallback.
+The test-signed AXIS driver is optional. The following steps are for driver testing.
+
 Both include `axis-tun.exe`, the driver package (`axis.sys`,
 `axis.inf`, `axis.cat`), `install.ps1`, `uninstall.ps1`. As administrator:
 

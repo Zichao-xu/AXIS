@@ -123,15 +123,24 @@ WIN_OBJ := $(patsubst arch/x86_64/%.asm,build/win/%.obj,$(WIN_ASM))
 build/win/%.obj: arch/x86_64/%.asm
 	@mkdir -p build/win
 	nasm -f win64 -Iarch/x86_64/ -o $@ $<
-build/axis-tun.exe: tools/axis-tun-win.c $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_OBJ)
-	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) $(PQ) src/auth.c -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+WT := build/sdk/wintun
+$(WT)/include/wintun.h: ../packages/axiscore/wintun.sh
+	sh $<
+WIN_IO := tools/axis-tun-win.c tools/wintun_io.h $(WT)/include/wintun.h
+WIN_FLAGS := -isystem $(WT)/include -I../platform/windows/compat src/allowedips.c
+build/axis-tun.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_OBJ)
+	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) src/auth.c -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 # Windows ARM64 (D012): the same service, the OpenSSL win64-flavour AArch64 assembly (GNU syntax, COFF)
 WIN_ARM_ASM := $(wildcard arch/aarch64/*-win64.S)
-build/arm64/axis-tun.exe: tools/axis-tun-win.c $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_ARM_ASM)
+build/arm64/axis-tun.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_ARM_ASM)
 	@mkdir -p build/arm64
-	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) $(PQ) src/auth.c -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) src/auth.c -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 win: build/axis-tun.exe
+	cp $(WT)/bin/amd64/wintun.dll build/
+	cp $(WT)/LICENSE.txt build/LICENSE-Wintun.txt
 win-arm64: build/arm64/axis-tun.exe
+	cp $(WT)/bin/arm64/wintun.dll build/arm64/
+	cp $(WT)/LICENSE.txt build/arm64/LICENSE-Wintun.txt
 .PHONY: win win-arm64
 
 # Run each fixture elevated on Windows with its matching axis-tun.exe as argv[1].

@@ -44,11 +44,7 @@ windows)
   link=(-s -lws2_32 -liphlpapi -lbcrypt -ladvapi32)
   shared+=(-Wl,--export-all-symbols)
   wt=build/sdk/wintun
-  if [[ ! -f $wt.zip ]]; then
-    curl -fsSLo "$wt.zip" https://www.wintun.net/builds/wintun-0.14.1.zip
-  fi
-  echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $wt.zip" | shasum -a 256 -c -
-  unzip -qo "$wt.zip" -d build/sdk
+  sh ../packages/axiscore/wintun.sh
   cp "$wt/bin/$arch/wintun.dll" "$out/bin/"
   cp "$wt/LICENSE.txt" "$out/licenses/Wintun.txt"
   flags+=(-I$wt/include -I../platform/windows/compat)

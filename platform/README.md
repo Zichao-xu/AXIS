@@ -2,7 +2,7 @@
 
 AXIS Platform integrates the AXIS tunnel with host operating systems and packages it for desktops, mobile devices, servers, and gateways.
 
-[AXIS Core](../packages/axiscore/README.md) prefers the kernel and reconnects in userspace on detected driver failure. A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
+AXIS and [AXIS Core](../packages/axiscore/README.md) prefer the kernel and reconnect in userspace on detected driver failure. A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
 
 Upgrade drivers with the engine. AXIS E047 requires control version 247 and rejects older drivers.
 
@@ -13,7 +13,7 @@ AXIS Platform targets four kernels. Hosts that share a kernel can still require 
 | Kernel | Target systems | Integration path |
 | --- | --- | --- |
 | Linux | Linux distributions, OpenWrt, Android | Kernel module [`linux/kmod`](linux/kmod/README.md) (D009), driven by `axis-tun`. Fallback: TUN. Standard Android apps use `VpnService`. |
-| NT | Windows | NDIS driver [`windows/kmod`](windows/kmod) (D010) and the `axis-tun` Windows service. The standalone Core SDK uses Wintun for fallback. |
+| NT | Windows | NDIS driver [`windows/kmod`](windows/kmod) (D010) and the `axis-tun` Windows service. Both packages use Wintun for fallback. |
 | XNU | macOS, iOS, iPadOS | kext [`macos/kext`](macos/kext) (D012), driven by `axis-tun`. Fallback: utun. Network Extension for app deployments on iOS and iPadOS. |
 | FreeBSD | FreeBSD hosts and gateways such as OPNsense | Deferred. A userspace node using [`tun(4)`](https://man.freebsd.org/cgi/man.cgi?query=tun&sektion=4) when a deployment needs it. |
 
@@ -36,7 +36,7 @@ The AXIS packages pair the [`axis` terminal client](../app/README.md) with the `
 | Linux | `amd64`, `arm64` | module, built from source against the running kernel | handshake; userspace fallback |
 | OpenWrt x86/64 | `amd64` | module, to be built against the OpenWrt kernel | handshake; userspace fallback |
 | OpenWrt BPI-R4 | `arm64` | module, to be built against the OpenWrt kernel | handshake; userspace fallback |
-| Windows | `amd64`, `arm64` | NDIS driver (in the release package) | Windows service |
+| Windows | `amd64`, `arm64` | NDIS driver (in the release package) | Windows service with Wintun fallback |
 | macOS | `arm64` | kext (`axis-kext-darwin-arm64.zip`) | handshake; userspace fallback |
 | macOS | `amd64` | — | handshake; userspace fallback |
 
@@ -58,7 +58,7 @@ The `axis-tun` binary comes from the AXIS core (`make` on macOS and Linux, `make
 `axis-tun` follows WireGuard's split between the tunnel and whoever owns the host's network:
 
 - **Configuration**: `axis up -f FILE` starts the engine, which validates [signed pairs](../app/README.md#manage-a-local-profile) in `[Interface]` and `[Peer]` sections. AXIS adds several `Endpoint`s per peer (paths) and `Lanes`, `Workers`, `Duplicate`, `DataPath`. `DNS`, `MTU` and hooks are ignored: they belong to the caller.
-- **Data path**: `DataPath = kernel` hands the data path to the platform's kernel path (module, driver or kext) and keeps the handshake, timers and path set in `axis-tun`; without it, `axis-tun` carries packets itself (the fallback).
+- **Data path** — The default `DataPath = auto` prefers a compatible kernel driver and reconnects in userspace on detected driver failure. Profiles with IPv6 allowed prefixes, overlapping routes across peers or too many prefixes for the driver use userspace. Choose `kernel` or `userspace` to force a path. Handshakes and timers stay in the engine.
 - **Routes**: `Table = off` adds no routes, and without `Address` the interface gets no address, so an application that manages routes and DNS itself (as Xtrim does for WireGuard) keeps that role.
 - **State**. Run `axis show IFACE` as root on Linux or macOS. Both data paths listen on `/var/run/axis/IFACE.sock`. Run `axis show NAME` as an administrator on Windows, using the configuration filename without its directory or `.conf` suffix. The foreground process and service use the local named pipe `\\.\pipe\axis\NAME` (Administrators and SYSTEM).
 - **Applications**. Send `get=1\n\n` with LF line endings. The reply includes public keys, endpoints, handshake times, byte counts, allowed IPs, `protocol_version=3` and each path's endpoint, state and RTT in microseconds. A successful reply ends in `errno=0\n\n`. Private and preshared keys stay local. Runtime changes (`set=1`) return `errno=95`. Open a fresh connection per poll. Windows releases an idle client after five 100 ms service ticks.

@@ -2,6 +2,8 @@
 // Lanes, Workers, Duplicate, DataPath; keys in hex or base64). Shared by axis-tun and the Windows
 // service (D011), so both read the same file the same way.
 #pragma once
+#include "axis/allowedips.h"
+#include "axis_kif.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,36 @@ typedef struct {
     char addr[8][64];
     peer_cfg peer[16];
 } conf;
+
+// The table is ordered by descending prefix length.
+static int prefix_overlap(const axis_aip_entry *a, const axis_aip_entry *b) {
+    unsigned bytes = b->bits / 8, bits = b->bits % 8;
+    return a->v6 == b->v6 && !memcmp(a->addr, b->addr, bytes) &&
+           (!bits || !((a->addr[bytes] ^ b->addr[bytes]) >> (8 - bits)));
+}
+
+// KIF 247 checks a source against its own peer. Overlapping prefixes
+// require userspace longest-prefix ownership across peers.
+static void select_path_mode(conf *cf) {
+    if (cf->kernel != PATH_AUTO) return;
+    axis_aip table = {0};
+    for (int i = 0; i < cf->npeers; i++) {
+        char ips[sizeof cf->peer[i].aips], *save;
+        strcpy(ips, cf->peer[i].aips);
+        size_t start = table.n;
+        for (char *a = strtok_r(ips, ", ", &save); a; a = strtok_r(NULL, ", ", &save)) {
+            size_t prev = table.n;
+            if (strchr(a, ':') || table.n - start >= AXIS_KIF_AIPS ||
+                axis_aip_add(&table, a, &cf->peer[i]) || prev == table.n) cf->kernel = PATH_USER;
+        }
+    }
+    for (size_t i = 0; i < table.n; i++)
+        for (size_t j = i + 1; j < table.n; j++) {
+            axis_aip_entry *a = table.e + i, *b = table.e + j;
+            if (a->peer != b->peer && prefix_overlap(a, b)) cf->kernel = PATH_USER;
+        }
+    axis_aip_free(&table);
+}
 
 static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
@@ -107,11 +139,7 @@ static int load_conf(const char *path, conf *cf) {
     int sec = 0, ln = 0;
     peer_cfg *p = NULL;
     memset(cf, 0, sizeof *cf);
-#ifdef AXISCORE_VERSION
     cf->kernel = PATH_AUTO;
-#elif defined(_WIN32)
-    cf->kernel = PATH_KERNEL;
-#endif
     cf->dup = 1, cf->workers = -1;
     while (fgets(line, sizeof line, f)) {
         ln++;

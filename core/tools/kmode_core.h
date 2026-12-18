@@ -17,16 +17,16 @@ typedef struct km km;
 // a command to the kernel: body of len bytes; reply (if any) copied into reply, up to rlen; 0 or -errno
 typedef int (*km_cmd_fn)(km *k, int cmd, const void *body, int len, void *reply, int rlen);
 struct km {
-    int failed;
+    _Atomic int failed;
     km_cmd_fn cmd;
     void *tp;            // the transport's state
     axis_device *dev;
     int npeers;
     char **aips;         // per peer: allowed IPs as configured ("a.b.c.d/n, ...")
     uint64_t *ptx, *prx; // per peer: bytes sent / received, for the status interface
-    uint32_t keys[16][3], tx[16];     // local indices installed per peer, and the send key
-    axis_kif_ep ep[16];               // data endpoint last given per peer
-    uint64_t rx_data[16], tx_pk[16], nokey[16];
+    uint32_t keys[AXIS_KIF_PEERS][3], tx[AXIS_KIF_PEERS];     // local indices installed per peer, and the send key
+    axis_kif_ep ep[AXIS_KIF_PEERS];               // data endpoint last given per peer
+    uint64_t rx_data[AXIS_KIF_PEERS], tx_pk[AXIS_KIF_PEERS], nokey[AXIS_KIF_PEERS];
 };
 
 static int km_ep_of(axis_kif_ep *o, const axis_endpoint *e) {
@@ -58,14 +58,6 @@ static void km_send(km *k, const axis_out *o) { // a datagram the device built, 
     k->cmd(k, AXIS_KIF_SEND, &s, (int)(offsetof(axis_kif_send, data) + o->len), NULL, 0);
 }
 static void km_emit(void *ctx, const axis_out *o) { km_send((km *)ctx, o); }
-
-static int km_ipv4(const char *s, uint8_t out[4]) { // a.b.c.d, no resolver
-    unsigned v[4];
-    char tail;
-    if (sscanf(s, "%u.%u.%u.%u%c", &v[0], &v[1], &v[2], &v[3], &tail) != 4) return 0;
-    for (int i = 0; i < 4; i++) { if (v[i] > 255) return 0; out[i] = (uint8_t)v[i]; }
-    return 1;
-}
 
 // keys, send key and data endpoint of peer i made equal to the device's view
 static void km_sync(km *k, int i, uint64_t now) {
@@ -112,7 +104,7 @@ static void km_sync(km *k, int i, uint64_t now) {
             char *sl = strchr(t, '/');
             if (!strchr(t, '.')) continue; // IPv4 in this phase
             pe.aip[pe.naip].cidr = sl ? (*sl = 0, (uint32_t)atoi(sl + 1)) : 32;
-            if (km_ipv4(t, pe.aip[pe.naip].addr)) pe.aip[pe.naip++].family = 4;
+            if (inet_pton(AF_INET, t, pe.aip[pe.naip].addr) == 1) pe.aip[pe.naip++].family = 4;
         }
         if (!k->cmd(k, AXIS_KIF_SET_PEER, &pe, sizeof pe, NULL, 0)) k->ep[i] = pe.ep[0];
         else k->failed = 1;

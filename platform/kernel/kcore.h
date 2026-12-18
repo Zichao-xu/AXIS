@@ -24,7 +24,7 @@
 #include "axis/dataplane.h"
 #include "axis_kif.h"
 
-#define KC_PEERS 16
+#define KC_PEERS AXIS_KIF_PEERS
 #define KC_KEYS 3 /* keypairs a peer holds: the sending one and the ones around a rekey (D011) */
 
 /* errno values, the same on Linux and XNU; Windows maps them */

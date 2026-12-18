@@ -150,9 +150,7 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) { // HOST:POR
     return 0;
 }
 
-#ifdef AXISCORE_VERSION
 #include "wintun_io.h"
-#endif
 static int run(const char *path) {
     static conf cf;
     static axis_device dev;
@@ -164,9 +162,7 @@ static int run(const char *path) {
 restart:
     if (load_conf(path, &cf)) return 2;
     if (retry) cf.kernel = PATH_USER;
-#ifndef AXISCORE_VERSION
-    if (cf.kernel != PATH_KERNEL) return 2;
-#endif
+    select_path_mode(&cf);
     if (axis_device_init(&dev, cf.priv, (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
     dev.export_keys = cf.kernel != PATH_USER; // the driver gets the session keys
     axis_wipe(cf.priv, 32);
@@ -196,12 +192,10 @@ restart:
     char name[128];
     name_of(path, name, sizeof name);
     int rc = 1;
-#ifdef AXISCORE_VERSION
     if (cf.kernel == PATH_USER) {
         rc = user_run(&cf, &k, name, retry);
         goto cleanup;
     }
-#endif
     t.h = CreateFileW(AXIS_IOC_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     if (t.h == INVALID_HANDLE_VALUE || find_adapter(&g_luid)) goto cleanup;
     t.ev.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);

@@ -1,5 +1,7 @@
 ## AXIS @TAG@ preview
 
+AXIS now prefers the kernel data path by default, including Mesh on Linux, OpenWrt and macOS. It can reconnect in userspace after a driver failure. Groups exceeding driver capacity and clients with overlapping peer routes use userspace. Windows includes Wintun for profile tunnels. Windows Mesh remains unavailable.
+
 [Direct groups](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#direct-groups-and-exit-selection) support 100 signed members, named exit candidates, macOS exit selection and OpenWrt group gateways. Format 4 remains supported. Use the complete Mac ZIP for the new Mesh client.
 
 AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
@@ -35,6 +37,6 @@ Experimental wire protocol v3. Not interoperable with WireGuard. Verify download
 | `axis-tun-linux-*` | Linux TUN engine. Build the matching optional kernel module from the @TAG@ source. |
 | `axis-tun-darwin-*` | macOS utun engine. |
 | `axis-kext-darwin-arm64.zip` | Experimental, ad-hoc signed Apple silicon kernel extension for isolated testing. |
-| `axis-tun-windows-*.zip` | Windows service with a test-signed driver. Windows requires the kernel driver. |
+| `axis-tun-windows-*.zip` | Windows service with Wintun fallback and an optional test-signed AXIS driver. |
 
 The macOS engines passed the core suites on Apple silicon, including the Intel build under Rosetta. Native Intel hardware, Windows driver operation, physical routers and public-network conditions still need validation.

@@ -14,6 +14,7 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 #endif
 
 #define AXIS_KIF_VERSION 247 /* E047 service and driver */
+#define AXIS_KIF_PEERS 16
 #define AXIS_KIF_AIPS 16
 #define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1232 bytes at most */
 

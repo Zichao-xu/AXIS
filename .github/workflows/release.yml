@@ -141,10 +141,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
+        with: { version: 0.15.2 }
       - run: sudo apt-get install -y nasm >/dev/null
-      - run: make -C core win
+      - run: |
+          make -C core win
+          cp core/build/axis-tun.exe core/build/LICENSE-Wintun.txt .
+          cp core/build/wintun.dll wintun-amd64.dll
       - uses: actions/upload-artifact@v4
-        with: { name: windows-amd64, path: core/build/axis-tun.exe }
+        with:
+          name: windows-amd64
+          path: |
+            axis-tun.exe
+            wintun-amd64.dll
+            LICENSE-Wintun.txt
 
   windows-arm64:
     needs: plan
@@ -153,9 +162,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
-      - run: make -C core win-arm64 && mv core/build/arm64/axis-tun.exe axis-tun-arm64.exe
+        with: { version: 0.15.2 }
+      - run: |
+          make -C core win-arm64
+          cp core/build/arm64/axis-tun.exe axis-tun-arm64.exe
+          cp core/build/arm64/wintun.dll wintun-arm64.dll
       - uses: actions/upload-artifact@v4
-        with: { name: windows-arm64, path: axis-tun-arm64.exe }
+        with:
+          name: windows-arm64
+          path: |
+            axis-tun-arm64.exe
+            wintun-arm64.dll
 
   publish:
     permissions:
@@ -184,6 +201,7 @@ jobs:
           for a in amd64:x64:axis-tun.exe arm64:ARM64:axis-tun-arm64.exe; do
             IFS=: read arch plat exe <<< "$a"; W=axis-tun-windows-$arch
             mkdir $W && cp $exe $W/axis-tun.exe && cp $plat/Release/axis/axis.sys $plat/Release/axis/axis.inf $plat/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
+            cp wintun-$arch.dll $W/wintun.dll && cp LICENSE-Wintun.txt $W/
             zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-*
           done
           rm axis-tun-arm64.exe # inside its zip; loose, it would be published as an asset

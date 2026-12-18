@@ -155,7 +155,7 @@ static axis_kif_event *km_recv(km_tp *t) {
 #endif
 
 // Runs axis-tun on the kernel data path. The device and its peers are set up already.
-static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char *paddr, conf *cf, char **routes, int nr) {
+static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int nr) {
     km_tp t;
     km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
     char *ifn = c->ifn;
@@ -163,15 +163,18 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
     int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);
     if (open_err) {
         km_close(&t);
-        if (cf->kernel == PATH_AUTO) return 1;
+        if (cf->kernel == PATH_AUTO) return -1;
         errno = -open_err;
         die("Cannot start tunnel. Check the AXIS E047 driver and listening port");
     }
     c->port = lport;
-    interface_ready(c, addr, paddr, cf, routes, nr);
+#ifdef AXIS_MESH_ENGINE
+    c->driver = &k;
+#endif
+    pthread_mutex_lock(&c->smu);
+    interface_ready(c, cf, routes, nr);
     fprintf(stderr, "axis-tun: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);
     uint64_t now = now_ns(), next_tick = now;
-    pthread_mutex_lock(&c->smu);
     km_start(&k, now);
     pthread_mutex_unlock(&c->smu);
     while (!g_stop && !k.failed) {
@@ -193,7 +196,7 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
             next_tick = now + 100000000ULL;
         }
     }
-    km_close(&t);
     uapi_stop(c);
-    return g_stop ? 0 : 1;
+    km_close(&t);
+    return k.failed || !g_stop;
 }

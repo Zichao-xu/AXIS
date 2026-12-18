@@ -76,6 +76,7 @@ typedef struct {
     int listener, stop_status;
     pthread_t status_thread;
 #ifdef AXIS_MESH_ENGINE
+    struct km *driver;
     pthread_rwlock_t membership;
 #endif
     pthread_mutex_t smu; // guards dev
@@ -225,13 +226,6 @@ static void tun_open(tun_ctx *c, char *name, size_t nlen) {
 }
 
 // (2) interface
-static void configure(const char *ifn, const char *addr, const char *peer) {
-    char cmd[512];
-    snprintf(cmd, sizeof cmd, "(ip addr add %s peer %s dev %s && ip link set %s mtu %d up) 2>/dev/null || ifconfig %s %s pointopoint %s mtu %d up",
-             addr, peer, ifn, ifn, MTU, ifn, addr, peer, MTU);
-    if (run(cmd)) exit(1);
-}
-
 // wg-quick's way: an address with its prefix on the interface, no peer address; then link up
 static void configure_addr(const char *ifn, const char *a) {
     char cmd[256];
@@ -416,12 +410,6 @@ static void tun_open(tun_ctx *c, char *name, size_t nlen) {
     c->tfq[0] = fd;
 }
 
-static void configure(const char *ifn, const char *addr, const char *peer) {
-    char cmd[512];
-    snprintf(cmd, sizeof cmd, "ifconfig %s inet %s %s mtu %d up", ifn, addr, peer, MTU);
-    if (run(cmd)) exit(1);
-}
-
 // wg-quick's way on Darwin: inet A A alias (the address is its own destination); then link up
 static void configure_addr(const char *ifn, const char *a) {
     char cmd[256], host[64];
@@ -517,6 +505,7 @@ enum { STATUS_CLIENTS = 4 }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
 #include "status.h"
 #ifdef AXIS_MESH_ENGINE
+#include "kmode_core.h"
 #include "live.h"
 #endif
 
@@ -614,12 +603,9 @@ static void *uapi_serve(void *arg) {
     return NULL;
 }
 
-static void interface_ready(tun_ctx *c, const char *addr, const char *paddr, conf *cf, char **routes, int nr) {
-    if (paddr) configure(c->ifn, addr, paddr);
-    else {
-        for (int i = 0; i < cf->naddr; i++) configure_addr(c->ifn, cf->addr[i]);
-        link_up(c->ifn);
-    }
+static void interface_ready(tun_ctx *c, conf *cf, char **routes, int nr) {
+    for (int i = 0; i < cf->naddr; i++) configure_addr(c->ifn, cf->addr[i]);
+    link_up(c->ifn);
     for (int i = 0; i < nr; i++) route_add(c->ifn, routes[i]);
     c->listener = uapi_open(c->ifn);
     if (c->listener >= 0 && pthread_create(&c->status_thread, NULL, uapi_serve, c)) die("pthread_create");
@@ -1078,7 +1064,7 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
 int main(int argc, char **argv) {
     static tun_ctx c;
     static conf cf;
-    const char *conff = NULL, *addr = NULL, *paddr = NULL;
+    const char *conff = NULL;
     char *routes[64];
     int nr = 0, np, kernel_mode = -1;
 #ifdef AXIS_MESH_ENGINE
@@ -1114,16 +1100,8 @@ restart:
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
     if (kernel_mode >= 0) cf.kernel = kernel_mode;
-    if (cf.kernel == PATH_AUTO || kernel_mode == PATH_USER) {
-        if (!cf.port) cf.port = 51820;
-        for (int i = 0; i < np; i++) {
-            const char *ips = cf.peer[i].aips;
-            int prefixes = 1;
-            for (const char *p = ips; *p; p++) prefixes += *p == ',';
-            if (strchr(ips, ':') || strchr(cf.peer[i].eps, '[') || prefixes > AXIS_KIF_AIPS)
-                cf.kernel = PATH_USER;
-        }
-    }
+    if ((cf.kernel == PATH_AUTO || kernel_mode == PATH_USER) && !cf.port) cf.port = 51820;
+    select_path_mode(&cf);
     if (axis_device_init(&c.dev, cf.priv, capacity)) { fprintf(stderr, "bad private key\n"); return 1; }
     c.dev.export_keys = !!cf.kernel; // the kernel data path gets the session keys (D011)
     axis_wipe(cf.priv, 32);
@@ -1165,8 +1143,11 @@ restart:
             char *dot = strrchr(name, '.');
             if (dot) *dot = 0;
         }
-        int result = kmode_run(&c, name, addr, paddr, &cf, routes, nr);
-#ifndef AXIS_MESH_ENGINE
+        int result = kmode_run(&c, name, &cf, routes, nr);
+#ifdef AXIS_MESH_ENGINE
+        if (result >= 0) return result ? EX_TEMPFAIL : 0;
+        c.dev.export_keys = 0;
+#else
         if (result && cf.kernel == PATH_AUTO && !g_stop) {
             fprintf(stderr, "AXIS Core: kernel unavailable, reconnecting in userspace\n");
             axis_device_free(&c.dev);
@@ -1178,8 +1159,8 @@ restart:
             kernel_mode = PATH_USER;
             goto restart;
         }
-#endif
         return result;
+#endif
     }
 #else
     if (cf.kernel) { fprintf(stderr, "axis-tun: no kernel data path on this system\n"); return 2; }
@@ -1195,7 +1176,7 @@ restart:
     int port = c.port = udp_open(&c, cf.port);
     char *ifn = c.ifn;
     tun_open(&c, ifn, sizeof c.ifn);
-    interface_ready(&c, addr, paddr, &cf, routes, nr);
+    interface_ready(&c, &cf, routes, nr);
 #ifdef AXIS_MESH_ENGINE
     if (c.listener < 0) return 1;
 #endif

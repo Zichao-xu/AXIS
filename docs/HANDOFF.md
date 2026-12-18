@@ -12,6 +12,32 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## Hybrid AXIS and Mesh · codex/mesh-hybrid
+
+AXIS v13 managed tunnels bypassed the kernel. Mesh now uses the Core
+auto policy and synchronizes live peers under the device lock. On detected
+driver loss the supervisor restores exit settings and reopens the signed
+network once in userspace. Reconnection can interrupt traffic. KIF 247
+has 16 peer slots and per-peer source checks. Larger direct groups and
+clients selecting an exit across overlapping routes retain the full
+userspace table. Regular Windows profiles can use Wintun. Windows has
+no Mesh client. No change to E047, KIF or membership formats.
+
+Hub tests exposed two existing failures. E047 needs the signed peer list
+at HELLO, before CONF. The loopback bridge must also receive authenticated
+data lanes from ports other than the control port. Both paths were fixed.
+
+Core tests, Go race tests, Mac client and roster checks passed. In a Linux
+ARM64 VM mesh/tests/hybrid.sh passed 60/60 probes across missing driver,
+direct and LAN before and after live interface removal, and two active
+nodes in a 100-member signed group with a loaded driver. Mac ARM64 and
+Linux ARM64 VM both used kernel tunnels and passed 10/10 probes. Native
+interop, three-node restart and all seven WAN lab modes passed. Windows
+AMD64 and ARM64 cross-built. Physical OpenWrt, Windows runtime, native
+Intel Mac, Mac driver loss, exit DNS through a failure and concurrent
+100-node traffic remain open. Keep this a preview. Principle 11 measured
+1687 protocol and 9785 total, one below the existing total limit.
+
 ## AXIS Core · codex/axiscore-release · axiscore-v0.1.0
 
 The public SDK has its own tag sequence and defaults to auto. Application
