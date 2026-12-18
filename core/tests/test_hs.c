@@ -1,4 +1,4 @@
-// Handshake v3 tests: OpenSSL interop for every primitive (with
+// Handshake E047 tests: OpenSSL interop for every primitive (with
 // -DAXIS_TEST_OPENSSL), handshake round trip, failure cases, and timing.
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,7 +96,7 @@ static int run3(int which, size_t pos, axis_session_keys *ki, axis_session_keys 
     int rc;
     if ((rc = axis_hs1_create(&iR, 0x11111111, m1))) return rc;
     if (which == 1) m1[pos] ^= 1, remac(m1, AXIS_HS1_MAC1);
-    if ((rc = axis_hs2_create(&R, &B, 0x22222222, m1, sizeof m1, m2))) return rc;
+    if ((rc = axis_hs2_create(&R, &B, 0, 0x22222222, m1, sizeof m1, m2))) return rc;
     if (which == 2) m2[pos] ^= 1, remac(m2, AXIS_HS2_MAC1);
     if ((rc = axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, ki))) return rc;
     if (which == 3) m3[pos] ^= 1, remac(m3, AXIS_HS3_MAC1);
@@ -146,7 +146,7 @@ static void test_handshake(void) {
     m1[1] = 2;
     CHECK(axis_msg_type(m1, sizeof m1) == -1);
     m1[1] = AXIS_HS_VERSION;
-    CHECK(axis_hs2_create(&X, &B, 2, m1, sizeof m1, m2) == AXIS_HS_EMAC1);
+    CHECK(axis_hs2_create(&X, &B, 0, 2, m1, sizeof m1, m2) == AXIS_HS_EMAC1);
     // Cover every byte before the two outer MACs, including reserved bytes.
     const size_t bound[] = {AXIS_HS1_MAC1, AXIS_HS2_MAC1, AXIS_HS3_MAC1};
     for (int m = 1; m <= 3; m++)
@@ -158,7 +158,7 @@ static void test_handshake(void) {
     pair(psk, psk);
     uint8_t m3[AXIS_HS3_LEN];
     axis_hs3 r;
-    axis_hs1_create(&iR, 1, m1), axis_hs2_create(&R, &B, 2, m1, sizeof m1, m2), axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
+    axis_hs1_create(&iR, 1, m1), axis_hs2_create(&R, &B, 0, 2, m1, sizeof m1, m2), axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
     axis_biscuits_rotate(&B, 1 + AXIS_BISCUIT_KEY_LIFE_NS);
     CHECK(axis_hs3_open(&R, &B, m3, sizeof m3, &r) == 0);
     axis_biscuits_rotate(&B, 1 + 2 * AXIS_BISCUIT_KEY_LIFE_NS);
@@ -178,7 +178,7 @@ static void bench(void) {
         double t0 = now_ms();
         axis_hs1_create(&iR, 1, m1);
         double t1 = now_ms();
-        axis_hs2_create(&R, &B, 2, m1, sizeof m1, m2);
+        axis_hs2_create(&R, &B, 0, 2, m1, sizeof m1, m2);
         double t2 = now_ms();
         axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
         double t3 = now_ms();

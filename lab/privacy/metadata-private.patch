@@ -1,0 +1,246 @@
+diff -ur base/core/include/axis/dataplane.h candidate/core/include/axis/dataplane.h
+--- base/core/include/axis/dataplane.h
++++ candidate/core/include/axis/dataplane.h
+@@ -17,7 +17,7 @@
+ 
+ #include "axis/aead.h"
+ 
+-#define AXIS_PROTOCOL_VERSION 239 // byte 1 of every message
++#define AXIS_PROTOCOL_VERSION 246 // byte 1 of every message
+ #define AXIS_MSG_DATA 4
+ #define AXIS_HDR_LEN 16
+ #define AXIS_OVERHEAD (AXIS_HDR_LEN + AXIS_TAG_LEN)
+diff -ur base/core/include/axis/device.h candidate/core/include/axis/device.h
+--- base/core/include/axis/device.h
++++ candidate/core/include/axis/device.h
+@@ -73,7 +73,6 @@
+     uint8_t sent_mac1[16];                   // mac1 of last_msg (cookie AD)
+     uint8_t cookie[16];
+     uint64_t cookie_ns; // 0 = none
+-    uint8_t cookie_key[32]; // HASH("cookie--" || peer pub): opens cookie replies from this peer
+     uint64_t handshakes;
+     // liveness (WireGuard semantics): last data we received / anything we sent, first data
+     // sent since we last heard from the peer, optional persistent keepalive (0 = off)
+@@ -95,10 +94,8 @@
+     size_t npeers, maxpeers;
+     axis_index_entry *index;
+     size_t index_cap; // power of two
+-    uint8_t cookie_key[32]; // HASH("cookie--" || our pub): seals cookie replies we send
+     uint8_t cookie_secret[32];
+     uint64_t cookie_secret_ns;
+-    uint64_t cookie_nonce; // random start, +1 per cookie reply (never repeats in a process)
+     axis_biscuits biscuits;
+     axis_replay biscuit_seen; // replay window over biscuit numbers of accepted msg3
+     uint64_t stat_cookies_sent, stat_rejected;
+diff -ur base/core/include/axis/handshake.h candidate/core/include/axis/handshake.h
+--- base/core/include/axis/handshake.h
++++ candidate/core/include/axis/handshake.h
+@@ -22,7 +22,7 @@
+ #define AXIS_HS1_LEN 1232
+ #define AXIS_HS2_LEN 1196
+ #define AXIS_HS3_LEN 140
+-#define AXIS_COOKIE_LEN 64
++#define AXIS_COOKIE_LEN 88
+ #define AXIS_RESET_LEN 24
+ #define AXIS_BISCUIT_LEN 64
+ #define AXIS_HS1_MAC1 1192 // mac1 / mac2 offsets (each 16 bytes; mac2 = mac1 + 16)
+diff -ur base/core/src/device.c candidate/core/src/device.c
+--- base/core/src/device.c
++++ candidate/core/src/device.c
+@@ -141,13 +141,14 @@
+     mac16(c, d->cookie_secret, 32, from->b, from->len);
+ }
+ 
+-// mac2 over msg[0..mac2) with the cookie we hold for p (zero when none or stale)
+-static void put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now) {
++// Missing cookies carry independent padding covered by the outer pair proof.
++static int put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now) {
+     if (p->cookie_ns && now - p->cookie_ns < AXIS_COOKIE_SECRET_LIFE_NS) mac16(msg + mac2_off, p->cookie, 16, msg, mac2_off);
+-    else memset(msg + mac2_off, 0, 16);
++    else return axis_randombytes(msg + mac2_off, 16);
++    return 0;
+ }
+ 
+-// E039. Scalar E034 filter, one precomputed receive key per peer.
++// E046. Scalar E034 filter, one precomputed receive key per peer.
+ #if defined(__aarch64__) || defined(_M_ARM64)
+ #define block_key aes_v8_set_encrypt_key
+ #define block_encrypt aes_v8_encrypt
+@@ -159,7 +160,7 @@
+ extern void block_encrypt(const unsigned char *, unsigned char *, const void *);
+ 
+ static void admission_key(uint8_t out[32], const uint8_t pair[32], const uint8_t src[32], const uint8_t dst[32]) {
+-    static const char domain[] = "AXIS E039 admission";
++    static const char domain[] = "AXIS E046 admission";
+     uint8_t ids[64];
+     memcpy(ids, src, 32);
+     memcpy(ids + 32, dst, 32);
+@@ -167,7 +168,7 @@
+ }
+ 
+ static int expand_filter(axis_filter_key *f, const uint8_t key[32]) {
+-    static const char label[] = "AXIS E039 filter";
++    static const char label[] = "AXIS E046 filter";
+     uint8_t secret[32];
+     axis_hmac(secret, key, 32, label, sizeof label - 1, NULL, 0);
+     int rc = block_key(secret, 256, f);
+@@ -230,6 +231,11 @@
+     mac16(m + off, key, 32, wire, off);
+ }
+ 
++static void challenge_key(uint8_t k[32], const uint8_t direction[32], const uint8_t salt[32]) {
++    static const char label[] = "AXIS E046 cookie";
++    axis_hmac(k, direction, 32, label, sizeof label - 1, salt, 32);
++}
++
+ // Under load, a handshake message must carry mac2 for its source; otherwise answer with a
+ // cookie and do no asymmetric work. Returns 1 if the message may proceed.
+ static int cookie_gate(axis_device *d, uint64_t now, int under_load, axis_dpeer *p, const uint8_t *msg, size_t mac1_off,
+@@ -241,17 +247,20 @@
+     cookie_for(d, c, from);
+     mac16(m2, c, 16, msg, mac2_off);
+     if (!axis_ct_compare(m2, msg + mac2_off, 16)) return 1;
+-    // cookie reply: type, version, 0, 0, receiver index (= their sender index), nonce, AEAD(cookie)
++    // cookie reply: type, version, 0, 0, receiver index (= their sender index), salt, AEAD(cookie), proof
+     uint8_t *r = out->msg;
+     memset(r, 0, AXIS_COOKIE_LEN);
+     r[0] = AXIS_MSG_COOKIE, r[1] = AXIS_PROTOCOL_VERSION;
+     memcpy(r + 4, msg + 4, 4);
+-    uint64_t n = d->cookie_nonce++;
+-    for (int i = 0; i < 8; i++) r[8 + i] = (uint8_t)(n >> (8 * i));
++    if (axis_randombytes(r + 8, 32)) { axis_wipe(c, sizeof c); return 0; }
++    uint8_t k[32];
++    challenge_key(k, p->egress, r + 8);
+     axis_aead a;
+-    axis_aead_init(&a, d->cookie_key);
+-    axis_aead_seal(&a, n, msg + mac1_off, 16, r + 16, c, 16, r + 32); // AD = their mac1
++    axis_aead_init(&a, k);
++    axis_aead_seal(&a, 0, msg + mac1_off, 16, r + 40, c, 16, r + 56);
+     axis_aead_wipe(&a);
++    axis_wipe(k, sizeof k);
++    axis_wipe(c, sizeof c);
+     proof(r + AXIS_COOKIE_LEN - 16, p->egress, r, AXIS_COOKIE_LEN - 16);
+     out->to = *from, out->len = AXIS_COOKIE_LEN, out->peer = NULL;
+     d->stat_cookies_sent++;
+@@ -304,7 +313,7 @@
+ }
+ 
+ static void resend(axis_dpeer *p, uint64_t now, axis_out *out) { // last msg1 / msg3, mac2 refreshed
+-    put_mac2(p, p->last_msg, p->last_mac1 + 16, now);
++    if (put_mac2(p, p->last_msg, p->last_mac1 + 16, now)) { out->len = 0; return; }
+     memcpy(out->msg, p->last_msg, p->last_len);
+     out->to = *dest(p), out->len = p->last_len, out->peer = p;
+     p->last_sent_ns = now;
+@@ -338,8 +347,6 @@
+ int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers) {
+     memset(d, 0, sizeof *d);
+     if (axis_identity_init(&d->id, priv)) return -1;
+-    axis_hash(d->cookie_key, "cookie--", 8, d->id.pub, 32);
+-    axis_randombytes((uint8_t *)&d->cookie_nonce, sizeof d->cookie_nonce);
+     axis_hmac(d->reset_key, d->id.priv, 32, (const uint8_t *)"AXIS reset token", 16, NULL, 0); // clamped key
+     d->maxpeers = max_peers;
+     d->peers = calloc(max_peers ? max_peers : 1, sizeof *d->peers);
+@@ -393,7 +400,6 @@
+     }
+     p->first_biscuit = d->biscuits.next_no;
+     if (slot == d->npeers) d->npeers++;
+-    axis_hash(p->cookie_key, "cookie--", 8, pub, 32);
+     if (ep) set_ep(p, ep);
+     return p;
+ }
+@@ -503,15 +509,16 @@
+         axis_dpeer *p = e->kind == IX_PENDING ? (axis_dpeer *)e->ptr : e->kind == IX_SLOT ? ((axis_slot *)e->ptr)->peer : NULL;
+         if (!p || (e->kind == IX_SLOT && !(p->conf_pending && p->next == e->ptr))) return *rc = AXIS_HS_ESTATE, NULL;
+         if (!admitted(p, msg, AXIS_COOKIE_LEN - 16)) return *rc = AXIS_HS_EMAC1, NULL;
+-        uint64_t n = 0;
+-        for (int i = 7; i >= 0; i--) n = n << 8 | msg[8 + i];
+-        uint8_t c[16];
++        uint8_t c[16], k[32];
++        challenge_key(k, p->ingress, msg + 8);
+         axis_aead a;
+-        axis_aead_init(&a, p->cookie_key);
+-        int bad = axis_aead_open(&a, n, p->sent_mac1, 16, c, msg + 16, 16, msg + 32);
++        axis_aead_init(&a, k);
++        int bad = axis_aead_open(&a, 0, p->sent_mac1, 16, c, msg + 40, 16, msg + 56);
+         axis_aead_wipe(&a);
+-        if (bad) return *rc = AXIS_HS_EAUTH, NULL;
++        axis_wipe(k, sizeof k);
++        if (bad) { axis_wipe(c, sizeof c); return *rc = AXIS_HS_EAUTH, NULL; }
+         memcpy(p->cookie, c, 16), p->cookie_ns = now ? now : 1;
++        axis_wipe(c, sizeof c);
+         resend(p, now, out); // the same msg1 / msg3, now with mac2
+         *rc = AXIS_HS_OK;
+         return NULL;
+diff -ur base/core/src/handshake.c candidate/core/src/handshake.c
+--- base/core/src/handshake.c
++++ candidate/core/src/handshake.c
+@@ -1,10 +1,10 @@
+-// E039 inner handshake. Only the device layer adds and checks pair admission.
++// E046 inner handshake. Only the device layer adds and checks pair admission.
+ #include <string.h>
+ 
+ #include "axis/aead.h"
+ #include "axis/handshake.h"
+ 
+-static const char CONSTRUCTION[] = "AXIS E039 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
++static const char CONSTRUCTION[] = "AXIS E046 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
+ static const char LABEL_MAC1[] = "mac1----";
+ 
+ // message offsets
+@@ -122,6 +122,19 @@
+     return AXIS_HS_OK;
+ }
+ 
++// Lab only. Separate keys for AEAD and receipt number confidentiality.
++static void receipt_keys(uint8_t enc[32], uint8_t number[32], const uint8_t root[32]) {
++    static const uint8_t label[] = "AXIS E046 receipt";
++    axis_kdf(enc, number, NULL, root, label, sizeof label - 1);
++}
++static uint64_t receipt_mask(const uint8_t number[32], const uint8_t *box) {
++    uint8_t h[32];
++    axis_hmac(h, number, 32, box, AXIS_BISCUIT_LEN - 8, NULL, 0);
++    uint64_t mask = get64(h);
++    axis_wipe(h, sizeof h);
++    return mask;
++}
++
+ int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint64_t slot, uint32_t sidr, const uint8_t *m1, size_t len,
+                     uint8_t out[AXIS_HS2_LEN]) {
+     if (axis_msg_type(m1, len) != AXIS_MSG_HELLO) return AXIS_HS_EFORMAT;
+@@ -139,11 +152,15 @@
+     mix(ck, m1, AXIS_HS1_MAC1);
+     mix(ck, out, M2_BIS);
+     mix(ck, ss, 32);
+-    put64(out + M2_BIS, no);
++    uint8_t enc[32], number[32];
++    receipt_keys(enc, number, b->key[0]);
+     uint8_t box[40];
+     memcpy(box, ck, 32);
+     put64(box + 32, slot);
+-    seal(b->key[0], no, out + M2_SIDR, 8, out + M2_BIS + 8, box, sizeof box);
++    seal(enc, no, out + M2_SIDR, 8, out + M2_BIS + 8, box, sizeof box);
++    put64(out + M2_BIS, no ^ receipt_mask(number, out + M2_BIS + 8));
++    axis_wipe(enc, sizeof enc);
++    axis_wipe(number, sizeof number);
+     axis_wipe(box, sizeof box);
+     mac16(out + AXIS_HS2_MAC1, self->mac1_key, out, AXIS_HS2_MAC1);
+     rc = AXIS_HS_OK;
+@@ -196,11 +213,16 @@
+     if (!mac1_ok(self->mac1_key, m3, AXIS_HS3_MAC1)) return AXIS_HS_EMAC1;
+     uint8_t ad[8];
+     memset(r, 0, sizeof *r);
+-    r->biscuit_no = get64(m3 + M3_BIS);
++    uint64_t field = get64(m3 + M3_BIS);
+     memcpy(ad, m3 + M3_SIDR, 4), memcpy(ad + 4, m3 + M3_SIDI, 4); // same AD as at seal: sidr || sidi
+     for (int i = 0; i < 2; i++) {
+         uint8_t box[40];
+-        int bad = open_(b->key[i], r->biscuit_no, ad, 8, box, m3 + M3_BIS + 8, sizeof box);
++        uint8_t enc[32], number[32];
++        receipt_keys(enc, number, b->key[i]);
++        r->biscuit_no = field ^ receipt_mask(number, m3 + M3_BIS + 8);
++        int bad = open_(enc, r->biscuit_no, ad, 8, box, m3 + M3_BIS + 8, sizeof box);
++        axis_wipe(enc, sizeof enc);
++        axis_wipe(number, sizeof number);
+         if (!bad) { memcpy(r->ck, box, 32); r->slot = get64(box + 32); }
+         axis_wipe(box, sizeof box);
+         if (bad) continue;

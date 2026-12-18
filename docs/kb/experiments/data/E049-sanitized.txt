@@ -1,0 +1,10 @@
+version=246 busy=0 setups=128 delivered=256 first_challenges=0 repeat_challenges=0 hello_bytes=1232 retry_bytes=0 hello_bit_checks=0
+version=246 busy=1 setups=128 delivered=256 first_challenges=64 repeat_challenges=0 hello_bytes=1232 retry_bytes=1232 hello_bit_checks=19712
+version=247 busy=0 setups=128 delivered=256 first_challenges=0 repeat_challenges=0 hello_bytes=1232 retry_bytes=0 hello_bit_checks=0
+version=247 busy=1 setups=128 delivered=256 first_challenges=64 repeat_challenges=64 hello_bytes=1232 retry_bytes=1232 hello_bit_checks=19712
+version=248 busy=0 setups=128 delivered=256 first_challenges=0 repeat_challenges=0 hello_bytes=1216 retry_bytes=0 hello_bit_checks=0
+version=248 busy=1 setups=128 delivered=256 first_challenges=64 repeat_challenges=64 hello_bytes=1216 retry_bytes=1232 hello_bit_checks=19584
+version=249 busy=0 setups=128 delivered=256 first_challenges=0 repeat_challenges=0 hello_bytes=-1 retry_bytes=0 hello_bit_checks=0
+first_lengths 1213=0 1214=0 1216=29 1220=99
+version=249 busy=1 setups=128 delivered=256 first_challenges=64 repeat_challenges=64 hello_bytes=-1 retry_bytes=1232 hello_bit_checks=19584
+first_lengths 1213=0 1214=0 1216=34 1220=94

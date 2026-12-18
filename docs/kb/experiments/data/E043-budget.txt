@@ -1,0 +1,5 @@
+E033-scan hello=1224 spare=8 full_lengths=9 empty_if_omitted=25 common=9 normal=2576 pressure=3864 loss=2708
+E033-index hello=1232 spare=0 full_lengths=1 empty_if_omitted=17 common=1 normal=2600 pressure=3904 loss=2740
+E034-C hello=1232 spare=0 full_lengths=1 empty_if_omitted=17 common=1 normal=2592 pressure=3888 loss=2732
+version=3 hello=1224 spare=8 full_lengths=9 empty_if_omitted=25 common=9 normal=2576 pressure=3848 loss=2708
+version=239 hello=1232 spare=0 full_lengths=1 empty_if_omitted=17 common=1 normal=2600 pressure=3896 loss=2740

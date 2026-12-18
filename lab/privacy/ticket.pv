@@ -1,0 +1,19 @@
+(* E030. Ideal atomic consumption, one redemption per issued generation.
+   The path is visible but not covered by the sender's credential. *)
+free net: channel.
+free pair: bitstring [private].
+const intended, other: bitstring.
+fun ticket(bitstring,bitstring,bitstring): bitstring.
+event issued(bitstring,bitstring).
+event used(bitstring,bitstring).
+event wrongPath().
+query g:bitstring,m:bitstring; inj-event(used(g,m)) ==> inj-event(issued(g,m)).
+query event(wrongPath()).
+process
+ ! new generation:bitstring; new payload:bitstring;
+   event issued(generation,payload);
+   out(net,(generation,payload,ticket(pair,generation,payload),intended));
+   in(net,(=generation,y:bitstring,z:bitstring,src:bitstring));
+   if z=ticket(pair,generation,y) then
+   event used(generation,y);
+   if src=other then event wrongPath()

@@ -1,0 +1,29 @@
+base
+RESULT not attacker(secretAB[]) is true.
+RESULT not attacker(secretBA[]) is true.
+forward_secrecy
+RESULT not attacker_p1(secretAB[]) is true.
+RESULT not attacker_p1(secretBA[]) is true.
+responder
+RESULT event(RespAccept(pkA,pkB,i,j,k)) ==> event(InitSent3(pkA,pkB,i,j,k)) is true.
+initiator
+RESULT event(InitComplete(pkA,pkB,i,j,k)) ==> event(RespAccept(pkA,pkB,i,j,k)) is true.
+early_data
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is true.
+stolen_state
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is false.
+broken_kem
+RESULT not attacker(secretAB[]) is false.
+RESULT not attacker(secretBA[]) is false.
+number RESULT Observational equivalence is true.
+pair_release RESULT Observational equivalence is true.
+local_release RESULT Observational equivalence cannot be proved.
+plain_number RESULT Observational equivalence cannot be proved.
+empty_field RESULT Observational equivalence cannot be proved.
+filled_field RESULT Observational equivalence is true.
+compact RESULT Observational equivalence cannot be proved.
+cache_flight RESULT Observational equivalence cannot be proved.
+scoped_flight RESULT Observational equivalence is true.
+cookie_release RESULT Observational equivalence cannot be proved.

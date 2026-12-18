@@ -1,0 +1,10 @@
+normal
+RESULT not attacker_p1(secretAB[]) is true.
+RESULT not attacker_p1(secretBA[]) is true.
+leak
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is false.
+origin
+RESULT event(replied(t_1,x_1)) ==> event(sent(t_1,x_1)) is true.
+RESULT inj-event(replied(t_1,x_1)) ==> inj-event(sent(t_1,x_1)) is false.
+RESULT (but event(replied(t_1,x_1)) ==> event(sent(t_1,x_1)) is true.)

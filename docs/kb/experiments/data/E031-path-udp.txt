@@ -1,0 +1,1 @@
+50 trials: 200 different-port copies silent, 100 payloads delivered, reused-port replies 50 replay + 50 unseen, 0 copy sessions

@@ -1,0 +1,8 @@
+version=3 scenario=normal.pcap runs=256 shape_matches=256 fixed_hello_bytes=20 identical_CONF_retries=0 lengths=+1224 -1188 +132 -32 +36 -36
+version=3 cookie_retries=256 fixed_retry_bytes=4 unchanged_body_bytes=1192
+version=3 scenario=pressure.pcap runs=256 shape_matches=256 fixed_hello_bytes=20 identical_CONF_retries=0 lengths=+1224 -48 +1224 -1188 +132 -32 +36 -36
+version=3 scenario=loss.pcap runs=256 shape_matches=256 fixed_hello_bytes=20 identical_CONF_retries=256 lengths=+1224 -1188 +132 +132 -32 +36 -36
+version=239 scenario=normal.pcap runs=256 shape_matches=256 fixed_hello_bytes=20 identical_CONF_retries=0 lengths=+1232 -1196 +140 -32 +36 -36
+version=239 cookie_retries=256 fixed_retry_bytes=4 unchanged_body_bytes=1192
+version=239 scenario=pressure.pcap runs=256 shape_matches=256 fixed_hello_bytes=20 identical_CONF_retries=0 lengths=+1232 -64 +1232 -1196 +140 -32 +36 -36
+version=239 scenario=loss.pcap runs=256 shape_matches=256 fixed_hello_bytes=20 identical_CONF_retries=256 lengths=+1232 -1196 +140 +140 -32 +36 -36

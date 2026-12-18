@@ -1,0 +1,17 @@
+RTT flow n | D008 lag0 halfRTT RTT RTT+1ms. ms range, paired successes
+10 one 1000 | 35..44 1000 | 25..34 1000 | 30..39 1000 | 35..44 1000 | 36..45 900
+10 both 1000 | 35..44 1000 | 25..34 1000 | 30..39 1000 | 35..44 1000 | 36..45 900
+10 cold 1 | 35..35 1 | 25..25 1 | 35..35 1 | 35..35 1 | 45..45 0
+10 burst 370 | 35..284 370 | 25..274 370 | 30..279 370 | 35..284 370 | 36..285 360
+control 10 one phase0 blind=-1 stale=-1 loaded-D008=45 loaded-event=35
+control 10 both phase0 blind=-1 stale=-1 loaded-D008=45 loaded-event=35
+control 10 cold phase0 blind=-1 stale=-1 loaded-D008=45 loaded-event=35
+control 10 burst phase0 blind=-1 stale=-1 loaded-D008=265 loaded-event=225
+100 one 1000 | 350..359 1000 | 250..259 1000 | 300..309 1000 | 350..359 1000 | 351..360 900
+100 both 1000 | 350..359 1000 | 250..259 1000 | 300..309 1000 | 350..359 1000 | 351..360 900
+100 cold 1 | 350..350 1 | 250..250 1 | 300..300 1 | 350..350 1 | 360..360 0
+100 burst 370 | 350..669 370 | 250..499 370 | 300..549 370 | 350..599 370 | 351..600 364
+control 100 one phase0 blind=-1 stale=-1 loaded-D008=450 loaded-event=350
+control 100 both phase0 blind=-1 stale=-1 loaded-D008=450 loaded-event=350
+control 100 cold phase0 blind=-1 stale=-1 loaded-D008=450 loaded-event=350
+control 100 burst phase0 blind=-1 stale=-1 loaded-D008=670 loaded-event=350

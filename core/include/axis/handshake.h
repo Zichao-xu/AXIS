@@ -1,7 +1,7 @@
 // AXIS handshake (D005, primitives per D003): KEM first, three messages, stateless responder.
-//   msg1 I->R  hello: ephemeral ML-KEM-768 public key only                       1224 bytes
-//   msg2 R->I  resp:  ML-KEM ciphertext and biscuit                            1188 bytes
-//   msg3 I->R  conf:  biscuit and per-pair authenticator                        132 bytes
+//   msg1 I->R  hello: ephemeral ML-KEM-768 key plus hint                         1232 bytes
+//   msg2 R->I  resp:  ML-KEM ciphertext and biscuit                            1196 bytes
+//   msg3 I->R  conf:  biscuit and per-pair authenticator                        140 bytes
 // then R's first data packet (possibly empty) confirms R to I. Every message fits the IPv6
 // minimum MTU (1232 bytes of UDP payload). One chaining key absorbs every message and
 // secret; replay protection uses biscuit numbers, no clocks.
@@ -13,21 +13,25 @@
 #include "axis/crypto.h"
 #include "axis/dataplane.h"
 
+// First 16 bytes of HMAC over two consecutive spans. The second span may be empty.
+void axis_mac16(uint8_t out[16], const uint8_t *key, size_t keylen,
+                const void *first, size_t first_len, const void *second, size_t second_len);
+
 #define AXIS_HS_VERSION AXIS_PROTOCOL_VERSION
 #define AXIS_MSG_HELLO 1
 #define AXIS_MSG_RESP 2
 #define AXIS_MSG_COOKIE 3
 #define AXIS_MSG_CONF 5
 #define AXIS_MSG_RESET 6 // D008: type || version || 0 0 || receiver index || token (16)
-#define AXIS_HS1_LEN 1224
-#define AXIS_HS2_LEN 1188
-#define AXIS_HS3_LEN 132
-#define AXIS_COOKIE_LEN 48
+#define AXIS_HS1_LEN 1232
+#define AXIS_HS2_LEN 1196
+#define AXIS_HS3_LEN 140
+#define AXIS_COOKIE_LEN 88
 #define AXIS_RESET_LEN 24
-#define AXIS_BISCUIT_LEN 56
+#define AXIS_BISCUIT_LEN 64
 #define AXIS_HS1_MAC1 1192 // mac1 / mac2 offsets (each 16 bytes; mac2 = mac1 + 16)
-#define AXIS_HS2_MAC1 1156
-#define AXIS_HS3_MAC1 100
+#define AXIS_HS2_MAC1 1164
+#define AXIS_HS3_MAC1 108
 #define AXIS_HS_MAX_LEN AXIS_HS1_LEN
 #define AXIS_BISCUIT_KEY_LIFE_NS (120ULL * 1000000000ULL)
 
@@ -67,7 +71,7 @@ typedef struct {
 // Opened biscuit pending peer authentication. Caller must wipe after trying peers.
 typedef struct {
     uint32_t sidi, sidr;
-    uint64_t biscuit_no;
+    uint64_t biscuit_no, slot;
     uint8_t ck[32], auth[32];
 } axis_hs3;
 
@@ -79,21 +83,19 @@ int axis_identity_generate(axis_identity *id);
 int axis_peer_init(axis_peer *p, const axis_identity *self, const uint8_t peer_pub[32], const uint8_t psk[32]);
 void axis_peer_wipe(axis_peer *p);
 void axis_peer_cancel(axis_peer *p); // drop in-flight initiator state
-void axis_biscuits_rotate(axis_biscuits *b, uint64_t now_ns);
+int axis_biscuits_rotate(axis_biscuits *b, uint64_t now_ns);
 
 // Initiator: msg1. Keeps its state in p (stage 1).
 int axis_hs1_create(axis_peer *p, uint32_t sidi, uint8_t out[AXIS_HS1_LEN]);
 // Responder: msg2 for a msg1, keeping no state (it goes into the biscuit). Checks mac1.
-int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint32_t sidr, const uint8_t *msg1, size_t len,
+int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint64_t slot, uint32_t sidr, const uint8_t *msg1, size_t len,
                     uint8_t out[AXIS_HS2_LEN]);
 // Initiator: consumes msg2, produces msg3 and the session keys; clears the stage.
 int axis_hs2_consume(const axis_identity *self, axis_peer *p, const uint8_t *msg2, size_t len, uint8_t out[AXIS_HS3_LEN],
                      axis_session_keys *keys);
-// Responder: biscuit number of a msg3 (for the replay check before peer authentication).
-int axis_hs3_biscuit_no(const uint8_t *msg3, size_t len, uint64_t *no);
 // Responder: opens the biscuit (checks mac1).
 int axis_hs3_open(const axis_identity *self, const axis_biscuits *b, const uint8_t *msg3, size_t len, axis_hs3 *r);
-// Check one configured peer. Failure leaves keys untouched. Wipe r after the search.
+// Check one configured peer. Failure leaves keys untouched. Wipe r after verification.
 int axis_hs3_finish(const axis_peer *p, const axis_hs3 *r, axis_session_keys *keys);
 
 // Message type of a received datagram, or -1.

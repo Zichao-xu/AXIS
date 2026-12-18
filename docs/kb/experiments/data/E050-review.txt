@@ -1,0 +1,78 @@
+native2
+openssl_exchanges=128 failed_draws=8 rotation_failure=pass delayed_rotation=pass exhaustion=pass
+version=247 hello=1232 cookie=88 cold=512 warm=512 retry=1024 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/896 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+pairs=1 rejected_us=2.371 mutations=0
+pairs=16 rejected_us=2.508 mutations=21248
+pairs=64 rejected_us=3.041 mutations=0
+pairs=512 rejected_us=7.784 mutations=0
+pairs=1024 rejected_us=13.318 mutations=0
+all passed
+handshake: all passed
+device: all passed
+san2
+openssl_exchanges=128 failed_draws=8 rotation_failure=pass delayed_rotation=pass exhaustion=pass
+version=247 hello=1232 cookie=88 cold=512 warm=512 retry=1024 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/896 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+pairs=1 rejected_us=5.219 mutations=0
+pairs=16 rejected_us=5.517 mutations=21248
+pairs=64 rejected_us=6.927 mutations=0
+pairs=512 rejected_us=21.022 mutations=0
+pairs=1024 rejected_us=36.618 mutations=0
+all passed
+handshake: all passed
+device: all passed
+Linux arm64 VM
+in 16 6400 6400
+out 16 6400 6400
+router
+verified
+setups=24 received=96 challenges_sent=8
+setups=24 received=96 challenges_sent=4
+cleaned
+win
+verified
+setups=24 received=96 challenges_sent=4
+setups=24 received=96 challenges_sent=8
+cleaned
+direct
+verified
+setups=24 received=96 challenges_sent=4
+setups=24 received=96 challenges_sent=8
+router-clean
+win-clean
+live-router
+verified
+elapsed_seconds=123
+setups=2 received=123 challenges_sent=0
+elapsed_seconds=123
+setups=2 received=123 challenges_sent=1
+cleaned
+live-win
+verified
+elapsed_seconds=123
+setups=2 received=123 challenges_sent=1
+elapsed_seconds=123
+setups=2 received=123 challenges_sent=0
+cleaned
+live-direct
+verified
+elapsed_seconds=123
+setups=2 received=123 challenges_sent=1
+elapsed_seconds=123
+setups=2 received=123 challenges_sent=0
+router-clean
+win-clean
+SHA256
+11583ff32dfbaf7d69290b4a71dd52162ba406d1386e2c42f7ae6aefdbf77a7f  lab/privacy/footprint-scalar.patch
+a372f8cc096314b2b4499a56e2fec21cb994cf64e63b6b2231a2fc7d3fd474a8  lab/privacy/metadata-private.patch
+ca05796ef275a29b7cae6e54b3a5c281c906f4773e5849c60e8fb2844e6be7b3  lab/privacy/metadata-scoped.patch
+0d0b527e82a1ccc8be8a60bdaa5c4220fd66edd71bd22cf70e942aafcc288188  lab/privacy/e047-entropy.patch
+d6f4d8227c7f6a90943daed6a850cd5761c64dcd9221c8ed9ee7a8617d828dfb  lab/privacy/e047-link.c
+a5e696497951b11eb6266f61bd066f9977814fe7fbac83c9a10f66890d58d599  lab/privacy/e047-review.c
+c0bbcef512cf596f9f212a9aeecec43a4bafce6db37560f14297e1a225f3cb36  lab/privacy/e047-review.sh
+2482932f5c376a68821caade0a37d755ad6637afc8884f574e4adec2d81e2961  lab/privacy/e047.mk
+eb50e6d485b36365ec5a03e3552a7052d30c19ac1a28f35b00b1763aec63868c  core/src/device.c
+d0955dd90e43d13a216ce09053b61781abfd3b8d4174be9a8a96754a8f6f218d  core/src/handshake.c
+f2e446cb0f3401c8a00026450aa07ea0bdd5321a466ecbdac7f2e367bcd9a041  core/include/axis/device.h
+aba5915271179145b3fdc4f5f5d8973be38e3ce481205d018c4b74b8d513e2af  platform/kernel/kcore.c

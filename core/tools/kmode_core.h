@@ -135,8 +135,8 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
         if (kp) {
             if (e->kind == AXIS_KIF_EV_FRAME && axis_is_frame(e->data, e->len))
                 axis_device_frame(k->dev, p, kp, e->data, e->len, &from, now, &out);
-            // a frame comes on lane 0, from the peer's address; KEY_USED may come from a lane's own port
-            axis_device_rx_ok(k->dev, p, kp, e->kind == AXIS_KIF_EV_FRAME ? &from : NULL, now, 0);
+            // Only empty DATA may roam here. Control frames can travel on alternate paths.
+            axis_device_rx_ok(k->dev, p, kp, e->kind == AXIS_KIF_EV_FRAME && !e->len ? &from : NULL, now, 0);
             axis_keypair_put(kp);
         }
     }

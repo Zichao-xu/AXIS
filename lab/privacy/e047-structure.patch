@@ -1,0 +1,169 @@
+--- a/core/include/axis/handshake.h
++++ b/core/include/axis/handshake.h
+@@ -13,6 +13,10 @@
+ #include "axis/crypto.h"
+ #include "axis/dataplane.h"
+ 
++// First 16 bytes of HMAC over two consecutive spans. The second span may be empty.
++void axis_mac16(uint8_t out[16], const uint8_t *key, size_t keylen,
++                const void *first, size_t first_len, const void *second, size_t second_len);
++
+ #define AXIS_HS_VERSION AXIS_PROTOCOL_VERSION
+ #define AXIS_MSG_HELLO 1
+ #define AXIS_MSG_RESP 2
+--- a/core/src/device.c
++++ b/core/src/device.c
+@@ -44,13 +44,6 @@
+ 
+ // ---------------- helpers ----------------
+ 
+-static void mac16(uint8_t out[16], const uint8_t *key, size_t keylen, const uint8_t *m, size_t len) {
+-    uint8_t full[32];
+-    axis_hmac(full, key, keylen, m, len, NULL, 0);
+-    memcpy(out, full, 16);
+-    axis_wipe(full, sizeof full);
+-}
+-
+ static int alive(const axis_slot *s, uint64_t now) { return s && now - s->born_ns < AXIS_REJECT_AFTER_TIME_NS; }
+ 
+ static void set_ep(axis_dpeer *p, const axis_endpoint *from) {
+@@ -110,7 +103,7 @@
+ 
+ static void token_of(const axis_device *d, uint32_t idx, uint8_t t[16]) {
+     uint8_t m[4] = {(uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)(idx >> 16), (uint8_t)(idx >> 24)};
+-    mac16(t, d->reset_key, 32, m, sizeof m);
++    axis_mac16(t, d->reset_key, 32, m, sizeof m, NULL, 0);
+ }
+ 
+ // a control frame sealed under s on lane 0: payload = 0 || kind || body
+@@ -141,13 +134,6 @@
+     d->cookie_secret_ns = now ? now : 1;
+ }
+ 
+-static void cookie_for(axis_device *d, uint8_t c[16], const axis_endpoint *from, const uint8_t index[4]) {
+-    uint8_t full[32];
+-    axis_hmac(full, d->cookie_secret, 32, from->b, from->len, index, 4);
+-    memcpy(c, full, 16);
+-    axis_wipe(full, sizeof full);
+-}
+-
+ static void end_cookie(axis_dpeer *p) {
+     axis_wipe(p->cookie, sizeof p->cookie);
+     p->cookie_ns = 0;
+@@ -155,7 +141,7 @@
+ 
+ // Missing cookies carry independent padding covered by the outer pair proof.
+ static int put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now) {
+-    if (p->cookie_ns && now - p->cookie_ns < AXIS_COOKIE_SECRET_LIFE_NS) mac16(msg + mac2_off, p->cookie, 16, msg, mac2_off);
++    if (p->cookie_ns && now - p->cookie_ns < AXIS_COOKIE_SECRET_LIFE_NS) axis_mac16(msg + mac2_off, p->cookie, 16, msg, mac2_off, NULL, 0);
+     else return axis_randombytes(msg + mac2_off, 16);
+     return 0;
+ }
+@@ -213,11 +199,8 @@
+ 
+ // MAC the body and mac2. COOKIE has no mac2 and carries its own trailing tag.
+ static void proof(uint8_t out[16], const uint8_t key[32], const uint8_t *m, size_t off) {
+-    uint8_t full[32];
+     size_t tail = m[0] == AXIS_MSG_COOKIE ? 0 : 16;
+-    axis_hmac(full, key, 32, m, off, m + off + 16, tail);
+-    memcpy(out, full, 16);
+-    axis_wipe(full, sizeof full);
++    axis_mac16(out, key, 32, m, off, m + off + 16, tail);
+ }
+ 
+ static int admitted(const axis_dpeer *p, const uint8_t *m, size_t off) {
+@@ -240,7 +223,7 @@
+ // Restore the inner MAC for the existing transcript and cookie routines.
+ static void inner(uint8_t *m, const uint8_t *wire, size_t len, size_t off, const uint8_t key[32]) {
+     memcpy(m, wire, len);
+-    mac16(m + off, key, 32, wire, off);
++    axis_mac16(m + off, key, 32, wire, off, NULL, 0);
+ }
+ 
+ static void challenge_key(uint8_t k[32], const uint8_t direction[32], const uint8_t salt[32]) {
+@@ -257,8 +240,8 @@
+     uint8_t c[16], m2[16];
+     rotate_cookie_secret(d, now);
+     if (!d->cookie_secret_ns) return 0;
+-    cookie_for(d, c, from, msg + 4);
+-    mac16(m2, c, 16, msg, mac2_off);
++    axis_mac16(c, d->cookie_secret, 32, from->b, from->len, msg + 4, 4);
++    axis_mac16(m2, c, 16, msg, mac2_off, NULL, 0);
+     int valid = !axis_ct_compare(m2, msg + mac2_off, 16);
+     axis_wipe(m2, sizeof m2);
+     if (valid) { axis_wipe(c, sizeof c); return 1; }
+@@ -406,18 +389,18 @@
+     if (slot == d->maxpeers) return NULL;
+     axis_dpeer *p = &d->peers[slot];
+     memset(p, 0, sizeof *p);
+-    if (axis_peer_init(&p->hs, &d->id, pub, psk)) { axis_wipe(p, sizeof *p); p->removed = 1; return NULL; }
++    if (axis_peer_init(&p->hs, &d->id, pub, psk)) goto fail;
+     admission_key(p->ingress, psk, pub, d->id.pub);
+     admission_key(p->egress, psk, d->id.pub, pub);
+-    if (expand_filter(&p->filter, p->ingress)) {
+-        axis_wipe(p, sizeof *p);
+-        p->removed = 1;
+-        return NULL;
+-    }
++    if (expand_filter(&p->filter, p->ingress)) goto fail;
+     p->first_biscuit = d->biscuits.next_no;
+     if (slot == d->npeers) d->npeers++;
+     if (ep) set_ep(p, ep);
+     return p;
++fail:
++    axis_wipe(p, sizeof *p);
++    p->removed = 1;
++    return NULL;
+ }
+ 
+ static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+--- a/core/src/handshake.c
++++ b/core/src/handshake.c
+@@ -20,14 +20,17 @@
+ static void mix(uint8_t ck[32], const void *in, size_t len) { axis_kdf(ck, NULL, NULL, ck, in, len); }
+ static void okey(uint8_t out[32], const uint8_t ck[32], const char *label) { axis_hmac(out, ck, 32, label, strlen(label), NULL, 0); }
+ 
+-static void mac16(uint8_t out[16], const uint8_t key[32], const uint8_t *m, size_t len) {
++void axis_mac16(uint8_t out[16], const uint8_t *key, size_t keylen,
++                const void *first, size_t first_len, const void *second, size_t second_len) {
+     uint8_t full[32];
+-    axis_hmac(full, key, 32, m, len, NULL, 0);
++    axis_hmac(full, key, keylen, first, first_len, second, second_len);
+     memcpy(out, full, 16);
++    axis_wipe(full, sizeof full);
+ }
++
+ static int mac1_ok(const uint8_t key[32], const uint8_t *m, size_t mac1_off) {
+     uint8_t t[16];
+-    mac16(t, key, m, mac1_off);
++    axis_mac16(t, key, 32, m, mac1_off, NULL, 0);
+     return !axis_ct_compare(t, m + mac1_off, 16);
+ }
+ 
+@@ -127,7 +130,7 @@
+     if (axis_mlkem_keypair(out + M1_EK, p->kem_sk)) { axis_peer_cancel(p); return AXIS_HS_ECRYPTO; }
+     memcpy(p->ck, p->ck0, 32);
+     mix(p->ck, out, AXIS_HS1_MAC1);
+-    mac16(out + AXIS_HS1_MAC1, p->mac1_key, out, AXIS_HS1_MAC1);
++    axis_mac16(out + AXIS_HS1_MAC1, p->mac1_key, 32, out, AXIS_HS1_MAC1, NULL, 0);
+     p->sidi = sidi, p->stage = 1;
+     return AXIS_HS_OK;
+ }
+@@ -172,7 +175,7 @@
+     axis_wipe(enc, sizeof enc);
+     axis_wipe(number, sizeof number);
+     axis_wipe(box, sizeof box);
+-    mac16(out + AXIS_HS2_MAC1, self->mac1_key, out, AXIS_HS2_MAC1);
++    axis_mac16(out + AXIS_HS2_MAC1, self->mac1_key, 32, out, AXIS_HS2_MAC1, NULL, 0);
+     rc = AXIS_HS_OK;
+ out:
+     axis_wipe(ck, 32), axis_wipe(ss, 32);
+@@ -208,7 +211,7 @@
+     memcpy(out + M3_BIS, m2 + M2_BIS, AXIS_BISCUIT_LEN);
+     conf_core(ck, out);
+     conf_final(k, out + M3_AUTH, ck, self->pub, p->psk);
+-    mac16(out + AXIS_HS3_MAC1, p->mac1_key, out, AXIS_HS3_MAC1);
++    axis_mac16(out + AXIS_HS3_MAC1, p->mac1_key, 32, out, AXIS_HS3_MAC1, NULL, 0);
+     okey(keys->tx, k, "i->r"), okey(keys->rx, k, "r->i");
+     keys->local_index = p->sidi, keys->remote_index = get32(m2 + M2_SIDR);
+     axis_peer_cancel(p);

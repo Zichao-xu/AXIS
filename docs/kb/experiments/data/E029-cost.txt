@@ -1,0 +1,6 @@
+run=1 payload=4 n=20000 wrap_us=2.592 verify_us=2.565
+run=1 payload=1176 n=20000 wrap_us=3.787 verify_us=3.739
+run=2 payload=4 n=20000 wrap_us=2.537 verify_us=2.530
+run=2 payload=1176 n=20000 wrap_us=3.718 verify_us=3.719
+run=3 payload=4 n=20000 wrap_us=2.527 verify_us=2.518
+run=3 payload=1176 n=20000 wrap_us=3.710 verify_us=3.728

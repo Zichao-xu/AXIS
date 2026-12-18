@@ -1,0 +1,11 @@
+slot-wipe=zero durable-duplicate=drop lagged-write=accept unseen-serial=accept
+tamper=480 wrong-key=drop bare=drop duplicate=drop MAC-only-repeat=accept redirected-first=accept rollback=accept ahead=accept guarded-old=drop
+rtt flow n | D008, MAC-only, clock, guarded(+5,0,-5 ms). Range and paired wins incl ties
+10 one 1000 | 35..44 1000 | 35..44 1000 | 35..44 1000 | 35..44 1000 | 40..49 500 | 45..54 0
+10 both 1000 | 35..44 1000 | 35..44 1000 | 35..44 1000 | 35..44 1000 | 40..49 500 | 45..54 0
+10 cold 1 | 35..35 1 | 35..35 1 | 35..35 1 | 35..35 1 | 45..45 0 | 45..45 0
+10 burst 370 | 35..284 370 | 35..284 370 | 35..284 370 | 35..284 370 | 40..289 315 | 45..294 260
+100 one 1000 | 350..359 1000 | 350..359 1000 | 350..359 1000 | 350..359 1000 | 355..364 500 | 360..369 0
+100 both 1000 | 350..359 1000 | 350..359 1000 | 350..359 1000 | 350..359 1000 | 355..364 500 | 360..369 0
+100 cold 1 | 350..350 1 | 350..350 1 | 350..350 1 | 350..350 1 | 360..360 0 | 360..360 0
+100 burst 370 | 350..669 370 | 350..669 370 | 350..669 370 | 350..669 370 | 355..674 340 | 360..679 310

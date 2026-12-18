@@ -1,0 +1,542 @@
+diff --git a/core/src/device.c b/core/src/device.c
+index 015bd17..f99e379 100644
+--- a/core/src/device.c
++++ b/core/src/device.c
+@@ -48,6 +48,7 @@ static void mac16(uint8_t out[16], const uint8_t *key, size_t keylen, const uint
+     uint8_t full[32];
+     axis_hmac(full, key, keylen, m, len, NULL, 0);
+     memcpy(out, full, 16);
++    axis_wipe(full, sizeof full);
+ }
+ 
+ static int alive(const axis_slot *s, uint64_t now) { return s && now - s->born_ns < AXIS_REJECT_AFTER_TIME_NS; }
+@@ -109,9 +110,7 @@ static axis_slot *slot_of(axis_keypair *kp) { return (axis_slot *)((char *)kp -
+ 
+ static void token_of(const axis_device *d, uint32_t idx, uint8_t t[16]) {
+     uint8_t m[4] = {(uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)(idx >> 16), (uint8_t)(idx >> 24)};
+-    uint8_t full[32];
+-    axis_hmac(full, d->reset_key, 32, m, 4, NULL, 0);
+-    memcpy(t, full, 16);
++    mac16(t, d->reset_key, 32, m, sizeof m);
+ }
+ 
+ // a control frame sealed under s on lane 0: payload = 0 || kind || body
+@@ -148,15 +147,92 @@ static void put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now)
+     else memset(msg + mac2_off, 0, 16);
+ }
+ 
+-static int mac1_ok(const axis_device *d, const uint8_t *msg, size_t mac1_off) {
+-    uint8_t m[16];
+-    mac16(m, d->id.mac1_key, 32, msg, mac1_off);
+-    return !axis_ct_compare(m, msg + mac1_off, 16);
++// E039. Scalar E034 filter, one precomputed receive key per peer.
++#if defined(__aarch64__) || defined(_M_ARM64)
++#define block_key aes_v8_set_encrypt_key
++#define block_encrypt aes_v8_encrypt
++#else
++#define block_key axis_aesni_set_encrypt_key
++#define block_encrypt axis_aesni_encrypt
++#endif
++extern int block_key(const unsigned char *, int, void *);
++extern void block_encrypt(const unsigned char *, unsigned char *, const void *);
++
++static void admission_key(uint8_t out[32], const uint8_t pair[32], const uint8_t src[32], const uint8_t dst[32]) {
++    static const char domain[] = "AXIS E039 admission";
++    uint8_t ids[64];
++    memcpy(ids, src, 32);
++    memcpy(ids + 32, dst, 32);
++    axis_hmac(out, pair, 32, domain, sizeof domain - 1, ids, sizeof ids);
++}
++
++static int expand_filter(axis_filter_key *f, const uint8_t key[32]) {
++    static const char label[] = "AXIS E039 filter";
++    uint8_t secret[32];
++    axis_hmac(secret, key, 32, label, sizeof label - 1, NULL, 0);
++    int rc = block_key(secret, 256, f);
++    axis_wipe(secret, sizeof secret);
++    return rc;
++}
++
++static void hint(uint8_t out[8], const axis_filter_key *f, const uint8_t mac[16]) {
++    uint8_t block[16];
++    block_encrypt(mac, block, f);
++    memcpy(out, block, 8);
++    axis_wipe(block, sizeof block);
++}
++
++static axis_dpeer *candidate(axis_device *d, const uint8_t *hello) {
++    axis_dpeer *found = NULL;
++    size_t matches = 0;
++    for (size_t i = 0; i < d->npeers; i++) {
++        axis_dpeer *p = &d->peers[i];
++        if (p->removed) continue;
++        uint8_t expected[8];
++        hint(expected, &p->filter, hello + AXIS_HS1_MAC1);
++        if (!axis_ct_compare(expected, hello + AXIS_HS1_LEN - 8, 8)) {
++            found = p;
++            matches++;
++        }
++    }
++    return matches == 1 ? found : NULL;
++}
++
++// MAC the body and mac2. COOKIE has no mac2 and carries its own trailing tag.
++static void proof(uint8_t out[16], const uint8_t key[32], const uint8_t *m, size_t off) {
++    uint8_t full[32];
++    size_t tail = m[0] == AXIS_MSG_COOKIE ? 0 : 16;
++    axis_hmac(full, key, 32, m, off, m + off + 16, tail);
++    memcpy(out, full, 16);
++    axis_wipe(full, sizeof full);
++}
++
++static int admitted(const axis_dpeer *p, const uint8_t *m, size_t off) {
++    uint8_t tag[16];
++    if (!p || p->removed) return 0;
++    proof(tag, p->ingress, m, off);
++    return !axis_ct_compare(tag, m + off, 16);
++}
++
++static void protect_request(axis_dpeer *p, axis_out *out) {
++    uint8_t *m = out->msg;
++    proof(m + p->last_mac1, p->egress, m, p->last_mac1);
++    if (m[0] != AXIS_MSG_HELLO) return;
++    axis_filter_key f;
++    if (expand_filter(&f, p->egress)) out->len = 0;
++    else hint(m + AXIS_HS1_LEN - 8, &f, m + AXIS_HS1_MAC1);
++    axis_wipe(&f, sizeof f);
++}
++
++// Restore the inner MAC for the existing transcript and cookie routines.
++static void inner(uint8_t *m, const uint8_t *wire, size_t len, size_t off, const uint8_t key[32]) {
++    memcpy(m, wire, len);
++    mac16(m + off, key, 32, wire, off);
+ }
+ 
+ // Under load, a handshake message must carry mac2 for its source; otherwise answer with a
+ // cookie and do no asymmetric work. Returns 1 if the message may proceed.
+-static int cookie_gate(axis_device *d, uint64_t now, int under_load, const uint8_t *msg, size_t mac1_off,
++static int cookie_gate(axis_device *d, uint64_t now, int under_load, axis_dpeer *p, const uint8_t *msg, size_t mac1_off,
+                        const axis_endpoint *from, axis_out *out) {
+     if (!under_load) return 1;
+     size_t mac2_off = mac1_off + 16;
+@@ -176,6 +252,7 @@ static int cookie_gate(axis_device *d, uint64_t now, int under_load, const uint8
+     axis_aead_init(&a, d->cookie_key);
+     axis_aead_seal(&a, n, msg + mac1_off, 16, r + 16, c, 16, r + 32); // AD = their mac1
+     axis_aead_wipe(&a);
++    proof(r + AXIS_COOKIE_LEN - 16, p->egress, r, AXIS_COOKIE_LEN - 16);
+     out->to = *from, out->len = AXIS_COOKIE_LEN, out->peer = NULL;
+     d->stat_cookies_sent++;
+     return 0;
+@@ -220,11 +297,10 @@ static void cancel_pending(axis_device *d, axis_dpeer *p) {
+     axis_peer_cancel(&p->hs);
+ }
+ 
+-static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1, uint64_t now) {
++static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1) {
+     memcpy(p->last_msg, m, len);
+     p->last_len = len, p->last_mac1 = mac1;
+     memcpy(p->sent_mac1, m + mac1, 16);
+-    p->last_sent_ns = now;
+ }
+ 
+ static void resend(axis_dpeer *p, uint64_t now, axis_out *out) { // last msg1 / msg3, mac2 refreshed
+@@ -232,6 +308,7 @@ static void resend(axis_dpeer *p, uint64_t now, axis_out *out) { // last msg1 /
+     memcpy(out->msg, p->last_msg, p->last_len);
+     out->to = *dest(p), out->len = p->last_len, out->peer = p;
+     p->last_sent_ns = now;
++    protect_request(p, out);
+ }
+ 
+ static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
+@@ -243,11 +320,9 @@ static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out)
+     uint8_t m[AXIS_HS1_LEN];
+     if (axis_hs1_create(&p->hs, idx, m)) return;
+     ix_put(d, idx, IX_PENDING, p);
+-    put_mac2(p, m, AXIS_HS1_MAC1 + 16, now);
+-    remember(p, m, AXIS_HS1_LEN, AXIS_HS1_MAC1, now);
++    remember(p, m, AXIS_HS1_LEN, AXIS_HS1_MAC1);
+     if (!p->attempt_start_ns) p->attempt_start_ns = now ? now : 1;
+-    memcpy(out->msg, m, AXIS_HS1_LEN);
+-    out->to = *dest(p), out->len = AXIS_HS1_LEN, out->peer = p;
++    resend(p, now, out);
+ }
+ 
+ // the responder's confirmation: an empty data packet under the new key
+@@ -309,6 +384,14 @@ axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const ui
+     axis_dpeer *p = &d->peers[slot];
+     memset(p, 0, sizeof *p);
+     if (axis_peer_init(&p->hs, &d->id, pub, psk)) { axis_wipe(p, sizeof *p); p->removed = 1; return NULL; }
++    admission_key(p->ingress, psk, pub, d->id.pub);
++    admission_key(p->egress, psk, d->id.pub, pub);
++    if (expand_filter(&p->filter, p->ingress)) {
++        axis_wipe(p, sizeof *p);
++        p->removed = 1;
++        return NULL;
++    }
++    p->first_biscuit = d->biscuits.next_no;
+     if (slot == d->npeers) d->npeers++;
+     axis_hash(p->cookie_key, "cookie--", 8, pub, 32);
+     if (ep) set_ep(p, ep);
+@@ -323,10 +406,18 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
+     int t = axis_msg_type(msg, len);
+     *rc = AXIS_HS_EFORMAT;
+     if (t == AXIS_MSG_HELLO) { // stateless: answer with a biscuit, remember nothing
+-        if (!mac1_ok(d, msg, AXIS_HS1_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
+-        if (!cookie_gate(d, now, under_load, msg, AXIS_HS1_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
++        axis_dpeer *p = candidate(d, msg);
++        if (!admitted(p, msg, AXIS_HS1_MAC1)) {
++            d->stat_rejected++;
++            return *rc = AXIS_HS_EMAC1, NULL;
++        }
++        uint8_t m1[AXIS_HS1_LEN];
++        inner(m1, msg, len, AXIS_HS1_MAC1, d->id.mac1_key);
++        if (!cookie_gate(d, now, under_load, p, m1, AXIS_HS1_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
+         axis_biscuits_rotate(&d->biscuits, now);
+-        if ((*rc = axis_hs2_create(&d->id, &d->biscuits, ix_new(d), msg, len, out->msg))) return NULL;
++        *rc = axis_hs2_create(&d->id, &d->biscuits, p - d->peers, ix_new(d), m1, len, out->msg);
++        if (*rc) return NULL;
++        proof(out->msg + AXIS_HS2_MAC1, p->egress, out->msg, AXIS_HS2_MAC1);
+         out->to = *from, out->len = AXIS_HS2_LEN, out->peer = NULL;
+         return NULL;
+     }
+@@ -335,50 +426,52 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
+         if (!e || e->kind != IX_PENDING) return *rc = AXIS_HS_ESTATE, NULL;
+         axis_dpeer *p = e->ptr;
+         axis_session_keys k;
+-        uint8_t m3[AXIS_HS3_LEN];
+-        if ((*rc = axis_hs2_consume(&d->id, &p->hs, msg, len, m3, &k))) return NULL;
++        if (!admitted(p, msg, AXIS_HS2_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
++        uint8_t m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
++        inner(m2, msg, len, AXIS_HS2_MAC1, p->hs.mac1_key);
++        if ((*rc = axis_hs2_consume(&d->id, &p->hs, m2, len, m3, &k))) return NULL;
+         ix_del(d, k.local_index);
+         axis_slot *s = install(d, p, &k, now, 1);
+         axis_wipe(&k, sizeof k);
+         if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
+         p->next = s, p->conf_pending = 1;
+-        put_mac2(p, m3, AXIS_HS3_MAC1 + 16, now);
+-        remember(p, m3, AXIS_HS3_LEN, AXIS_HS3_MAC1, now);
+-        memcpy(out->msg, m3, AXIS_HS3_LEN);
+-        out->to = *dest(p), out->len = AXIS_HS3_LEN, out->peer = p;
+-        return NULL; // msg2 is not authenticated: nothing about the peer is confirmed yet
++        remember(p, m3, AXIS_HS3_LEN, AXIS_HS3_MAC1);
++        resend(p, now, out);
++        return NULL; // Still require session key confirmation.
+     }
+     if (t == AXIS_MSG_CONF) {
+-        if (!mac1_ok(d, msg, AXIS_HS3_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
+-        uint64_t no;
+-        axis_hs3_biscuit_no(msg, len, &no);
+-        if (!axis_replay_check(&d->biscuit_seen, no)) { // a retransmission of an accepted msg3: confirm again without repeating the handshake
+-            axis_index_entry *e = ix_find(d, le32(msg + 8));
+-            axis_slot *s = e && e->kind == IX_SLOT ? e->ptr : NULL;
+-            if (s && s->kp.remote_index == le32(msg + 4) && alive(s, now)) confirm(s, from, out);
+-            return *rc = AXIS_HS_EREPLAY, NULL;
+-        }
+-        if (!cookie_gate(d, now, under_load, msg, AXIS_HS3_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
++        uint8_t m3[AXIS_HS3_LEN];
++        inner(m3, msg, len, AXIS_HS3_MAC1, d->id.mac1_key);
+         axis_hs3 r;
+-        if ((*rc = axis_hs3_open(&d->id, &d->biscuits, msg, len, &r))) return NULL;
+-        axis_dpeer *p = NULL;
+-        axis_session_keys k;
+-        // Try all configured pairs after the cookie and sealed-state checks.
+-        for (size_t i = 0; i < d->npeers; i++) {
+-            axis_dpeer *candidate = &d->peers[i];
+-            if (candidate->removed) continue;
+-            if (!axis_hs3_finish(&candidate->hs, &r, &k)) p = candidate;
+-        }
++        if ((*rc = axis_hs3_open(&d->id, &d->biscuits, m3, len, &r))) return NULL;
++        axis_session_keys k = {0};
++        uint64_t no = r.biscuit_no;
++        axis_dpeer *p = r.slot < d->npeers ? &d->peers[r.slot] : NULL;
++        int ok = p && no >= p->first_biscuit && admitted(p, msg, AXIS_HS3_MAC1) &&
++                 !axis_hs3_finish(&p->hs, &r, &k);
+         axis_wipe(&r, sizeof r);
+-        if (!p || ix_find(d, k.local_index)) {
++        if (!ok) {
+             axis_wipe(&k, sizeof k);
+             d->stat_rejected++;
+             return *rc = AXIS_HS_EAUTH, NULL;
+         }
+-        axis_replay_commit(&d->biscuit_seen, no);
++        axis_index_entry *e = ix_find(d, k.local_index);
++        if (!axis_replay_check(&d->biscuit_seen, no)) {
++            axis_slot *s = e && e->kind == IX_SLOT ? e->ptr : NULL;
++            if (s && s->peer == p && !s->we_initiated && s->accepted_no == no &&
++                s->kp.remote_index == k.remote_index && alive(s, now)) confirm(s, from, out);
++            axis_wipe(&k, sizeof k);
++            return *rc = AXIS_HS_EREPLAY, NULL;
++        }
++        if (e || !cookie_gate(d, now, under_load, p, m3, AXIS_HS3_MAC1, from, out)) {
++            axis_wipe(&k, sizeof k);
++            return *rc = e ? AXIS_HS_ESTATE : AXIS_HS_ECOOKIE, NULL;
++        }
+         axis_slot *s = install(d, p, &k, now, 0);
+         axis_wipe(&k, sizeof k);
+         if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
++        s->accepted_no = no;
++        axis_replay_commit(&d->biscuit_seen, no);
+         p->prev = p->cur, p->cur = s, p->token_due = 1; // the initiator proved it holds the key
+         set_ep(p, from);                                // authenticated
+         confirm(s, from, out);
+@@ -404,11 +497,12 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
+         }
+         return *rc = AXIS_HS_ESTATE, NULL;
+     }
+-    if (t == AXIS_MSG_COOKIE) { // unauthenticated by design: changes nothing but our next mac2
++    if (t == AXIS_MSG_COOKIE) { // pair-confirmed cookie updates only our next mac2
+         axis_index_entry *e = ix_find(d, le32(msg + 4));
+         if (!e) return *rc = AXIS_HS_ESTATE, NULL;
+         axis_dpeer *p = e->kind == IX_PENDING ? (axis_dpeer *)e->ptr : e->kind == IX_SLOT ? ((axis_slot *)e->ptr)->peer : NULL;
+         if (!p || (e->kind == IX_SLOT && !(p->conf_pending && p->next == e->ptr))) return *rc = AXIS_HS_ESTATE, NULL;
++        if (!admitted(p, msg, AXIS_COOKIE_LEN - 16)) return *rc = AXIS_HS_EMAC1, NULL;
+         uint64_t n = 0;
+         for (int i = 7; i >= 0; i--) n = n << 8 | msg[8 + i];
+         uint8_t c[16];
+diff --git a/core/src/handshake.c b/core/src/handshake.c
+index 4bddb4b..a304c33 100644
+--- a/core/src/handshake.c
++++ b/core/src/handshake.c
+@@ -1,16 +1,16 @@
+-// AXIS v3. See docs/spec/axis-v3.md and formal/axis_v3.pvm.
++// E039 inner handshake. Only the device layer adds and checks pair admission.
+ #include <string.h>
+ 
+ #include "axis/aead.h"
+ #include "axis/handshake.h"
+ 
+-static const char CONSTRUCTION[] = "AXIS v3 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
++static const char CONSTRUCTION[] = "AXIS E039 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
+ static const char LABEL_MAC1[] = "mac1----";
+ 
+ // message offsets
+ enum { M1_SIDI = 4, M1_EK = 8 };
+ enum { M2_SIDR = 4, M2_SIDI = 8, M2_CT = 12, M2_BIS = 1100 };
+-enum { M3_SIDI = 4, M3_SIDR = 8, M3_BIS = 12, M3_AUTH = 68 };
++enum { M3_SIDI = 4, M3_SIDR = 8, M3_BIS = 12, M3_AUTH = 76 };
+ 
+ static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
+ static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+@@ -122,11 +122,12 @@ int axis_hs1_create(axis_peer *p, uint32_t sidi, uint8_t out[AXIS_HS1_LEN]) {
+     return AXIS_HS_OK;
+ }
+ 
+-int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint32_t sidr, const uint8_t *m1, size_t len,
++int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint64_t slot, uint32_t sidr, const uint8_t *m1, size_t len,
+                     uint8_t out[AXIS_HS2_LEN]) {
+     if (axis_msg_type(m1, len) != AXIS_MSG_HELLO) return AXIS_HS_EFORMAT;
+     if (!mac1_ok(self->mac1_key, m1, AXIS_HS1_MAC1)) return AXIS_HS_EMAC1;
+     uint8_t ck[32], ss[32];
++    if (b->next_no == UINT64_MAX) return AXIS_HS_ESTATE;
+     uint64_t no = b->next_no++;
+     memset(out, 0, AXIS_HS2_LEN);
+     header(out, AXIS_MSG_RESP);
+@@ -138,8 +139,12 @@ int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint32_t sidr,
+     mix(ck, m1, AXIS_HS1_MAC1);
+     mix(ck, out, M2_BIS);
+     mix(ck, ss, 32);
+-    put64(out + M2_BIS, no); // biscuit: number (also the AEAD nonce) || AEAD(ck3), AD = sidr || sidi
+-    seal(b->key[0], no, out + M2_SIDR, 8, out + M2_BIS + 8, ck, 32);
++    put64(out + M2_BIS, no);
++    uint8_t box[40];
++    memcpy(box, ck, 32);
++    put64(box + 32, slot);
++    seal(b->key[0], no, out + M2_SIDR, 8, out + M2_BIS + 8, box, sizeof box);
++    axis_wipe(box, sizeof box);
+     mac16(out + AXIS_HS2_MAC1, self->mac1_key, out, AXIS_HS2_MAC1);
+     rc = AXIS_HS_OK;
+ out:
+@@ -186,12 +191,6 @@ out:
+     return rc;
+ }
+ 
+-int axis_hs3_biscuit_no(const uint8_t *m3, size_t len, uint64_t *no) {
+-    if (axis_msg_type(m3, len) != AXIS_MSG_CONF) return AXIS_HS_EFORMAT;
+-    *no = get64(m3 + M3_BIS);
+-    return AXIS_HS_OK;
+-}
+-
+ int axis_hs3_open(const axis_identity *self, const axis_biscuits *b, const uint8_t *m3, size_t len, axis_hs3 *r) {
+     if (axis_msg_type(m3, len) != AXIS_MSG_CONF) return AXIS_HS_EFORMAT;
+     if (!mac1_ok(self->mac1_key, m3, AXIS_HS3_MAC1)) return AXIS_HS_EMAC1;
+@@ -200,7 +199,11 @@ int axis_hs3_open(const axis_identity *self, const axis_biscuits *b, const uint8
+     r->biscuit_no = get64(m3 + M3_BIS);
+     memcpy(ad, m3 + M3_SIDR, 4), memcpy(ad + 4, m3 + M3_SIDI, 4); // same AD as at seal: sidr || sidi
+     for (int i = 0; i < 2; i++) {
+-        if (open_(b->key[i], r->biscuit_no, ad, 8, r->ck, m3 + M3_BIS + 8, 32)) continue;
++        uint8_t box[40];
++        int bad = open_(b->key[i], r->biscuit_no, ad, 8, box, m3 + M3_BIS + 8, sizeof box);
++        if (!bad) { memcpy(r->ck, box, 32); r->slot = get64(box + 32); }
++        axis_wipe(box, sizeof box);
++        if (bad) continue;
+         conf_core(r->ck, m3);
+         r->sidi = get32(m3 + M3_SIDI), r->sidr = get32(m3 + M3_SIDR);
+         memcpy(r->auth, m3 + M3_AUTH, sizeof r->auth);
+diff --git a/core/include/axis/dataplane.h b/core/include/axis/dataplane.h
+index d2c3ddc..3a2fed6 100644
+--- a/core/include/axis/dataplane.h
++++ b/core/include/axis/dataplane.h
+@@ -17,7 +17,7 @@
+ 
+ #include "axis/aead.h"
+ 
+-#define AXIS_PROTOCOL_VERSION 3 // byte 1 of every message
++#define AXIS_PROTOCOL_VERSION 239 // byte 1 of every message
+ #define AXIS_MSG_DATA 4
+ #define AXIS_HDR_LEN 16
+ #define AXIS_OVERHEAD (AXIS_HDR_LEN + AXIS_TAG_LEN)
+diff --git a/core/include/axis/device.h b/core/include/axis/device.h
+index 912e89e..6abccd2 100644
+--- a/core/include/axis/device.h
++++ b/core/include/axis/device.h
+@@ -50,12 +50,17 @@ typedef struct {
+     axis_dpeer *peer;
+     uint64_t born_ns;
+     int in_use, we_initiated, have_token;
++    uint64_t accepted_no;
+     uint8_t peer_token[16]; // the peer's reset token for this session (D008)
+     uint8_t key_tx[32], key_rx[32]; // the session keys, kept only when the device exports them (D011)
+ } axis_slot;
+ 
++typedef struct { uint32_t rk[60]; int rounds; } axis_filter_key;
+ struct axis_dpeer {
+     int removed; // vacant stable slot, never compact live peers
++    uint64_t first_biscuit;
++    uint8_t ingress[32], egress[32];
++    axis_filter_key filter;
+     axis_peer hs; // handshake config and the initiator's in-flight state
+     axis_endpoint ep;
+     int have_ep, ep_evicted; // a failed path was forgotten, unlike a new untracked address
+diff --git a/core/include/axis/handshake.h b/core/include/axis/handshake.h
+index a3decc2..334a938 100644
+--- a/core/include/axis/handshake.h
++++ b/core/include/axis/handshake.h
+@@ -1,7 +1,7 @@
+ // AXIS handshake (D005, primitives per D003): KEM first, three messages, stateless responder.
+-//   msg1 I->R  hello: ephemeral ML-KEM-768 public key only                       1224 bytes
+-//   msg2 R->I  resp:  ML-KEM ciphertext and biscuit                            1188 bytes
+-//   msg3 I->R  conf:  biscuit and per-pair authenticator                        132 bytes
++//   msg1 I->R  hello: ephemeral ML-KEM-768 key plus hint                         1232 bytes
++//   msg2 R->I  resp:  ML-KEM ciphertext and biscuit                            1196 bytes
++//   msg3 I->R  conf:  biscuit and per-pair authenticator                        140 bytes
+ // then R's first data packet (possibly empty) confirms R to I. Every message fits the IPv6
+ // minimum MTU (1232 bytes of UDP payload). One chaining key absorbs every message and
+ // secret; replay protection uses biscuit numbers, no clocks.
+@@ -19,15 +19,15 @@
+ #define AXIS_MSG_COOKIE 3
+ #define AXIS_MSG_CONF 5
+ #define AXIS_MSG_RESET 6 // D008: type || version || 0 0 || receiver index || token (16)
+-#define AXIS_HS1_LEN 1224
+-#define AXIS_HS2_LEN 1188
+-#define AXIS_HS3_LEN 132
+-#define AXIS_COOKIE_LEN 48
++#define AXIS_HS1_LEN 1232
++#define AXIS_HS2_LEN 1196
++#define AXIS_HS3_LEN 140
++#define AXIS_COOKIE_LEN 64
+ #define AXIS_RESET_LEN 24
+-#define AXIS_BISCUIT_LEN 56
++#define AXIS_BISCUIT_LEN 64
+ #define AXIS_HS1_MAC1 1192 // mac1 / mac2 offsets (each 16 bytes; mac2 = mac1 + 16)
+-#define AXIS_HS2_MAC1 1156
+-#define AXIS_HS3_MAC1 100
++#define AXIS_HS2_MAC1 1164
++#define AXIS_HS3_MAC1 108
+ #define AXIS_HS_MAX_LEN AXIS_HS1_LEN
+ #define AXIS_BISCUIT_KEY_LIFE_NS (120ULL * 1000000000ULL)
+ 
+@@ -67,7 +67,7 @@ typedef struct {
+ // Opened biscuit pending peer authentication. Caller must wipe after trying peers.
+ typedef struct {
+     uint32_t sidi, sidr;
+-    uint64_t biscuit_no;
++    uint64_t biscuit_no, slot;
+     uint8_t ck[32], auth[32];
+ } axis_hs3;
+ 
+@@ -84,16 +84,14 @@ void axis_biscuits_rotate(axis_biscuits *b, uint64_t now_ns);
+ // Initiator: msg1. Keeps its state in p (stage 1).
+ int axis_hs1_create(axis_peer *p, uint32_t sidi, uint8_t out[AXIS_HS1_LEN]);
+ // Responder: msg2 for a msg1, keeping no state (it goes into the biscuit). Checks mac1.
+-int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint32_t sidr, const uint8_t *msg1, size_t len,
++int axis_hs2_create(const axis_identity *self, axis_biscuits *b, uint64_t slot, uint32_t sidr, const uint8_t *msg1, size_t len,
+                     uint8_t out[AXIS_HS2_LEN]);
+ // Initiator: consumes msg2, produces msg3 and the session keys; clears the stage.
+ int axis_hs2_consume(const axis_identity *self, axis_peer *p, const uint8_t *msg2, size_t len, uint8_t out[AXIS_HS3_LEN],
+                      axis_session_keys *keys);
+-// Responder: biscuit number of a msg3 (for the replay check before peer authentication).
+-int axis_hs3_biscuit_no(const uint8_t *msg3, size_t len, uint64_t *no);
+ // Responder: opens the biscuit (checks mac1).
+ int axis_hs3_open(const axis_identity *self, const axis_biscuits *b, const uint8_t *msg3, size_t len, axis_hs3 *r);
+-// Check one configured peer. Failure leaves keys untouched. Wipe r after the search.
++// Check one configured peer. Failure leaves keys untouched. Wipe r after verification.
+ int axis_hs3_finish(const axis_peer *p, const axis_hs3 *r, axis_session_keys *keys);
+ 
+ // Message type of a received datagram, or -1.
+diff --git a/core/tools/axis-tun.c b/core/tools/axis-tun.c
+index 7c02397..bf10b56 100644
+--- a/core/tools/axis-tun.c
++++ b/core/tools/axis-tun.c
+@@ -709,7 +709,7 @@ static uint64_t handshake_capacity(void) {
+         axis_hs3 h;
+         axis_hs1_create(&pa, (uint32_t)i + 1, m1);
+         uint64_t t0 = pipe_ns();
+-        axis_hs2_create(&b, &bis, 7, m1, sizeof m1, m2);
++        axis_hs2_create(&b, &bis, 0, 7, m1, sizeof m1, m2);
+         uint64_t t1 = pipe_ns();
+         axis_hs2_consume(&a, &pa, m2, sizeof m2, m3, &k);
+         uint64_t t2 = pipe_ns();
+diff --git a/core/tests/test_hs.c b/core/tests/test_hs.c
+index ac9efe1..7a452b3 100644
+--- a/core/tests/test_hs.c
++++ b/core/tests/test_hs.c
+@@ -96,7 +96,7 @@ static int run3(int which, size_t pos, axis_session_keys *ki, axis_session_keys
+     int rc;
+     if ((rc = axis_hs1_create(&iR, 0x11111111, m1))) return rc;
+     if (which == 1) m1[pos] ^= 1, remac(m1, AXIS_HS1_MAC1);
+-    if ((rc = axis_hs2_create(&R, &B, 0x22222222, m1, sizeof m1, m2))) return rc;
++    if ((rc = axis_hs2_create(&R, &B, 0, 0x22222222, m1, sizeof m1, m2))) return rc;
+     if (which == 2) m2[pos] ^= 1, remac(m2, AXIS_HS2_MAC1);
+     if ((rc = axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, ki))) return rc;
+     if (which == 3) m3[pos] ^= 1, remac(m3, AXIS_HS3_MAC1);
+@@ -146,7 +146,7 @@ static void test_handshake(void) {
+     m1[1] = 2;
+     CHECK(axis_msg_type(m1, sizeof m1) == -1);
+     m1[1] = AXIS_HS_VERSION;
+-    CHECK(axis_hs2_create(&X, &B, 2, m1, sizeof m1, m2) == AXIS_HS_EMAC1);
++    CHECK(axis_hs2_create(&X, &B, 0, 2, m1, sizeof m1, m2) == AXIS_HS_EMAC1);
+     // Cover every byte before the two outer MACs, including reserved bytes.
+     const size_t bound[] = {AXIS_HS1_MAC1, AXIS_HS2_MAC1, AXIS_HS3_MAC1};
+     for (int m = 1; m <= 3; m++)
+@@ -158,7 +158,7 @@ static void test_handshake(void) {
+     pair(psk, psk);
+     uint8_t m3[AXIS_HS3_LEN];
+     axis_hs3 r;
+-    axis_hs1_create(&iR, 1, m1), axis_hs2_create(&R, &B, 2, m1, sizeof m1, m2), axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
++    axis_hs1_create(&iR, 1, m1), axis_hs2_create(&R, &B, 0, 2, m1, sizeof m1, m2), axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
+     axis_biscuits_rotate(&B, 1 + AXIS_BISCUIT_KEY_LIFE_NS);
+     CHECK(axis_hs3_open(&R, &B, m3, sizeof m3, &r) == 0);
+     axis_biscuits_rotate(&B, 1 + 2 * AXIS_BISCUIT_KEY_LIFE_NS);
+@@ -178,7 +178,7 @@ static void bench(void) {
+         double t0 = now_ms();
+         axis_hs1_create(&iR, 1, m1);
+         double t1 = now_ms();
+-        axis_hs2_create(&R, &B, 2, m1, sizeof m1, m2);
++        axis_hs2_create(&R, &B, 0, 2, m1, sizeof m1, m2);
+         double t2 = now_ms();
+         axis_hs2_consume(&I, &iR, m2, sizeof m2, m3, &ki);
+         double t3 = now_ms();
+diff --git a/core/tests/test_vectors.c b/core/tests/test_vectors.c
+index 529a6ba..b847d73 100644
+--- a/core/tests/test_vectors.c
++++ b/core/tests/test_vectors.c
+@@ -88,7 +88,7 @@ int main(int argc, char **argv) {
+     if (axis_hs1_create(&IR, sidi, m1)) return 1;
+     hex("msg1 (hello)", m1, sizeof m1);
+     ROLES("R ML-KEM-768 encapsulation coins (m, FIPS 203)");
+-    if (axis_hs2_create(&R, &bis, sidr, m1, sizeof m1, m2)) return 1;
++    if (axis_hs2_create(&R, &bis, 0, sidr, m1, sizeof m1, m2)) return 1;
+     hex("msg2 (resp)", m2, sizeof m2);
+     axis_session_keys ki, kr;
+     if (axis_hs2_consume(&I, &IR, m2, sizeof m2, m3, &ki)) return 1;

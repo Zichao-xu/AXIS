@@ -289,15 +289,16 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
     }
     if (!kc_xchg32(&kp->used, 1)) kc_os_event(k, AXIS_KIF_EV_KEY_USED, lidx, x->src, x->sport, NULL, 0); // key confirmation
     kc_add64(&p->rx_packets, 1);
-    // the peer's address follows lane 0 (spec 8.5: other lanes leave from ephemeral ports)
+    // Control frames can cross any path. Only lane-0 DATA may roam (§8.5).
     ep = kc_ep(x->src, x->sport);
-    if (x->lane == 0 && kc_ld64(&p->ep) != ep) {
+    if (x->lane == 0 && (!b.len || w[AXIS_HDR_LEN] != 0) && kc_ld64(&p->ep) != ep) {
         kc_st64(&p->ep, ep);
         kc_os_ep_changed(k, (int)(p - k->peer));
     }
     if (b.len == 0 || w[AXIS_HDR_LEN] == 0) { // keepalive or control frame: the service's
         kc_add64(&k->rx_frames, 1);
-        kc_os_event(k, AXIS_KIF_EV_FRAME, lidx, x->src, x->sport, w + AXIS_HDR_LEN, (uint32_t)b.len);
+        if (!x->lane || b.len)
+            kc_os_event(k, AXIS_KIF_EV_FRAME, lidx, x->src, x->sport, w + AXIS_HDR_LEN, (uint32_t)b.len);
         x->verdict = KC_RX_TAKEN;
         return;
     }

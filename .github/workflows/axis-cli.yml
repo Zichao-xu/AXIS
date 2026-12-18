@@ -9,7 +9,7 @@ on:
       - 'third_party/mlkem-native/**'
       - 'platform/kernel/**'
       - 'platform/linux/kmod/*.h'
-      - 'docs/spec/axis-v3-vectors.txt'
+      - 'docs/spec/axis-e047-vectors.txt'
       - '.github/test-client.sh'
       - '!**/*.md'
       - 'mesh/**'

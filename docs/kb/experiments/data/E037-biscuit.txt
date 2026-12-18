@@ -1,0 +1,68 @@
+macOS arm64 run 1
+n=1 C_scan_us=13.542 sealed_us=13.716 pairs=1 cookies=1 duplicate=1 flips=1120 sync_mock=0 failures=0
+n=16 C_scan_us=50.134 sealed_us=13.762 pairs=16 cookies=8 duplicate=16 flips=1120 sync_mock=16 failures=0
+n=64 C_scan_us=158.148 sealed_us=13.078 pairs=64 cookies=32 duplicate=64 flips=1120 sync_mock=0 failures=0
+n=512 C_scan_us=1210.406 sealed_us=13.963 pairs=512 cookies=256 duplicate=512 flips=1120 sync_mock=0 failures=0
+n=1024 C_scan_us=2749.125 sealed_us=14.109 pairs=1024 cookies=512 duplicate=1024 flips=1120 sync_mock=0 failures=0
+reorder remove readd_same rekey rotation expiry restart exhaustion failures=0
+macOS arm64 run 2
+n=1 C_scan_us=13.092 sealed_us=13.347 pairs=1 cookies=1 duplicate=1 flips=1120 sync_mock=0 failures=0
+n=16 C_scan_us=47.518 sealed_us=13.029 pairs=16 cookies=8 duplicate=16 flips=1120 sync_mock=16 failures=0
+n=64 C_scan_us=174.441 sealed_us=14.288 pairs=64 cookies=32 duplicate=64 flips=1120 sync_mock=0 failures=0
+n=512 C_scan_us=1196.781 sealed_us=13.084 pairs=512 cookies=256 duplicate=512 flips=1120 sync_mock=0 failures=0
+n=1024 C_scan_us=2382.125 sealed_us=12.595 pairs=1024 cookies=512 duplicate=1024 flips=1120 sync_mock=0 failures=0
+reorder remove readd_same rekey rotation expiry restart exhaustion failures=0
+macOS arm64 run 3
+n=1 C_scan_us=13.199 sealed_us=13.197 pairs=1 cookies=1 duplicate=1 flips=1120 sync_mock=0 failures=0
+n=16 C_scan_us=48.235 sealed_us=12.923 pairs=16 cookies=8 duplicate=16 flips=1120 sync_mock=16 failures=0
+n=64 C_scan_us=155.418 sealed_us=13.020 pairs=64 cookies=32 duplicate=64 flips=1120 sync_mock=0 failures=0
+n=512 C_scan_us=1197.844 sealed_us=12.879 pairs=512 cookies=256 duplicate=512 flips=1120 sync_mock=0 failures=0
+n=1024 C_scan_us=2398.250 sealed_us=13.312 pairs=1024 cookies=512 duplicate=1024 flips=1120 sync_mock=0 failures=0
+reorder remove readd_same rekey rotation expiry restart exhaustion failures=0
+ASan and UBSan
+n=1 C_scan_us=23.971 sealed_us=24.136 pairs=1 cookies=1 duplicate=1 flips=1120 sync_mock=0 failures=0
+n=16 C_scan_us=87.825 sealed_us=24.081 pairs=16 cookies=8 duplicate=16 flips=1120 sync_mock=16 failures=0
+n=64 C_scan_us=287.043 sealed_us=24.007 pairs=64 cookies=32 duplicate=64 flips=1120 sync_mock=0 failures=0
+n=512 C_scan_us=2123.938 sealed_us=23.883 pairs=512 cookies=256 duplicate=512 flips=1120 sync_mock=0 failures=0
+n=1024 C_scan_us=4464.750 sealed_us=24.404 pairs=1024 cookies=512 duplicate=1024 flips=1120 sync_mock=0 failures=0
+reorder remove readd_same rekey rotation expiry restart exhaustion failures=0
+Linux arm64 VM
+mode=C
+in 16 6400 6400
+out 16 6400 6400
+type=1 bytes=1232 16
+type=2 bytes=1196 16
+5 packets transmitted, 5 received, 0% packet loss, time 431ms
+5 packets transmitted, 5 received, 0% packet loss, time 429ms
+5 packets transmitted, 5 received, 0% packet loss, time 423ms
+5 packets transmitted, 5 received, 0% packet loss, time 428ms
+5 packets transmitted, 5 received, 0% packet loss, time 429ms
+5 packets transmitted, 5 received, 0% packet loss, time 425ms
+5 packets transmitted, 5 received, 0% packet loss, time 417ms
+5 packets transmitted, 5 received, 0% packet loss, time 433ms
+     20 conf rc=0 visits=1 finishes=1 bytes=140
+      4 del peer=15 rc=0
+ProVerif
+base
+RESULT not attacker(secretAB[]) is true.
+RESULT not attacker(secretBA[]) is true.
+forward_secrecy
+RESULT not attacker_p1(secretAB[]) is true.
+RESULT not attacker_p1(secretBA[]) is true.
+responder
+RESULT event(RespAccept(pkA,pkB,i,j,k)) ==> event(InitSent3(pkA,pkB,i,j,k)) is true.
+initiator
+RESULT event(InitComplete(pkA,pkB,i,j,k)) ==> event(RespAccept(pkA,pkB,i,j,k)) is true.
+early_data
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is true.
+stolen_state
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is false.
+broken_kem
+RESULT not attacker(secretAB[]) is false.
+RESULT not attacker(secretBA[]) is false.
+SEALED
+RESULT Observational equivalence is true.
+CLEAR
+RESULT Observational equivalence cannot be proved.

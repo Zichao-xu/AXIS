@@ -1,0 +1,44 @@
+macOS arm64 1
+n=16 B_us=2.255 C_us=2.286 predict_us=2.282 hits=16384/16384 miss_bad_us=2.289 known_bad_us=2.259 refresh_us=0.109 cold_us=2.284 cache_loss_ok=16 failures=0
+n=64 B_us=2.276 C_us=2.369 predict_us=2.293 hits=16384/16384 miss_bad_us=2.380 known_bad_us=2.257 refresh_us=0.104 cold_us=2.332 cache_loss_ok=64 failures=0
+n=512 B_us=2.346 C_us=3.456 predict_us=2.311 hits=16352/16384 miss_bad_us=3.424 known_bad_us=2.350 refresh_us=0.111 cold_us=3.420 cache_loss_ok=512 failures=0
+n=1024 B_us=2.389 C_us=4.795 predict_us=3.181 hits=16256/16384 miss_bad_us=10.484 known_bad_us=2.847 refresh_us=0.130 cold_us=5.052 cache_loss_ok=1024 failures=0
+flips=9856 transitions=warm,cold,wrong_slot,restart,cookie,loss,retry failures=0
+macOS arm64 2
+n=16 B_us=2.562 C_us=2.330 predict_us=2.272 hits=16384/16384 miss_bad_us=2.295 known_bad_us=2.260 refresh_us=0.109 cold_us=2.305 cache_loss_ok=16 failures=0
+n=64 B_us=2.253 C_us=2.394 predict_us=2.334 hits=16384/16384 miss_bad_us=2.375 known_bad_us=2.275 refresh_us=0.104 cold_us=2.384 cache_loss_ok=64 failures=0
+n=512 B_us=2.313 C_us=3.341 predict_us=2.296 hits=16352/16384 miss_bad_us=3.379 known_bad_us=2.323 refresh_us=0.109 cold_us=3.441 cache_loss_ok=512 failures=0
+n=1024 B_us=2.426 C_us=4.910 predict_us=2.447 hits=16336/16384 miss_bad_us=4.953 known_bad_us=2.490 refresh_us=0.116 cold_us=4.839 cache_loss_ok=1024 failures=0
+flips=9856 transitions=warm,cold,wrong_slot,restart,cookie,loss,retry failures=0
+macOS arm64 3
+n=16 B_us=2.263 C_us=2.280 predict_us=2.275 hits=16384/16384 miss_bad_us=2.320 known_bad_us=2.279 refresh_us=0.112 cold_us=2.336 cache_loss_ok=16 failures=0
+n=64 B_us=2.267 C_us=2.353 predict_us=2.236 hits=16384/16384 miss_bad_us=2.414 known_bad_us=2.277 refresh_us=0.106 cold_us=2.406 cache_loss_ok=64 failures=0
+n=512 B_us=2.366 C_us=3.403 predict_us=2.365 hits=16320/16384 miss_bad_us=3.487 known_bad_us=2.378 refresh_us=0.113 cold_us=3.478 cache_loss_ok=512 failures=0
+n=1024 B_us=2.430 C_us=4.933 predict_us=2.374 hits=16304/16384 miss_bad_us=4.842 known_bad_us=2.423 refresh_us=0.116 cold_us=4.886 cache_loss_ok=1024 failures=0
+flips=9856 transitions=warm,cold,wrong_slot,restart,cookie,loss,retry failures=0
+Fresh exchanges
+round=0 fresh=1024 fast=0 scan=1024 failures=0
+round=1 fresh=1024 fast=1018 scan=6 failures=0
+round=2 fresh=1024 fast=748 scan=276 failures=0
+round=3 fresh=1024 fast=0 scan=1024 failures=0
+round=4 fresh=1024 fast=1022 scan=2 failures=0
+flips=9856 transitions=warm,cold,wrong_slot,restart,cookie,loss,retry failures=0
+ASan UBSan
+n=16 B_us=5.092 C_us=5.226 predict_us=5.011 hits=16384/16384 miss_bad_us=5.361 known_bad_us=5.056 refresh_us=0.193 cold_us=5.127 cache_loss_ok=16 failures=0
+n=64 B_us=5.074 C_us=6.081 predict_us=5.028 hits=16384/16384 miss_bad_us=6.203 known_bad_us=4.986 refresh_us=0.194 cold_us=6.152 cache_loss_ok=64 failures=0
+n=512 B_us=5.089 C_us=14.168 predict_us=5.156 hits=16352/16384 miss_bad_us=16.816 known_bad_us=5.741 refresh_us=0.196 cold_us=14.232 cache_loss_ok=512 failures=0
+n=1024 B_us=5.262 C_us=23.354 predict_us=5.249 hits=16288/16384 miss_bad_us=23.458 known_bad_us=5.361 refresh_us=0.204 cold_us=23.576 cache_loss_ok=1024 failures=0
+flips=9856 transitions=warm,cold,wrong_slot,restart,cookie,loss,retry failures=0
+round=0 fresh=1024 fast=0 scan=1024 failures=0
+round=1 fresh=1024 fast=1022 scan=2 failures=0
+round=2 fresh=1024 fast=758 scan=266 failures=0
+round=3 fresh=1024 fast=0 scan=1024 failures=0
+round=4 fresh=1024 fast=1022 scan=2 failures=0
+flips=9856 transitions=warm,cold,wrong_slot,restart,cookie,loss,retry failures=0
+ProVerif
+case=1
+RESULT Observational equivalence is true.
+case=2
+RESULT Observational equivalence is true.
+case=3
+RESULT Observational equivalence cannot be proved.

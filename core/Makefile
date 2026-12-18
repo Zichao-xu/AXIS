@@ -100,13 +100,18 @@ $(OUT)/x86/test_vectors: $(SRC) $(ASM_X86) tests/test_vectors.c
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) -DAXIS_TEST_RNG $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_vectors.c
 
-test: $(TESTS)
+$(OUT)/test_roam: tests/test_roam.c $(NATIVE)
+	$(CC) $(CFLAGS) -Itests/host $(INC) -pthread -MMD -MP -o $@ $< $(NATIVE) $(LIBS)
+-include $(OUT)/test_roam.d
+
+test: $(TESTS) $(OUT)/test_roam
+	$(OUT)/test_roam
 	$(OUT)/test_auth
 	$(OUT)/test_core
 	$(OUT)/test_offload
 	$(OUT)/test_hs
 	$(OUT)/test_device
-	$(OUT)/test_vectors ../docs/spec/axis-v3-vectors.txt
+	$(OUT)/test_vectors ../docs/spec/axis-e047-vectors.txt
 
 clean:
 	rm -rf $(OUT)

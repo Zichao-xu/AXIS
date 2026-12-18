@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Independent AXIS peer for the Windows driver test (D010): an AES-256-GCM implementation of the
-# data packet format (spec section 5, wire version 3) with static session keys, answering ICMP
+# data packet format (spec section 5, wire version 247) with static session keys, answering ICMP
 # echo requests addressed to its tunnel address. Usage:
 #   responder.py PORT RXKEY TXKEY LOCAL_INDEX REMOTE_INDEX
 # RXKEY is the driver's TXKEY. Packets go back to the source of the last valid packet (lane 0).
@@ -19,7 +19,7 @@ def csum(b):
 print('responder on udp :%d' % port, flush=True)
 while True:
     p, src = s.recvfrom(65535)
-    if len(p) < 32 or p[0] != 4 or p[1] != 3 or struct.unpack_from('<I', p, 4)[0] != lidx:
+    if len(p) < 32 or p[0] != 4 or p[1] != 247 or struct.unpack_from('<I', p, 4)[0] != lidx:
         print('ignored %d B from %s (type %d)' % (len(p), src, p[0] if p else -1), flush=True); continue
     ctr = struct.unpack_from('<Q', p, 8)[0]
     try:
@@ -33,6 +33,6 @@ while True:
     icmp = bytearray(ip[hl:]); icmp[0] = 0; icmp[2:4] = b'\0\0'; icmp[2:4] = struct.pack('!H', csum(bytes(icmp)))
     hdr = bytearray(ip[:hl]); hdr[12:16], hdr[16:20] = ip[16:20], ip[12:16]; hdr[10:12] = b'\0\0'; hdr[10:12] = struct.pack('!H', csum(bytes(hdr)))
     out = bytes(hdr) + bytes(icmp)
-    h = struct.pack('<BBBBIQ', 4, 3, 0, 0, ridx, seq)  # lane 0
+    h = struct.pack('<BBBBIQ', 4, 247, 0, 0, ridx, seq)  # lane 0
     s.sendto(h + tx.encrypt(b'\0' * 4 + struct.pack('<Q', seq), out, h), src); seq += 1
     print('packet %d: lane %d seq %d, echo request %s -> %s, answered' % (n, ctr >> 56, ctr & (2**56 - 1), socket.inet_ntoa(ip[12:16]), socket.inet_ntoa(ip[16:20])), flush=True)

@@ -160,7 +160,7 @@ static int kmode_run(tun_ctx *c, const char *name, const char *addr, const char 
     int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);
     if (open_err) {
         errno = -open_err;
-        die("Cannot start tunnel. Check the AXIS v3 driver and listening port");
+        die("Cannot start tunnel. Check the AXIS E047 driver and listening port");
     }
     c->port = lport;
     interface_ready(c, addr, paddr, cf, routes, nr);

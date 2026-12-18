@@ -1,0 +1,69 @@
+# 10 checks=2 idle probes=0 receipts=0
+# 10 checks=2 long probes=0 receipts=60
+# 10 checks=2 legacy probes=60 receipts=0
+# 10 checks=2 controls=15 false_starts=1
+# 10 checks=3 idle probes=0 receipts=0
+# 10 checks=3 long probes=0 receipts=60
+# 10 checks=3 legacy probes=60 receipts=0
+# 10 checks=3 controls=15 false_starts=0
+# 10 checks=3 receipt_and_three_replies_lost starts=1
+# 100 checks=2 idle probes=0 receipts=0
+# 100 checks=2 long probes=0 receipts=60
+# 100 checks=2 legacy probes=110 receipts=0
+# 100 checks=2 controls=15 false_starts=1
+# 100 checks=3 idle probes=0 receipts=0
+# 100 checks=3 long probes=0 receipts=60
+# 100 checks=3 legacy probes=110 receipts=0
+# 100 checks=3 controls=15 false_starts=0
+# 100 checks=3 receipt_and_three_replies_lost starts=1
+rtt_ms case n policy min_ms max_ms D008+1rtt D008+2rtt D008+1s cookie_cost_over_1rtt
+10 one 1000 D008 35 44 1000 1000 1000 0
+10 one 1000 two 50 1049 5 15 995 0
+10 one 1000 three 60 1059 0 5 985 0
+10 one 1000 two_cookie 60 1059 0 5 985 0
+10 one 1000 three_cookie 70 1069 0 0 975 0
+10 both 1000 D008 35 44 1000 1000 1000 0
+10 both 1000 two 55 64 0 1000 1000 0
+10 both 1000 three 65 74 0 0 1000 0
+10 both 1000 two_cookie 65 74 0 0 1000 0
+10 both 1000 three_cookie 75 84 0 0 1000 0
+10 cold 1 D008 35 35 1 1 1 0
+10 cold 1 two 55 55 0 1 1 0
+10 cold 1 three 65 65 0 0 1 0
+10 cold 1 two_cookie 65 65 0 0 1 0
+10 cold 1 three_cookie 75 75 0 0 1 0
+10 down 1 D008 22 22 1 1 1 0
+10 down 1 two 42 42 0 1 1 0
+10 down 1 three 52 52 0 0 1 0
+10 down 1 two_cookie 52 52 0 0 1 0
+10 down 1 three_cookie 62 62 0 0 1 0
+10 burst-restart 370 D008 35 284 370 370 370 0
+10 burst-restart 370 two 40 1149 226 226 285 0
+10 burst-restart 370 three 50 1159 5 226 285 0
+10 burst-restart 370 two_cookie 50 1159 5 226 285 0
+10 burst-restart 370 three_cookie 60 1169 0 5 285 0
+100 one 1000 D008 350 359 1000 1000 1000 0
+100 one 1000 two 450 1449 10 110 910 0
+100 one 1000 three 550 1549 0 10 810 0
+100 one 1000 two_cookie 550 1549 0 10 810 0
+100 one 1000 three_cookie 650 1649 0 0 710 0
+100 both 1000 D008 350 359 1000 1000 1000 0
+100 both 1000 two 490 499 0 1000 1000 0
+100 both 1000 three 590 599 0 0 1000 0
+100 both 1000 two_cookie 590 599 0 0 1000 0
+100 both 1000 three_cookie 690 699 0 0 1000 0
+100 cold 1 D008 350 350 1 1 1 0
+100 cold 1 two 500 500 0 1 1 0
+100 cold 1 three 600 600 0 0 1 0
+100 cold 1 two_cookie 600 600 0 0 1 0
+100 cold 1 three_cookie 700 700 0 0 1 0
+100 down 1 D008 175 175 1 1 1 0
+100 down 1 two 375 375 0 1 1 0
+100 down 1 three 475 475 0 0 1 0
+100 down 1 two_cookie 425 425 0 0 1 0
+100 down 1 three_cookie 525 525 0 0 1 0
+100 burst-restart 370 D008 350 669 370 370 370 0
+100 burst-restart 370 two 740 1849 0 0 271 0
+100 burst-restart 370 three 740 1849 0 0 271 0
+100 burst-restart 370 two_cookie 740 1849 0 0 271 0
+100 burst-restart 370 three_cookie 770 1879 0 0 271 0

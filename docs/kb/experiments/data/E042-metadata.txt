@@ -1,0 +1,18 @@
+version=3 pressure=0 trials=128 handshakes=768 cookie_retries=0 index_and_receipt_echoes=768 adjacent_numbers=640 rotations=256 data_delivered=1536
+version=3 pressure=1 trials=128 handshakes=768 cookie_retries=768 index_and_receipt_echoes=768 adjacent_numbers=640 rotations=256 data_delivered=1536
+version=239 pressure=0 trials=128 handshakes=768 cookie_retries=0 index_and_receipt_echoes=768 adjacent_numbers=640 rotations=256 data_delivered=1536
+version=239 pressure=1 trials=128 handshakes=768 cookie_retries=768 index_and_receipt_echoes=768 adjacent_numbers=640 rotations=256 data_delivered=1536
+pair_proof intact RESULT Observational equivalence is true.
+pair_proof pair_disclosed RESULT Observational equivalence cannot be proved.
+A trace has been found.
+pair_sealed_label intact RESULT Observational equivalence is true.
+pair_sealed_label pair_disclosed RESULT Observational equivalence cannot be proved.
+A trace has been found.
+local_sealed_label intact RESULT Observational equivalence is true.
+local_sealed_label pair_disclosed RESULT Observational equivalence is true.
+local_sealed_label local_disclosed RESULT Observational equivalence cannot be proved.
+A trace has been found.
+run expected_results=12
+biscuit-model expected_results=14
+lookup-model expected_results=10
+predict-model expected_results=3

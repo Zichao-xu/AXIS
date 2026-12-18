@@ -50,15 +50,20 @@ typedef struct {
     axis_dpeer *peer;
     uint64_t born_ns;
     int in_use, we_initiated, have_token;
+    uint64_t accepted_no;
     uint8_t peer_token[16]; // the peer's reset token for this session (D008)
     uint8_t key_tx[32], key_rx[32]; // the session keys, kept only when the device exports them (D011)
 } axis_slot;
 
+typedef struct { uint32_t rk[60]; int rounds; } axis_filter_key;
 struct axis_dpeer {
     int removed; // vacant stable slot, never compact live peers
+    uint64_t first_biscuit;
+    uint8_t ingress[32], egress[32];
+    axis_filter_key filter;
     axis_peer hs; // handshake config and the initiator's in-flight state
     axis_endpoint ep;
-    int have_ep;
+    int have_ep, ep_evicted; // a failed path was forgotten, unlike a new untracked address
     axis_slot *cur, *prev, *next;
     axis_slot slots[AXIS_PEER_SLOTS];
     uint64_t attempt_start_ns, last_sent_ns; // current initiation attempt
@@ -68,7 +73,6 @@ struct axis_dpeer {
     uint8_t sent_mac1[16];                   // mac1 of last_msg (cookie AD)
     uint8_t cookie[16];
     uint64_t cookie_ns; // 0 = none
-    uint8_t cookie_key[32]; // HASH("cookie--" || peer pub): opens cookie replies from this peer
     uint64_t handshakes;
     // liveness (WireGuard semantics): last data we received / anything we sent, first data
     // sent since we last heard from the peer, optional persistent keepalive (0 = off)
@@ -90,10 +94,8 @@ typedef struct {
     size_t npeers, maxpeers;
     axis_index_entry *index;
     size_t index_cap; // power of two
-    uint8_t cookie_key[32]; // HASH("cookie--" || our pub): seals cookie replies we send
     uint8_t cookie_secret[32];
     uint64_t cookie_secret_ns;
-    uint64_t cookie_nonce; // random start, +1 per cookie reply (never repeats in a process)
     axis_biscuits biscuits;
     axis_replay biscuit_seen; // replay window over biscuit numbers of accepted msg3
     uint64_t stat_cookies_sent, stat_rejected;

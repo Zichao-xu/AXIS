@@ -1,0 +1,14 @@
+pair
+RESULT event(reply(m_1)) ==> event(sent(m_1)) is true.
+RESULT inj-event(reply(m_1)) ==> inj-event(sent(m_1)) is false.
+RESULT (but event(reply(m_1)) ==> event(sent(m_1)) is true.)
+public
+RESULT event(reply(m_1)) ==> event(sent(m_1)) is false.
+RESULT inj-event(reply(m_1)) ==> inj-event(sent(m_1)) is false.
+RESULT (even event(reply(m_1)) ==> event(sent(m_1)) is false.)
+erased
+RESULT not attacker_p1(secretAB[]) is true.
+RESULT not attacker_p1(secretBA[]) is true.
+retained
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is false.

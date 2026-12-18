@@ -73,7 +73,7 @@ PersistentKeepalive = 1
                     part = idle.recv(4096)
                     assert part
                     data += part
-                assert data.count(b"protocol_version=3\n") == 2
+                assert data.count(b"protocol_version=247\n") == 2
                 assert b"private_key" not in data and b"preshared_key" not in data
                 idle.sendall(b"set=1\n\n")
                 assert idle.recv(100) == b"errno=95\n\n"

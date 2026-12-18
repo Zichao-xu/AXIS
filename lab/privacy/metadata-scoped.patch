@@ -1,0 +1,135 @@
+--- candidate/core/src/device.c
++++ scoped/core/src/device.c
+@@ -137,10 +137,18 @@
+     d->cookie_secret_ns = now ? now : 1;
+ }
+ 
+-static void cookie_for(axis_device *d, uint8_t c[16], const axis_endpoint *from) {
+-    mac16(c, d->cookie_secret, 32, from->b, from->len);
++static void cookie_for(axis_device *d, uint8_t c[16], const axis_endpoint *from, const uint8_t index[4]) {
++    uint8_t full[32];
++    axis_hmac(full, d->cookie_secret, 32, from->b, from->len, index, 4);
++    memcpy(c, full, 16);
++    axis_wipe(full, sizeof full);
+ }
+ 
++static void end_cookie(axis_dpeer *p) {
++    axis_wipe(p->cookie, sizeof p->cookie);
++    p->cookie_ns = 0;
++}
++
+ // Missing cookies carry independent padding covered by the outer pair proof.
+ static int put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now) {
+     if (p->cookie_ns && now - p->cookie_ns < AXIS_COOKIE_SECRET_LIFE_NS) mac16(msg + mac2_off, p->cookie, 16, msg, mac2_off);
+@@ -160,7 +168,7 @@
+ extern void block_encrypt(const unsigned char *, unsigned char *, const void *);
+ 
+ static void admission_key(uint8_t out[32], const uint8_t pair[32], const uint8_t src[32], const uint8_t dst[32]) {
+-    static const char domain[] = "AXIS E046 admission";
++    static const char domain[] = "AXIS E047 admission";
+     uint8_t ids[64];
+     memcpy(ids, src, 32);
+     memcpy(ids + 32, dst, 32);
+@@ -168,7 +176,7 @@
+ }
+ 
+ static int expand_filter(axis_filter_key *f, const uint8_t key[32]) {
+-    static const char label[] = "AXIS E046 filter";
++    static const char label[] = "AXIS E047 filter";
+     uint8_t secret[32];
+     axis_hmac(secret, key, 32, label, sizeof label - 1, NULL, 0);
+     int rc = block_key(secret, 256, f);
+@@ -232,7 +240,7 @@
+ }
+ 
+ static void challenge_key(uint8_t k[32], const uint8_t direction[32], const uint8_t salt[32]) {
+-    static const char label[] = "AXIS E046 cookie";
++    static const char label[] = "AXIS E047 cookie";
+     axis_hmac(k, direction, 32, label, sizeof label - 1, salt, 32);
+ }
+ 
+@@ -244,7 +252,7 @@
+     size_t mac2_off = mac1_off + 16;
+     uint8_t c[16], m2[16];
+     rotate_cookie_secret(d, now);
+-    cookie_for(d, c, from);
++    cookie_for(d, c, from, msg + 4);
+     mac16(m2, c, 16, msg, mac2_off);
+     if (!axis_ct_compare(m2, msg + mac2_off, 16)) return 1;
+     // cookie reply: type, version, 0, 0, receiver index (= their sender index), salt, AEAD(cookie), proof
+@@ -324,7 +332,7 @@
+     if (!p->have_ep) return; // nowhere to send: wait until the peer reaches us
+     if ((p->hs.stage || p->conf_pending) && now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
+     cancel_pending(d, p);
+-    p->conf_pending = 0;
++    p->conf_pending = 0; end_cookie(p);
+     uint32_t idx = ix_new(d);
+     uint8_t m[AXIS_HS1_LEN];
+     if (axis_hs1_create(&p->hs, idx, m)) return;
+@@ -495,7 +503,7 @@
+                 for (int j = 0; j < AXIS_PEER_SLOTS; j++)
+                     if (p->slots[j].in_use && !held(&p->slots[j])) slot_wipe(d, &p->slots[j]);
+                 cancel_pending(d, p);
+-                p->conf_pending = 0, p->attempt_start_ns = 0, p->unanswered_ns = 0;
++                p->conf_pending = 0, p->attempt_start_ns = 0, p->unanswered_ns = 0; end_cookie(p);
+                 initiate(d, p, now, out);
+                 *rc = AXIS_HS_OK;
+                 return p;
+@@ -548,7 +556,7 @@
+             if (!s->in_use || alive(s, now) || held(s)) continue;
+             if (p->cur == s) p->cur = NULL; // expired keys are useless: forget them now
+             if (p->prev == s) p->prev = NULL;
+-            if (p->next == s) p->next = NULL, p->conf_pending = 0;
++            if (p->next == s) p->next = NULL, p->conf_pending = 0, end_cookie(p);
+             slot_wipe(d, s);
+         }
+     }
+@@ -567,7 +575,7 @@
+     if (data) p->last_rx_data_ns = now ? now : 1;
+     if (p->next && &p->next->kp == kp) { // the responder answered under the new key: confirmed
+         p->prev = p->cur, p->cur = p->next, p->next = NULL;
+-        p->conf_pending = 0, p->attempt_start_ns = 0, p->token_due = 1;
++        p->conf_pending = 0, p->attempt_start_ns = 0, p->token_due = 1; end_cookie(p);
+     }
+ }
+ 
+@@ -654,7 +662,7 @@
+     if (now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
+     if (now - p->attempt_start_ns >= AXIS_REKEY_ATTEMPT_TIME_NS) { // give up until there is data again
+         cancel_pending(d, p);
+-        p->conf_pending = 0, p->attempt_start_ns = 0;
++        p->conf_pending = 0, p->attempt_start_ns = 0; end_cookie(p);
+         return;
+     }
+     if (p->conf_pending) resend(p, now, &o); // msg3 lost, or its confirmation lost
+--- candidate/core/src/handshake.c
++++ scoped/core/src/handshake.c
+@@ -4,7 +4,7 @@
+ #include "axis/aead.h"
+ #include "axis/handshake.h"
+ 
+-static const char CONSTRUCTION[] = "AXIS E046 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
++static const char CONSTRUCTION[] = "AXIS E047 ML-KEM-768 PAIR AES-256-GCM SHA3-256";
+ static const char LABEL_MAC1[] = "mac1----";
+ 
+ // message offsets
+@@ -124,7 +124,7 @@
+ 
+ // Lab only. Separate keys for AEAD and receipt number confidentiality.
+ static void receipt_keys(uint8_t enc[32], uint8_t number[32], const uint8_t root[32]) {
+-    static const uint8_t label[] = "AXIS E046 receipt";
++    static const uint8_t label[] = "AXIS E047 receipt";
+     axis_kdf(enc, number, NULL, root, label, sizeof label - 1);
+ }
+ static uint64_t receipt_mask(const uint8_t number[32], const uint8_t *box) {
+--- candidate/core/include/axis/dataplane.h
++++ scoped/core/include/axis/dataplane.h
+@@ -17,7 +17,7 @@
+ 
+ #include "axis/aead.h"
+ 
+-#define AXIS_PROTOCOL_VERSION 246 // byte 1 of every message
++#define AXIS_PROTOCOL_VERSION 247 // byte 1 of every message
+ #define AXIS_MSG_DATA 4
+ #define AXIS_HDR_LEN 16
+ #define AXIS_OVERHEAD (AXIS_HDR_LEN + AXIS_TAG_LEN)

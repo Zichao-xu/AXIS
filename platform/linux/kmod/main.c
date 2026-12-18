@@ -333,6 +333,12 @@ drop:
     return 0;
 }
 
+static void axis_release_udp(struct socket *sock) {
+    udp_tunnel_sock_release(_Generic(&udp_tunnel_sock_release,
+                                     void (*)(struct socket *): sock,
+                                     void (*)(struct sock *): sock->sk));
+}
+
 int axis_kdev_bind(struct axis_kdev *ad, u16 port) {
     struct udp_port_cfg pc = { .family = AF_INET, .local_ip.s_addr = htonl(INADDR_ANY),
                                .local_udp_port = htons(port) };
@@ -341,7 +347,7 @@ int axis_kdev_bind(struct axis_kdev *ad, u16 port) {
     int err = udp_sock_create(dev_net(ad->dev), &pc, &sock);
     if (err) return err;
     if (ad->sock) {
-        udp_tunnel_sock_release(ad->sock);
+        axis_release_udp(ad->sock);
         synchronize_net();
     }
     // the second parameter became struct sock * in later 7.0 builds: pick by the function's type
@@ -404,7 +410,7 @@ static void axis_uninit(struct net_device *dev) {
             kfree_skb(skb);
         }
     }
-    if (ad->sock) udp_tunnel_sock_release(ad->sock), ad->sock = NULL;
+    if (ad->sock) axis_release_udp(ad->sock), ad->sock = NULL;
     synchronize_net();
     axis_free_res(ad);
 }

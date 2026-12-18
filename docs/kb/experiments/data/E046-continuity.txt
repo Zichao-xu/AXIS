@@ -1,0 +1,24 @@
+version=3 hello=1224 cookie=48 cold=512 warm=512 retry=512 fixed=20/4/4 empty=512/0/0
+receipt_adjacent=896/896 cookie_adjacent=384/384 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+version=239 hello=1232 cookie=64 cold=512 warm=512 retry=512 fixed=20/4/4 empty=512/0/0
+receipt_adjacent=896/896 cookie_adjacent=384/384 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+version=246 hello=1232 cookie=88 cold=512 warm=512 retry=512 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/384 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+device: all passed
+handshake: all passed
+all passed
+pairs=1 mutations=0
+pairs=16 mutations=21248
+pairs=64 mutations=0
+pairs=512 mutations=0
+pairs=1024 mutations=0
+version=247 hello=1232 cookie=88 cold=512 warm=512 retry=1024 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/896 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+device: all passed
+handshake: all passed
+all passed
+pairs=1 mutations=0
+pairs=16 mutations=21248
+pairs=64 mutations=0
+pairs=512 mutations=0
+pairs=1024 mutations=0

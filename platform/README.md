@@ -4,7 +4,7 @@ AXIS Platform integrates the AXIS tunnel with host operating systems and package
 
 **The data path runs in the kernel on every platform.** A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
 
-Upgrade drivers with the engine. AXIS v3 requires control version 2 and rejects older drivers.
+Upgrade drivers with the engine. AXIS E047 requires control version 247 and rejects older drivers.
 
 ## System integrations
 

@@ -1,0 +1,139 @@
+stock
+    5435 total
+    1542 total
+all passed
+handshake: all passed
+device: all passed
+	Section __text: 240768
+bytes=324184
+scalar
+    5535 total
+    1642 total
+all passed
+handshake: all passed
+device: all passed
+	Section __text: 241600
+bytes=324216
+parallel
+    5585 total
+    1692 total
+all passed
+handshake: all passed
+device: all passed
+	Section __text: 242592
+bytes=324216
+scalar 1
+peer=79616 device=928
+pairs=1 rejected_us=2.257 mutations=0
+pairs=16 rejected_us=2.391 mutations=21056
+pairs=64 rejected_us=2.844 mutations=0
+pairs=512 rejected_us=7.244 mutations=0
+pairs=1024 rejected_us=12.662 mutations=0
+parallel 1
+peer=79360 device=936
+pairs=1 rejected_us=2.244 mutations=0
+pairs=16 rejected_us=2.260 mutations=21056
+pairs=64 rejected_us=2.366 mutations=0
+pairs=512 rejected_us=3.225 mutations=0
+pairs=1024 rejected_us=4.710 mutations=0
+scalar 2
+peer=79616 device=928
+pairs=1 rejected_us=2.215 mutations=0
+pairs=16 rejected_us=2.407 mutations=21056
+pairs=64 rejected_us=2.802 mutations=0
+pairs=512 rejected_us=7.228 mutations=0
+pairs=1024 rejected_us=12.970 mutations=0
+parallel 2
+peer=79360 device=936
+pairs=1 rejected_us=2.279 mutations=0
+pairs=16 rejected_us=4.623 mutations=21056
+pairs=64 rejected_us=2.446 mutations=0
+pairs=512 rejected_us=3.304 mutations=0
+pairs=1024 rejected_us=4.703 mutations=0
+scalar 3
+peer=79616 device=928
+pairs=1 rejected_us=2.254 mutations=0
+pairs=16 rejected_us=2.398 mutations=21056
+pairs=64 rejected_us=2.873 mutations=0
+pairs=512 rejected_us=7.747 mutations=0
+pairs=1024 rejected_us=12.644 mutations=0
+parallel 3
+peer=79360 device=936
+pairs=1 rejected_us=2.261 mutations=0
+pairs=16 rejected_us=2.303 mutations=21056
+pairs=64 rejected_us=2.357 mutations=0
+pairs=512 rejected_us=3.234 mutations=0
+pairs=1024 rejected_us=4.891 mutations=0
+Sanitizers scalar then parallel
+device: all passed
+peer=79616 device=928
+pairs=1 rejected_us=5.169 mutations=0
+pairs=16 rejected_us=5.561 mutations=21056
+pairs=64 rejected_us=6.959 mutations=0
+pairs=512 rejected_us=21.269 mutations=0
+pairs=1024 rejected_us=38.715 mutations=0
+device: all passed
+peer=79360 device=936
+pairs=1 rejected_us=5.361 mutations=0
+pairs=16 rejected_us=5.474 mutations=21056
+pairs=64 rejected_us=6.618 mutations=0
+pairs=512 rejected_us=17.230 mutations=0
+pairs=1024 rejected_us=29.109 mutations=0
+Translated x86-64 scalar then parallel
+device: all passed
+peer=79616 device=928
+pairs=1 rejected_us=3.528 mutations=0
+pairs=16 rejected_us=3.687 mutations=21056
+pairs=64 rejected_us=4.184 mutations=0
+pairs=512 rejected_us=10.286 mutations=0
+pairs=1024 rejected_us=17.590 mutations=0
+device: all passed
+peer=79360 device=936
+pairs=1 rejected_us=3.498 mutations=0
+pairs=16 rejected_us=3.523 mutations=21056
+pairs=64 rejected_us=3.681 mutations=0
+pairs=512 rejected_us=4.886 mutations=0
+pairs=1024 rejected_us=6.477 mutations=0
+Additional runner repeat overlapping sanitizer work
+scalar 1
+peer=79616 device=928
+pairs=1 rejected_us=2.370 mutations=0
+pairs=16 rejected_us=2.557 mutations=21056
+pairs=64 rejected_us=3.104 mutations=0
+pairs=512 rejected_us=7.814 mutations=0
+pairs=1024 rejected_us=16.502 mutations=0
+parallel 1
+peer=79360 device=936
+pairs=1 rejected_us=2.375 mutations=0
+pairs=16 rejected_us=2.426 mutations=21056
+pairs=64 rejected_us=2.517 mutations=0
+pairs=512 rejected_us=3.385 mutations=0
+pairs=1024 rejected_us=5.063 mutations=0
+scalar 2
+peer=79616 device=928
+pairs=1 rejected_us=2.423 mutations=0
+pairs=16 rejected_us=2.551 mutations=21056
+pairs=64 rejected_us=3.034 mutations=0
+pairs=512 rejected_us=7.737 mutations=0
+pairs=1024 rejected_us=13.367 mutations=0
+parallel 2
+peer=79360 device=936
+pairs=1 rejected_us=2.404 mutations=0
+pairs=16 rejected_us=2.436 mutations=21056
+pairs=64 rejected_us=2.528 mutations=0
+pairs=512 rejected_us=3.424 mutations=0
+pairs=1024 rejected_us=4.942 mutations=0
+scalar 3
+peer=79616 device=928
+pairs=1 rejected_us=2.436 mutations=0
+pairs=16 rejected_us=2.549 mutations=21056
+pairs=64 rejected_us=3.093 mutations=0
+pairs=512 rejected_us=7.585 mutations=0
+pairs=1024 rejected_us=12.835 mutations=0
+parallel 3
+peer=79360 device=936
+pairs=1 rejected_us=2.289 mutations=0
+pairs=16 rejected_us=2.358 mutations=21056
+pairs=64 rejected_us=2.345 mutations=0
+pairs=512 rejected_us=3.264 mutations=0
+pairs=1024 rejected_us=4.777 mutations=0

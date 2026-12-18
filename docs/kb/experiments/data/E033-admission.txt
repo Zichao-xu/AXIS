@@ -1,0 +1,67 @@
+mode=-1 load=0 drop_type=0 confirmed_ms=20 bidirectional=ok
+mode=-1 load=0 drop_type=1 confirmed_ms=5020 bidirectional=ok
+mode=-1 load=0 drop_type=2 confirmed_ms=5020 bidirectional=ok
+mode=-1 load=0 drop_type=5 confirmed_ms=5110 bidirectional=ok
+mode=-1 load=0 drop_type=4 confirmed_ms=105 bidirectional=ok
+mode=-1 load=0 drop_type=7 confirmed_ms=5110 bidirectional=ok
+mode=-1 load=1 drop_type=0 confirmed_ms=30 bidirectional=ok
+mode=-1 load=1 drop_type=1 confirmed_ms=5030 bidirectional=ok
+mode=-1 load=1 drop_type=2 confirmed_ms=5120 bidirectional=ok
+mode=-1 load=1 drop_type=5 confirmed_ms=5110 bidirectional=ok
+mode=-1 load=1 drop_type=4 confirmed_ms=105 bidirectional=ok
+mode=-1 load=1 drop_type=7 confirmed_ms=5110 bidirectional=ok
+mode=-1 load=1 drop_type=3 confirmed_ms=5030 bidirectional=ok
+mode=0 load=0 wrong_pair=silent
+mode=0 load=0 deny_identical_CONF=no_confirmation_by_5200ms
+mode=0 load=0 drop_type=9 confirmed_ms=5120 bidirectional=ok
+mode=0 load=0 replay_HELLO=1188 replay_CONF=32 new_sessions=0
+mode=0 load=0 drop_type=0 confirmed_ms=20 bidirectional=ok
+mode=0 load=0 drop_type=1 confirmed_ms=5020 bidirectional=ok
+mode=0 load=0 drop_type=2 confirmed_ms=5020 bidirectional=ok
+mode=0 load=0 drop_type=5 confirmed_ms=5110 bidirectional=ok
+mode=0 load=0 drop_type=4 confirmed_ms=105 bidirectional=ok
+mode=0 load=0 drop_type=7 confirmed_ms=5110 bidirectional=ok
+mode=0 load=1 wrong_pair=silent
+mode=0 load=1 deny_identical_CONF=no_confirmation_by_5200ms
+mode=0 load=1 drop_type=9 confirmed_ms=5120 bidirectional=ok
+mode=0 bit_changes_rejected=20864 sizes=1224/1188/132 cookie=64
+mode=0 load=1 replay_HELLO=64 replay_CONF=32 new_sessions=0
+mode=0 load=1 drop_type=0 confirmed_ms=30 bidirectional=ok
+mode=0 load=1 drop_type=1 confirmed_ms=5030 bidirectional=ok
+mode=0 load=1 drop_type=2 confirmed_ms=5120 bidirectional=ok
+mode=0 load=1 drop_type=5 confirmed_ms=5110 bidirectional=ok
+mode=0 load=1 drop_type=4 confirmed_ms=105 bidirectional=ok
+mode=0 load=1 drop_type=7 confirmed_ms=5110 bidirectional=ok
+mode=0 load=1 drop_type=3 confirmed_ms=5030 bidirectional=ok
+mode=0 entries=1 bad_tag_us=2.226
+mode=0 entries=8 bad_tag_us=18.633
+mode=0 entries=64 bad_tag_us=142.203
+mode=0 entries=512 bad_tag_us=1153.625
+mode=0 entries=1024 bad_tag_us=2295.375
+mode=1 load=0 wrong_pair=silent
+mode=1 load=0 deny_identical_CONF=no_confirmation_by_5200ms
+mode=1 load=0 drop_type=9 confirmed_ms=5120 bidirectional=ok
+mode=1 load=0 replay_HELLO=1196 replay_CONF=32 new_sessions=0
+mode=1 load=0 drop_type=0 confirmed_ms=20 bidirectional=ok
+mode=1 load=0 drop_type=1 confirmed_ms=5020 bidirectional=ok
+mode=1 load=0 drop_type=2 confirmed_ms=5020 bidirectional=ok
+mode=1 load=0 drop_type=5 confirmed_ms=5110 bidirectional=ok
+mode=1 load=0 drop_type=4 confirmed_ms=105 bidirectional=ok
+mode=1 load=0 drop_type=7 confirmed_ms=5110 bidirectional=ok
+mode=1 load=1 wrong_pair=silent
+mode=1 load=1 deny_identical_CONF=no_confirmation_by_5200ms
+mode=1 load=1 drop_type=9 confirmed_ms=5120 bidirectional=ok
+mode=1 bit_changes_rejected=21120 sizes=1232/1196/140 cookie=72
+mode=1 load=1 replay_HELLO=72 replay_CONF=32 new_sessions=0
+mode=1 load=1 drop_type=0 confirmed_ms=30 bidirectional=ok
+mode=1 load=1 drop_type=1 confirmed_ms=5030 bidirectional=ok
+mode=1 load=1 drop_type=2 confirmed_ms=5120 bidirectional=ok
+mode=1 load=1 drop_type=5 confirmed_ms=5110 bidirectional=ok
+mode=1 load=1 drop_type=4 confirmed_ms=105 bidirectional=ok
+mode=1 load=1 drop_type=7 confirmed_ms=5110 bidirectional=ok
+mode=1 load=1 drop_type=3 confirmed_ms=5030 bidirectional=ok
+mode=1 entries=1 bad_tag_us=2.208
+mode=1 entries=8 bad_tag_us=2.252
+mode=1 entries=64 bad_tag_us=2.244
+mode=1 entries=512 bad_tag_us=2.267
+mode=1 entries=1024 bad_tag_us=2.241

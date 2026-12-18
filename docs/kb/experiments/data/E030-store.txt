@@ -1,0 +1,12 @@
+policy=1 exit=0 reply=0 redeem-after-reload=1
+policy=1 exit=1 reply=0 redeem-after-reload=0
+policy=1 exit=2 reply=24 redeem-after-reload=0
+policy=1 exit=3 reply=24 redeem-after-reload=1
+policy=1 tamper=416 recorded-redeems=1 first-copy=accept original=drop next=0 rollback=accept truncated=drop
+policy=3 exit=0 reply=0 redeem-after-reload=1
+policy=3 exit=1 reply=0 redeem-after-reload=0
+policy=3 exit=2 reply=24 redeem-after-reload=0
+policy=3 exit=3 reply=24 redeem-after-reload=1
+policy=3 tamper=416 recorded-redeems=0 first-copy=accept original=drop next=1 rollback=accept truncated=drop
+block-tail=drop counter-exhaustion=closed
+stale-pin=both-drop current-pin=other-drop same-source-copy=accept

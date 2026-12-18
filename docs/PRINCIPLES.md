@@ -8,6 +8,18 @@ WireGuard 的判断是：隧道应该小到能被一个人读完，加密身份�
 
 ---
 
+## Evaluating changes
+
+The current handshake count, field order, timers and D008 recovery
+latency are baselines for experiments. Compare alternatives by measuring
+useful delivery, false starts, loss, idle cost and observable metadata.
+An extra round trip needs a demonstrated benefit. Fixed length alone
+does not establish a privacy failure. Identify the information disclosed
+and who can learn it. Keep all eleven principles in force and preserve
+the [current specification](spec/axis-e047.md) until a replacement is accepted.
+See [recovery comparisons](kb/experiments/E044-slack.md) and
+[handshake loss tests](kb/experiments/E045-flights.md).
+
 ## 一、形状不随路径变
 
 **1. 不分片。** 每条消息都装得进 IPv6 的最小 MTU，即 1232 字节的 UDP 载荷。约束先于设计：握手之所以是 KEM 先行、三条消息、响应方无状态，正是从这条约束推导出来的。
@@ -48,7 +60,9 @@ WireGuard 的判断是：隧道应该小到能被一个人读完，加密身份�
 - 判据：常数表里没有说不出来源的数。
 
 **11. 小到能被审完。** 协议本身两小时读完；连同密码学胶水、平台和性能机制，一天读完。
-- 判据：协议核心（握手、设备层、数据面、允许地址）≤ 1300 行；全部自研代码 ≤ 3500 行。不含第三方和生成的汇编。
+- The original review targets are 1,300 protocol lines and 3,500 total lines. The two-hour and one-day reading goals remain unverified.
+- [E052 budget decision](kb/experiments/E052-e047-acceptance.md#budget-decision). The reviewed v3 baseline is 1,542 protocol lines and 9,319 total lines, including the [six-line Linux UDP adapter](kb/experiments/E053-openwrt-kernel.md) required by both builds. Permit E047 alone up to 145 additional physical lines in each overlapping count, capped at 1,687 and 9,464 respectively. No unused allowance transfers to other work. A larger change requires a new review.
+- Count comments and blank lines. Keep the authentication, failure handling and erasure steps explicit. Run `sh lab/privacy/e047-size.sh` before adoption. After adoption count the integrated tree directly against the same limits.
 - 性能机制（TSO/GRO 卸载、多核流水线）不算协议，但也要守预算：它们存在的理由是实测收益（E011：卸载约 2.4 倍；D007：单流约 +35%），收益消失就删。
 
 ## AXIS 不是什么

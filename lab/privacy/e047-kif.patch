@@ -1,0 +1,14 @@
+--- a/platform/kernel/axis_kif.h
++++ b/platform/kernel/axis_kif.h
+@@ -13,9 +13,9 @@
+ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; typedef uint64_t axis_u64;
+ #endif
+ 
+-#define AXIS_KIF_VERSION 2
++#define AXIS_KIF_VERSION 247 /* isolated E047 service and driver only */
+ #define AXIS_KIF_AIPS 16
+-#define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1224 bytes at most */
++#define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1232 bytes at most */
+ 
+ /* macOS: a kernel control socket (PF_SYSTEM, SYSPROTO_CONTROL) of this name; commands are
+  * setsockopt(SYSPROTO_CONTROL, cmd, body), GET_PEER is getsockopt(AXIS_KIF_GETOPT(GET_PEER, peer)),

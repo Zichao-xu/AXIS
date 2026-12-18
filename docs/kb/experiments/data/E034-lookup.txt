@@ -1,0 +1,27 @@
+C fresh=1024 duplicate_hints=0
+C all_1024_positions=ok duplicated_filter=drop fresh_same_sidi=new exact_retry=same
+C load=0 loss=0 confirmation=20
+C load=0 loss=1 confirmation=5020
+C load=0 loss=2 confirmation=5020
+C load=0 loss=5 confirmation=5110
+C load=0 loss=4 confirmation=105
+C load=1 loss=0 confirmation=30
+C load=1 loss=1 confirmation=5030
+C load=1 loss=2 confirmation=5120
+C load=1 loss=5 confirmation=5110
+C load=1 loss=4 confirmation=105
+C load=1 loss=3 confirmation=5030
+D fresh=1024 duplicate_hints=0
+D 15_skipped=ok 16_skipped=drop reordered_old=drop tx_rollback=reused rx_rollback=reaccepted duplicate_id=drop
+D load=0 loss=0 confirmation=20
+D load=0 loss=1 confirmation=5020
+D load=0 loss=2 confirmation=5020
+D load=0 loss=5 confirmation=5110
+D load=0 loss=4 confirmation=105
+D load=1 loss=0 confirmation=30
+D load=1 loss=1 confirmation=5030
+D load=1 loss=2 confirmation=5120
+D load=1 loss=5 confirmation=5110
+D load=1 loss=4 confirmation=105
+D load=1 loss=3 confirmation=5030
+checked_bits=19712

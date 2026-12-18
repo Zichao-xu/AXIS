@@ -1,4 +1,4 @@
-// axis-tun: AXIS tunnel (spec docs/spec/axis-v3.md) over the device layer: one identity, peers
+// axis-tun: AXIS tunnel (spec docs/spec/axis-e047.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
 //
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->
@@ -709,7 +709,7 @@ static uint64_t handshake_capacity(void) {
         axis_hs3 h;
         axis_hs1_create(&pa, (uint32_t)i + 1, m1);
         uint64_t t0 = pipe_ns();
-        axis_hs2_create(&b, &bis, 7, m1, sizeof m1, m2);
+        axis_hs2_create(&b, &bis, 0, 7, m1, sizeof m1, m2);
         uint64_t t1 = pipe_ns();
         axis_hs2_consume(&a, &pa, m2, sizeof m2, m3, &k);
         uint64_t t2 = pipe_ns();
@@ -755,7 +755,7 @@ static void reresolve(tun_ctx *c, uint64_t now) {
         ep_of(&e, &sa);
         pthread_mutex_lock(&c->smu);
         if (!p->have_ep || p->ep.len != e.len || memcmp(p->ep.b, e.b, e.len)) {
-            p->ep = e, p->have_ep = 1;
+            p->ep = e, p->have_ep = 1, p->ep_evicted = 0;
             fprintf(stderr, "axis-tun: peer %d: %s re-resolved\n", i, c->host[i]);
         }
         pthread_mutex_unlock(&c->smu);

@@ -1,0 +1,151 @@
+--- a/core/include/axis/handshake.h
++++ b/core/include/axis/handshake.h
+@@ -79,7 +79,7 @@
+ int axis_peer_init(axis_peer *p, const axis_identity *self, const uint8_t peer_pub[32], const uint8_t psk[32]);
+ void axis_peer_wipe(axis_peer *p);
+ void axis_peer_cancel(axis_peer *p); // drop in-flight initiator state
+-void axis_biscuits_rotate(axis_biscuits *b, uint64_t now_ns);
++int axis_biscuits_rotate(axis_biscuits *b, uint64_t now_ns);
+ 
+ // Initiator: msg1. Keeps its state in p (stage 1).
+ int axis_hs1_create(axis_peer *p, uint32_t sidi, uint8_t out[AXIS_HS1_LEN]);
+--- a/core/src/device.c
++++ b/core/src/device.c
+@@ -37,7 +37,7 @@
+ static uint32_t ix_new(axis_device *d) {
+     for (;;) {
+         uint32_t x;
+-        axis_randombytes((uint8_t *)&x, sizeof x);
++        if (axis_randombytes((uint8_t *)&x, sizeof x)) return 0;
+         if (x && !ix_find(d, x)) return x;
+     }
+ }
+@@ -133,7 +133,11 @@
+ 
+ static void rotate_cookie_secret(axis_device *d, uint64_t now) {
+     if (d->cookie_secret_ns && now - d->cookie_secret_ns < AXIS_COOKIE_SECRET_LIFE_NS) return;
+-    axis_randombytes(d->cookie_secret, 32);
++    if (axis_randombytes(d->cookie_secret, 32)) {
++        axis_wipe(d->cookie_secret, 32);
++        d->cookie_secret_ns = 0;
++        return;
++    }
+     d->cookie_secret_ns = now ? now : 1;
+ }
+ 
+@@ -252,9 +256,12 @@
+     size_t mac2_off = mac1_off + 16;
+     uint8_t c[16], m2[16];
+     rotate_cookie_secret(d, now);
++    if (!d->cookie_secret_ns) return 0;
+     cookie_for(d, c, from, msg + 4);
+     mac16(m2, c, 16, msg, mac2_off);
+-    if (!axis_ct_compare(m2, msg + mac2_off, 16)) return 1;
++    int valid = !axis_ct_compare(m2, msg + mac2_off, 16);
++    axis_wipe(m2, sizeof m2);
++    if (valid) { axis_wipe(c, sizeof c); return 1; }
+     // cookie reply: type, version, 0, 0, receiver index (= their sender index), salt, AEAD(cookie), proof
+     uint8_t *r = out->msg;
+     memset(r, 0, AXIS_COOKIE_LEN);
+@@ -334,6 +341,7 @@
+     cancel_pending(d, p);
+     p->conf_pending = 0; end_cookie(p);
+     uint32_t idx = ix_new(d);
++    if (!idx) return;
+     uint8_t m[AXIS_HS1_LEN];
+     if (axis_hs1_create(&p->hs, idx, m)) return;
+     ix_put(d, idx, IX_PENDING, p);
+@@ -428,8 +436,9 @@
+         uint8_t m1[AXIS_HS1_LEN];
+         inner(m1, msg, len, AXIS_HS1_MAC1, d->id.mac1_key);
+         if (!cookie_gate(d, now, under_load, p, m1, AXIS_HS1_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
+-        axis_biscuits_rotate(&d->biscuits, now);
+-        *rc = axis_hs2_create(&d->id, &d->biscuits, p - d->peers, ix_new(d), m1, len, out->msg);
++        uint32_t sidr = ix_new(d);
++        if (!sidr || axis_biscuits_rotate(&d->biscuits, now)) return *rc = AXIS_HS_ECRYPTO, NULL;
++        *rc = axis_hs2_create(&d->id, &d->biscuits, p - d->peers, sidr, m1, len, out->msg);
+         if (*rc) return NULL;
+         proof(out->msg + AXIS_HS2_MAC1, p->egress, out->msg, AXIS_HS2_MAC1);
+         out->to = *from, out->len = AXIS_HS2_LEN, out->peer = NULL;
+@@ -454,6 +463,7 @@
+         return NULL; // Still require session key confirmation.
+     }
+     if (t == AXIS_MSG_CONF) {
++        if (!d->biscuits.key_ns || axis_biscuits_rotate(&d->biscuits, now)) return *rc = AXIS_HS_ESTATE, NULL;
+         uint8_t m3[AXIS_HS3_LEN];
+         inner(m3, msg, len, AXIS_HS3_MAC1, d->id.mac1_key);
+         axis_hs3 r;
+@@ -620,7 +630,7 @@
+         }
+         if (!q->probe_ns && now >= q->next_ns) {
+             axis_out o;
+-            axis_randombytes((uint8_t *)&q->probe_id, 8);
++            if (axis_randombytes((uint8_t *)&q->probe_id, 8)) continue;
+             frame_out(c, &q->ep, FR_PROBE, (const uint8_t *)&q->probe_id, 8, &o);
+             q->probe_ns = now ? now : 1, q->next_ns = now + AXIS_PROBE_NS;
+             emit(ctx, &o);
+--- a/core/src/handshake.c
++++ b/core/src/handshake.c
+@@ -78,7 +78,7 @@
+ 
+ int axis_identity_generate(axis_identity *id) {
+     uint8_t k[32];
+-    if (axis_randombytes(k, 32)) return -1;
++    if (axis_randombytes(k, 32)) { axis_wipe(k, sizeof k); return -1; }
+     int r = axis_identity_init(id, k);
+     axis_wipe(k, 32);
+     return r;
+@@ -102,19 +102,29 @@
+ 
+ void axis_peer_wipe(axis_peer *p) { axis_wipe(p, sizeof *p); }
+ 
+-void axis_biscuits_rotate(axis_biscuits *b, uint64_t now) {
+-    if (b->key_ns && now - b->key_ns < AXIS_BISCUIT_KEY_LIFE_NS) return;
+-    if (b->key_ns) memcpy(b->key[1], b->key[0], 32);
+-    else axis_randombytes(b->key[1], 32);
+-    axis_randombytes(b->key[0], 32);
+-    b->key_ns = now ? now : 1;
++int axis_biscuits_rotate(axis_biscuits *b, uint64_t now) {
++    uint64_t age = now - b->key_ns;
++    if (b->key_ns && age < AXIS_BISCUIT_KEY_LIFE_NS) return 0;
++    uint8_t fresh[64];
++    int preserve = b->key_ns && age < 2 * AXIS_BISCUIT_KEY_LIFE_NS;
++    int err = axis_randombytes(fresh, preserve ? 32 : 64);
++    if (err) {
++        axis_wipe(b->key, sizeof b->key);
++        b->key_ns = 0;
++    } else {
++        memcpy(b->key[1], preserve ? b->key[0] : fresh + 32, 32);
++        memcpy(b->key[0], fresh, 32);
++        b->key_ns = preserve ? b->key_ns + AXIS_BISCUIT_KEY_LIFE_NS : (now ? now : 1);
++    }
++    axis_wipe(fresh, sizeof fresh);
++    return err;
+ }
+ 
+ int axis_hs1_create(axis_peer *p, uint32_t sidi, uint8_t out[AXIS_HS1_LEN]) {
+     memset(out, 0, AXIS_HS1_LEN);
+     header(out, AXIS_MSG_HELLO);
+     put32(out + M1_SIDI, sidi);
+-    if (axis_mlkem_keypair(out + M1_EK, p->kem_sk)) return AXIS_HS_ECRYPTO;
++    if (axis_mlkem_keypair(out + M1_EK, p->kem_sk)) { axis_peer_cancel(p); return AXIS_HS_ECRYPTO; }
+     memcpy(p->ck, p->ck0, 32);
+     mix(p->ck, out, AXIS_HS1_MAC1);
+     mac16(out + AXIS_HS1_MAC1, p->mac1_key, out, AXIS_HS1_MAC1);
+@@ -140,7 +150,7 @@
+     if (axis_msg_type(m1, len) != AXIS_MSG_HELLO) return AXIS_HS_EFORMAT;
+     if (!mac1_ok(self->mac1_key, m1, AXIS_HS1_MAC1)) return AXIS_HS_EMAC1;
+     uint8_t ck[32], ss[32];
+-    if (b->next_no == UINT64_MAX) return AXIS_HS_ESTATE;
++    if (!b->key_ns || b->next_no >= AXIS_REJECT_AFTER_MESSAGES) return AXIS_HS_ESTATE;
+     uint64_t no = b->next_no++;
+     memset(out, 0, AXIS_HS2_LEN);
+     header(out, AXIS_MSG_RESP);
+@@ -213,6 +223,7 @@
+     if (!mac1_ok(self->mac1_key, m3, AXIS_HS3_MAC1)) return AXIS_HS_EMAC1;
+     uint8_t ad[8];
+     memset(r, 0, sizeof *r);
++    if (!b->key_ns) return AXIS_HS_ESTATE;
+     uint64_t field = get64(m3 + M3_BIS);
+     memcpy(ad, m3 + M3_SIDR, 4), memcpy(ad + 4, m3 + M3_SIDI, 4); // same AD as at seal: sidr || sidi
+     for (int i = 0; i < 2; i++) {

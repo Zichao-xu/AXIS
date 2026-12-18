@@ -1,0 +1,18 @@
+case=0
+RESULT Observational equivalence is true.
+case=1
+RESULT Observational equivalence cannot be proved.
+case=2
+RESULT Observational equivalence is true.
+case=3
+RESULT Observational equivalence is true.
+case=4
+RESULT Observational equivalence cannot be proved.
+case=5
+RESULT Observational equivalence cannot be proved.
+erased
+RESULT not attacker_p1(secretAB[]) is true.
+RESULT not attacker_p1(secretBA[]) is true.
+retained
+RESULT not attacker_p1(secretAB[]) is false.
+RESULT not attacker_p1(secretBA[]) is false.

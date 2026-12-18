@@ -1,5 +1,415 @@
 # AXIS handoff
 
+## Agent guidance · codex/unified-axis
+
+Read [E047](spec/axis-e047.md) for current protocol requirements. It
+supersedes conflicting v3 and v2 assumptions in older entries. Release numbers
+are independent of wire versions. Check the current branch before
+applying historical status or exceptions.
+
+The guidance now distinguishes isolated experiments from adoption. All
+six guidance links resolved. Three paired runs of ten simulated tasks
+retained the architecture and device acceptance gates. Effects on real
+engineering tasks remain unmeasured. No runtime changes.
+
+## E055 · E047 integration · codex/unified-axis · c2ee76a + local edits
+
+After reboot the loaded physical Mac driver UUID matched the installed
+extension and the executable hash matched the E054 build. Kernel mode
+to the OpenWrt userspace reference passed a forced challenge and 135/135
+echoes each way across rekey. Both Mac status paths passed. Temporary
+peers were removed. The matching Mac extension and previous backup remain.
+
+Integrated wire and kernel interface 247 locally. Upgrade services, drivers
+and peers together. Retain signed v3 enrollment. No downgrade path.
+The [vectors](spec/axis-e047-vectors.txt) cover inner and on-wire exchanges.
+Mac and all four x86 tiers matched. Same-version fixtures passed and both
+mixed directions stayed silent. Core tests, internal E047 review, Windows
+x64 and ARM64 client builds, Go race tests and vet passed. Reviewed counts
+are 1,687 protocol and 9,464 total lines, both at the E052/E053 ceilings.
+
+Mesh built for Linux amd64 and arm64. Separate stale wire and interface
+fixtures each failed packaging as required. The arm64 guest passed signed
+enrollment with 17 nodes plus hub, tampering and revocation checks, eight
+three-node traffic checks and client traffic. Three Mesh unit tests passed.
+
+No release or downstream rollout. Previous single-sided WAN failure
+remains unexplained. No extended soak or physical Windows ARM64 test.
+Fixed packet sizes and offsets remain visible. See E054 below for the
+earlier device results. Its pending Mac and integration steps are closed.
+
+## E054 · Windows and public WAN · codex/unified-axis · c2ee76a + local edits
+
+[E054 observations and outstanding checks](kb/experiments/E054-device-acceptance.md).
+Driver-only branch codex/e047-driver at 5bc88a0. Windows x64 physical
+kernel and bidirectional public WAN trials passed 270/270 each across
+rekey. One-sided WAN setup failed. Windows test package and trust
+changes were removed. macOS extension backed up and replaced on disk.
+Manual approval, reboot and physical Mac kernel verification remain.
+Use the E052 service stack, never the partial driver branch as a
+release. Retain vector and Mesh checks during integration.
+
+## OpenWrt kernel acceptance · E053 · codex/unified-axis · c2ee76a + local edits
+
+[E053](kb/experiments/E053-openwrt-kernel.md) fixes both Linux UDP
+release calls for the target kernel signature. Six shared platform
+lines bring totals to 9,319 and 9,464. The E047 delta remains 145.
+Stock core and vectors passed. Linux 7.0 VM echoes passed 12,800/12,800.
+OpenWrt 7.3.1 physical kernel to Mac userspace passed 270/270 across
+rekey and 30/30 after restarting the Mac test service on a new port.
+Test module and interfaces removed. No production integration.
+Mac and Windows kernel trials, physical WAN and sustained use remain.
+
+## E047 size decision · codex/unified-axis · c2ee76a + local edits
+
+The owner authorized an increase subject to review. [Principle 11](PRINCIPLES.md)
+now permits the measured E047 increment only. The [size comparison](../lab/privacy/e047-size.sh)
+passed at 1,542 → 1,687 protocol and 9,313 → 9,458 total physical lines.
+This supersedes the E052 size hold. No change to runtime or to device
+acceptance. Physical driver tests, WAN and sustained use remain open.
+
+## E047 device and size checks · E052 · codex/unified-axis · c2ee76a + local edits
+
+[E052](kb/experiments/E052-e047-acceptance.md) shares tag truncation
+and peer failure cleanup. Protocol 1,687 vs 1,542 lines. Core lower
+bound 5,580 vs 5,435. Net +145 in each overlapping count. Preserve
+readability. Neither original principle 11 limit is met.
+Mac/OpenWrt userspace tunnels passed both timed runs. The revised
+Windows fixture and Linux VM kernel passed. In a matched simulated
+port change both v3 and E047 lost 15 probes per direction before
+recovery. Physical kernel drivers, WAN and sustained use remain open.
+No production integration or installed driver changes.
+
+## Latest version only · E051 · codex/unified-axis · c2ee76a + local edits
+
+Upgrade peers, service and driver together. Maintain one wire version.
+No backward interoperability, negotiation or automatic downgrade.
+The active version remains v3 until a replacement passes acceptance.
+
+[E051](../lab/privacy/e047-compat.sh) applies a distinct lab KIF value
+in a temporary E047 copy. The existing SET_DEV check suffices. Both
+matching builds completed a challenged handshake and opened DATA.
+Both mixed combinations rejected setup before bind. Seven synthetic
+frames in each direction covering all six types were silent in the
+userspace parser and host-compiled kcore. Native and ASan/UBSan runs
+matched the [fixture hashes](../lab/privacy/e047-vectors.sha256).
+These are regression fingerprints of a test control record and framed
+datagrams on little-endian hosts. Physical drivers were not exercised.
+Stock core tests and v3 vectors passed.
+
+The UDP layout rerun delivered 2,048/2,048 messages in 1,024 setups.
+E049 moved the initial key but revealed its position through the
+public width encoding (67 short and 189 long). Close that variant.
+E047 retains a fixed HELLO and public offsets. No production changes.
+E050 size and device acceptance issues remain open.
+
+## E047 review · codex/unified-axis · c2ee76a + local edits
+
+[E050](kb/experiments/E050-e047-review.md) keeps wire 247 isolated.
+The lab patch handles random failures, late rotation and receipt
+exhaustion. Internal OpenSSL checks passed 128 exchanges. Native,
+sanitizer and stock v3 suites passed. Three physical LAN pairs passed
+78 setups and 1,314 app deliveries including timed rekeys. Linux arm64
+VM kernel echoes passed 12,800/12,800. No external sign-off. Hold for
+wire and driver compatibility, principle 11, physical driver trials,
+WAN transitions and sustained use. Fixed HELLO and public offsets remain.
+
+## Passive metadata decision · codex/unified-axis · c2ee76a + local edits
+
+[E046–E049](kb/experiments/E046-continuity.md) closes the comparison
+of fixed lengths, public offsets and cross-session disclosure. Prefer
+E047 for independent review. It removes the two direct sequence signals
+and avoids cache-dependent challenges at the cost of a fresh challenge
+on warm starts under load. E049 varied initial lengths and offsets
+while keeping the layout publicly parseable. No production change.
+
+4,096 device simulations and 1,024 loopback UDP setups delivered data
+both ways. Native and sanitizer runs passed, as did the unchanged v3
+core and vectors. All 22 symbolic outcomes matched expectations within
+the stated abstractions. Partial observations do not establish full-flow
+unlinkability. Keep the lab patches isolated pending cryptographic
+review, entropy failure tests, compatibility and device acceptance.
+
+## Recovery and handshake trade-offs · codex/unified-axis · c2ee76a + local edits
+
+[E044](kb/experiments/E044-slack.md) compared 47,564 simulated trials.
+Relaxing the deadline helped duplex schedules. Sparse one-way feedback
+and first-response ambiguity remain. [E045](kb/experiments/E045-flights.md)
+ran four policies on 60 conditions. A measured CONF-only retry saved
+four seconds in eight cases, with extra bytes on four latency shifts.
+Keep it experimental. Core tests and vectors passed. E028 matched and
+both new experiments matched under ASan/UBSan. Real paths, repeated
+loss, rekey concurrency and driver behavior remain unverified.
+Clarified evaluation criteria in the principles. No wire, timer or
+deployment change. Fixed HELLO and visible receipt sequencing remain.
+
+## P0-C metadata and lengths · codex/unified-axis · c2ee76a + local edits
+
+[E042](kb/experiments/E042-metadata.md) checked 3072 simulated setups,
+6144 data deliveries and 46 symbolic outcomes including controls.
+The visible receipt number spans pairs and key rotations. Long-term
+pair protection alone does not guarantee past metadata privacy.
+[E043](kb/experiments/E043-budget.md) compared five layouts. The
+paired build has one possible size common to both cookie states.
+No wire change. Full-flow privacy and real paths remain unverified.
+
+
+## P0 HELLO fields · codex/unified-axis · c2ee76a + local edits
+
+[E041](kb/experiments/E041-fields.md) reviewed deployed mechanisms and
+reran E040. All six summaries matched. Across 512 cookie retries only
+four positions stayed constant within each build. Each retry retained
+its original 1192-byte body. The paired field set leaves zero padding
+room under the 1232-byte limit. Variable ordering does not guarantee
+confidentiality. No wire change. Metadata secrecy and real-network
+recognition remain unproved.
+
+
+## P0 traffic visibility · codex/unified-axis · c2ee76a + local edits
+
+[E040](kb/experiments/E040-visibility.md) reproduced stable handshake
+lengths and directions in all six offline groups. Both nDPI versions
+reported all 1,536 flows as Unknown and identified both WireGuard
+controls. A public corpus shows first-length overlap for the paired
+variant. Keep peer admission and passive visibility separate. Real
+network classification and other transports remain unmeasured.
+Lab only. No change to v3 or the silence rule.
+
+## P0-B footprint · codex/unified-axis · c2ee76a + local edits
+
+[E039](kb/experiments/E039-footprint.md) measured E033 + C + E037
+without E038 in disposable copies. Scalar added 100 lines, parallel
+150. Protocol totals 1642 and 1692 both exceed 1300. At 1024 peers
+median rejection cost fell from 12.662 to 4.710 µs with the parallel
+variant. Native device, handshake, core and mutation checks passed,
+as did device and fixture checks under sanitizers and translated x86.
+Stock vectors passed. No experimental wire approval, target driver
+integration, production change or new size exception.
+
+## P0-B1 predicted HELLO · codex/unified-axis · c2ee76a + local edits
+
+[E038](kb/experiments/E038-predict.md) reused C and E037 with a
+volatile next-HELLO marker. At 1024 peers warm admission plus refresh
+estimated 2.563 µs versus B 2.426 and C 4.910. All 5120 local fresh
+exchanges passed. Cache loss still needs a linear scan on the same
+packet. Passive symbolic controls, sanitizers, E037 and stock core
+tests passed. No production change. Filter ambiguity, dynamic roster,
+active privacy and real network load remain open. Stop at warm-path
+feasibility. No general sublinear cold identification result.
+
+## P0-B2 sealed slot · codex/unified-axis · c2ee76a + local edits
+
+[E037](kb/experiments/E037-biscuit.md) removed the CONF peer scan
+in an isolated wire and Linux driver experiment. One candidate at
+1–1024 pairs. At 1024 the median verification cost fell from 2398
+to 13.3 µs. Three native runs, sanitizers, symbolic controls, stock
+tests and vectors passed. Linux VM delivered 12840/12840 echo replies
+including four leaf restarts. Guest copy removed and VM stopped.
+No production edits. HELLO still scales linearly. Copied requests,
+expiry, invalid load, size and cross-driver compatibility remain open.
+
+## P0-B literature review · codex/unified-axis · c2ee76a + local edits
+
+[E036](kb/experiments/E036-private-identification.md) screened seven
+families against cold HELLO admission. None demonstrated all P0-B
+conditions. The linear counting bound applies only to independent
+candidate tests without a routing signal. Keep C as a reference.
+After authenticated HELLO, a sealed pair reference in the biscuit
+could avoid a second scan in CONF. Sizing and local links checked.
+No wire change, new implementation, security proof or benchmark.
+
+## P0-B scale · codex/unified-axis · c2ee76a + local edits
+
+[E035](kb/experiments/E035-scale.md) closes the general throughput
+claim. Native arm64 C delivered 97%, 93% and 48% of B at 16, 64 and
+1024 peers in a repeat. All 6144 local pair trials and negative controls
+passed across native arm64, translated x86-64 and Linux arm64 VM runs.
+Linux kernel DATA with userspace admission delivered 38400/38400 echo
+replies across A/B/C at 16 peers. E034 privacy regressions, symbolic
+controls, 64-peer sanitizers and core tests passed as expected.
+No production changes. Retain C for small-listener research only.
+Native x86, physical devices, active privacy and concurrent handshake
+load remain open. The disposable guest copy was removed and VM stopped.
+
+## P0-B private lookup · codex/unified-axis · c2ee76a + local edits
+
+[E034](kb/experiments/E034-private-lookup.md) compared two candidates
+without a fixed lookup ID. For 1024 configured entries, valid lookup
+and authentication took 2.277 µs for B, 4.656 for C and 3.443 for D
+including in-memory refill. Prefer C as a research reference for shared
+listeners. D reused IDs after rollback and stalled after 16 skips.
+All 22 exchanges matched v3 simulation timing. Seven native runs,
+ASan/UBSan, E033 regression, seven core suites and symbolic controls
+passed as expected. Passive two-transcript scope only. No production
+change. Multi-peer binding, other CPUs, hardware and real load remain
+unverified. Prior replay limitations still apply.
+
+## P0-B first-flight admission · codex/unified-axis · c2ee76a + local edits
+
+[E033](kb/experiments/E033-admission.md) uses E022's admission and
+retry questions as the working P0-B scope. Two pair gates stayed silent
+on wrong secrets and matched v3 in 26/26 timing comparisons. Indexing
+bounded MAC work at the cost of linkability. Valid copies still drew
+replies. A fresh exchange restored delivery after duplicate suppression
+at one extra RTT. No production changes or protocol approval.
+
+Five repeats, ASan/UBSan, seven core suites and symbolic controls passed.
+Open issues include binding the lookup to the final pair, versioning,
+Mesh preconfiguration, overload parity, real paths and driver acceptance.
+
+## P0-A boundary · codex/unified-axis · c2ee76a + local edits
+
+[E032](kb/experiments/E032-boundary.md) closes this investigation
+under its stated assumptions. Timely initiation without a signal
+requires the same speculation in a healthy twin. First-flight address
+authorization cannot establish current ownership after reassignment.
+No candidate adopted. D008 remains a baseline with an open silence
+conflict. Revisit only with a distinguishing observation or an explicit
+change of target. No production changes.
+
+Ten native repeats and ASan/UBSan matched. Seven core suites passed.
+E031 loopback and symbolic controls reproduced. No hardware claims.
+
+## P0-A return path · codex/unified-axis · c2ee76a + local edits
+
+[E031](kb/experiments/E031-path-proof.md) matched or beat D008 in all
+4742 phases given an exact external mapping event within one RTT.
+Blind and stale controls failed. All 200 other-port UDP copies were
+silent. Reassigning the same port elicited 50 replay and 50 unseen
+HELLO replies. No copy installed a session. Address binding alone
+cannot prove current ownership. No production change.
+
+Two native and one ASan/UBSan run matched for the grid and UDP tests.
+Seven core suites, eight earlier timed fixtures and both symbolic
+runners passed their expected checks. E027–E030 outputs matched.
+Independent mapping evidence, router NAT and drivers remain unverified.
+
+## P0-A single-use credentials · codex/unified-axis · c2ee76a + local edits
+
+[E030](kb/experiments/E030-ticket.md) ran 28452 simulated trials.
+Single-use grants missed delivery within 1500 ms in 3235/4742 cases.
+Per-packet serials tied D008 only across the full grid with ideal
+zero-delay commits. A first copy still authorized a wrong-path reply.
+Eight logical bytes per pair and direction exclude rollback protection.
+No production change. Independent return-path evidence remains open.
+
+Two native grids and ASan/UBSan agreed on macOS arm64. Process-exit
+controls matched under sanitizers. Seven core suites and both symbolic
+runners met expectations, including the wrong-path counterexample.
+No physical power cut, real NAT, multi-lane or driver acceptance.
+
+## P0-A authenticated requests · codex/unified-axis · c2ee76a + local edits
+
+[E029](kb/experiments/E029-recovery.md) tested 28452 simulated cases.
+Perfect clocks tied D008 in all 4742 comparisons. A 5 ms margin with
+aligned clocks tied 2655. A copied request arriving first from a new
+source still authorized a reply. Do not adopt. Added cost is 24 bytes
+per business packet. No production or wire change this round.
+
+The symbolic extension retained both forward secrecy queries under
+later pair-secret disclosure. MAC-only uniqueness failed as expected.
+Seven core suites, six earlier timed fixtures and the v3 model passed.
+Two runs and ASan/UBSan matched on macOS arm64. No real NAT, driver,
+clock or crash-persistence acceptance. Further work needs independent
+evidence of the return address or a local restart trigger.
+
+## P0-A one-way feedback · codex/unified-axis · c2ee76a + local edits
+
+[E028](kb/experiments/E028-feedback.md) ran 19096 simulated trials.
+One empty receipt per active second cost 32 UDP payload bytes/s on
+steady one-way traffic. Checking before initiation reduced false starts
+from 7/30 to 2/30 controls. No candidate matched D008 in any of the
+2000 regular one-way phases. Only direct initiation matched all duplex
+phases. Sparse feedback leaves indistinguishable healthy and failed
+histories before the deadline. Keep D008. No production edits this round.
+Two native runs and ASan/UBSan agreed. Seven core suites and five prior
+timed fixtures passed. Real NAT, kernel timing, repeated interruptions
+and concurrent rekeys remain open.
+
+## P0-A after routing repairs · codex/unified-axis · c2ee76a + local edits
+
+[E027](kb/experiments/E027-deadline.md) closes both E026 findings.
+Control frames no longer roam in kernel mode. Eviction of a failed
+learned destination preserves failover. Seven suites passed on macOS
+and Linux arm64, including vectors. macOS sanitizers passed. All 80
+loopback comparisons agreed and 30/30 post-transition large pings
+passed in Linux namespaces. Physical NAT and other drivers remain open.
+
+The isolated timing grid matched on repeat and under ASan/UBSan.
+On-send matched or beat D008 in 2000/2000 duplex and 75/2000 one-way
+phases. Six false starts in six disturbed controls block adoption.
+Production still uses D008. No deployment.
+
+Principle 11 remains over budget. Counting physical lines in the four
+protocol C/header pairs gives 1542 (+6) against 1300. Core src/*.c,
+include/axis/*.h and tools C/headers alone total 5435 against 3500.
+Review duplicate endpoint management for reduction before adding any
+monitor. No budget increase assumed.
+
+## P0-A silent NAT rebinding · codex/unified-axis · c2ee76a
+
+[E026](kb/experiments/E026-nat.md) ran 80 loopback trials and 351
+simulations. A lane-0 empty packet restored the return route in all ten
+auxiliary-lane cases. Demand-gated checks shortened recovery after
+concurrent restart but missed the universal D008 deadline. Review the
+control-frame roaming mismatch and stale destination after path eviction
+before adoption. Five repeats, sanitizers and six core suites passed.
+No production change. Real NAT and driver acceptance remain open.
+
+## P0-A stale destinations · codex/unified-axis · c2ee76a
+
+[E025](kb/experiments/E025-mobility.md) tested 60 UDP loopback cases
+and 68 timed scenarios. Following configured alternate paths through
+confirmation restored traffic. A local event within one RTT matched
+or beat D008 in the tested grid. With no reachable address, neither
+endpoint recovered. Ten repeats and sanitizers matched. Six native
+suites and E021–E024 passed. No production change. Open items include
+silent NAT remapping, OS events, real paths and concurrent rekey safety.
+
+## P0-A minimal state · codex/unified-axis · c2ee76a
+
+[E024](kb/experiments/E024-minimal.md) used fresh processes and IPv4
+loopback UDP. Configured, cached and D008 modes each passed 100 restarts.
+The first two use fresh handshakes and ignore unknown DATA. Configured
+needs zero additional bytes. The 42-byte hint assumes a separate
+enrollment generation. Valid in-window rollback still works. Six native
+suites, 60 sanitizer restarts and all 12 existing model outcomes passed.
+The model excludes the cache. No production change. Real power cuts,
+stale routes, kernel paths and privacy of local metadata remain open.
+
+## P0-A standalone recovery · codex/unified-axis · c2ee76a
+
+[E023](kb/experiments/E023-standalone.md) combined an endpoint hint with
+sender-side checks. Of 28 reboot pairs, 13 improved, five tied, six
+regressed, two recovered only with the candidate and two timed out on
+both sides. Four of six healthy controls triggered extra handshakes.
+Per-send checks tied all 110 steady-link timing trials at high overhead.
+Ten repeats and ASan/UBSan matched on macOS arm64. E021, E022 and six
+native suites passed. Keep D008. No Mesh or production changes. Actual
+power loss, kernel traffic, address reuse and pre-pair silence remain open.
+
+## P0 silent recovery · codex/unified-axis · c2ee76a
+
+[E022](kb/experiments/E022-silent-recovery.md) suppressed unknown-index
+replies and initiated locally on restart. Of 20 simulated comparisons,
+13 improved, one tied and six regressed. Twelve ideal notification tests
+matched or beat D008 only at delays up to one RTT in the tested grid.
+No real notification service was assumed. Pre-pair replies remain in v3.
+Twenty repeats, ASan/UBSan, E021 and six native suites passed on macOS
+arm64. No production change. Keep D008 pending evidence on real paths
+and separate review of first-flight authentication and retransmission.
+
+## V3 traffic privacy study · codex/unified-axis · c2ee76a
+
+[E021](kb/experiments/E021-v3-privacy.md) covers the fixed wire layout,
+pre-authentication replies and D008 recovery. Six native suites passed
+on macOS arm64. Twenty offline runs passed six admission and five restart
+cases each. Silent recovery took 15 simulated seconds without a known
+destination. Local demand with a reachable peer recovered on the first
+send opportunity. Review principles 1, 7 and 8, the RESET vector label
+and kernel load handling before adoption. Real paths, driver behavior
+and classification remain untested. No production changes.
+
 ## Automatic previews · main · bd326af and fde3d7b
 
 The unified source is now on main. The [first push](https://github.com/Zichao-xu/AXIS/actions/runs/49865586580)

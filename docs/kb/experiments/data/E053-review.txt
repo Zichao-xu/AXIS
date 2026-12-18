@@ -1,0 +1,27 @@
+v3 protocol=1542 core=5463 kernel=513 platforms=3343 total=9319
+E047 protocol=1687 core=5608 kernel=513 platforms=3343 total=9464
+delta protocol=145 total=145
+vectors: match ../docs/spec/axis-v3-vectors.txt
+openssl_exchanges=128 failed_draws=8 rotation_failure=pass delayed_rotation=pass exhaustion=pass
+version=247 hello=1232 cookie=88 cold=512 warm=512 retry=1024 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/896 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+mode=E047
+in 16 6400 6400
+out 16 6400 6400
+OpenWrt kernel and macOS userspace
+3 packets transmitted, 3 packets received, 0.0% packet loss
+in:135 packets transmitted, 135 packets received, 0% packet loss
+out:135 packets transmitted, 135 packets received, 0.0% packet loss
+cleaned
+  latest handshake: 8 seconds ago
+  transfer: 262.23 KiB received, 262.23 KiB sent
+axis-tun: handshake msgs ok 5, rejected 0, initiations sent 1, keys installed 3, cookies sent 2 / received 0, no route 0, spoofed source 0
+Restart with changed source port
+3 packets transmitted, 3 packets received, 0.0% packet loss
+in:15 packets transmitted, 15 packets received, 0% packet loss
+out:15 packets transmitted, 15 packets received, 0.0% packet loss
+migrated
+cleaned
+axis-tun: handshake msgs ok 1, rejected 0, initiations sent 1, keys installed 1, cookies sent 0 / received 0, no route 0, spoofed source 0
+2aa0811613351fa67a5bd0ad261b5d70fc42db5918c53034733073c5d420189a  platform/linux/kmod/main.c
+70ad7a584f670a47448bb97e0e143060a32852d452f3d4f4102bb917648aff8a  lab/privacy/e047-size.sh

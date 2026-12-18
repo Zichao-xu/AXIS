@@ -1,0 +1,56 @@
+run=1 n=1 window_build_ms=0.021 A=2.249 B=2.240 C=2.238 D=2.253 D_refill=1.141
+run=1 n=8 window_build_ms=0.146 A=18.098 B=2.264 C=2.303 D=2.268 D_refill=1.171
+run=1 n=64 window_build_ms=1.208 A=144.598 B=2.297 C=2.391 D=2.230 D_refill=1.157
+run=1 n=512 window_build_ms=9.571 A=1156.188 B=2.287 C=3.282 D=2.223 D_refill=1.145
+run=1 n=1024 window_build_ms=18.606 A=2290.562 B=2.263 C=4.599 D=2.146 D_refill=1.110
+run=1 valid B n=1024 count=4096 us=2.264
+run=1 valid C n=1024 count=4096 us=4.697
+run=1 valid D n=1024 count=4096 us=3.405
+run=2 n=1 window_build_ms=0.020 A=2.255 B=2.301 C=2.250 D=2.255 D_refill=1.152
+run=2 n=8 window_build_ms=0.149 A=17.939 B=2.262 C=2.264 D=2.256 D_refill=1.135
+run=2 n=64 window_build_ms=1.156 A=143.309 B=2.262 C=2.384 D=2.242 D_refill=1.146
+run=2 n=512 window_build_ms=9.144 A=1133.750 B=2.241 C=3.196 D=2.192 D_refill=1.099
+run=2 n=1024 window_build_ms=18.004 A=2240.812 B=2.257 C=4.657 D=2.163 D_refill=1.135
+run=2 valid B n=1024 count=4096 us=2.315
+run=2 valid C n=1024 count=4096 us=4.749
+run=2 valid D n=1024 count=4096 us=3.469
+run=3 n=1 window_build_ms=0.021 A=2.224 B=2.184 C=2.185 D=2.164 D_refill=1.104
+run=3 n=8 window_build_ms=0.140 A=17.728 B=2.235 C=2.219 D=2.247 D_refill=1.105
+run=3 n=64 window_build_ms=1.149 A=141.738 B=2.265 C=2.331 D=2.234 D_refill=1.147
+run=3 n=512 window_build_ms=9.221 A=1136.969 B=2.225 C=3.204 D=2.244 D_refill=1.149
+run=3 n=1024 window_build_ms=18.469 A=2258.125 B=2.284 C=4.614 D=2.249 D_refill=1.134
+run=3 valid B n=1024 count=4096 us=2.283
+run=3 valid C n=1024 count=4096 us=4.616
+run=3 valid D n=1024 count=4096 us=3.443
+run=4 n=1 window_build_ms=0.022 A=2.219 B=2.209 C=2.229 D=2.229 D_refill=1.137
+run=4 n=8 window_build_ms=0.165 A=17.858 B=2.200 C=2.193 D=2.197 D_refill=1.111
+run=4 n=64 window_build_ms=1.259 A=142.504 B=2.220 C=2.361 D=2.210 D_refill=1.131
+run=4 n=512 window_build_ms=9.102 A=1141.219 B=2.253 C=3.218 D=2.261 D_refill=1.121
+run=4 n=1024 window_build_ms=18.341 A=2249.625 B=2.263 C=4.658 D=2.217 D_refill=1.145
+run=4 valid B n=1024 count=4096 us=2.216
+run=4 valid C n=1024 count=4096 us=4.792
+run=4 valid D n=1024 count=4096 us=3.425
+run=5 n=1 window_build_ms=0.021 A=2.226 B=2.232 C=2.237 D=2.242 D_refill=1.130
+run=5 n=8 window_build_ms=0.139 A=17.911 B=2.238 C=2.237 D=2.237 D_refill=1.122
+run=5 n=64 window_build_ms=1.175 A=142.270 B=2.261 C=2.315 D=2.183 D_refill=1.099
+run=5 n=512 window_build_ms=9.213 A=1132.312 B=2.241 C=3.208 D=2.233 D_refill=1.131
+run=5 n=1024 window_build_ms=18.356 A=2257.375 B=2.246 C=4.717 D=2.223 D_refill=1.123
+run=5 valid B n=1024 count=4096 us=2.254
+run=5 valid C n=1024 count=4096 us=4.637
+run=5 valid D n=1024 count=4096 us=3.322
+run=6 n=1 window_build_ms=0.023 A=2.253 B=2.231 C=2.265 D=2.216 D_refill=1.122
+run=6 n=8 window_build_ms=0.138 A=17.438 B=2.313 C=2.397 D=2.321 D_refill=1.188
+run=6 n=64 window_build_ms=1.258 A=235.750 B=2.756 C=2.795 D=2.431 D_refill=1.237
+run=6 n=512 window_build_ms=10.167 A=1229.469 B=2.389 C=3.339 D=2.311 D_refill=1.172
+run=6 n=1024 window_build_ms=19.617 A=2361.250 B=2.345 C=4.832 D=2.260 D_refill=1.147
+run=6 valid B n=1024 count=4096 us=2.370
+run=6 valid C n=1024 count=4096 us=4.656
+run=6 valid D n=1024 count=4096 us=3.546
+run=7 n=1 window_build_ms=0.021 A=2.249 B=2.259 C=2.236 D=2.252 D_refill=1.139
+run=7 n=8 window_build_ms=0.139 A=17.782 B=2.211 C=2.183 D=2.182 D_refill=1.159
+run=7 n=64 window_build_ms=1.144 A=140.512 B=2.230 C=2.374 D=2.184 D_refill=1.150
+run=7 n=512 window_build_ms=9.219 A=1132.531 B=2.233 C=3.210 D=2.169 D_refill=1.132
+run=7 n=1024 window_build_ms=18.382 A=2271.750 B=2.258 C=4.567 D=2.186 D_refill=1.119
+run=7 valid B n=1024 count=4096 us=2.277
+run=7 valid C n=1024 count=4096 us=4.601
+run=7 valid D n=1024 count=4096 us=3.470

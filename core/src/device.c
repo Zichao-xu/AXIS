@@ -37,23 +37,17 @@ static void ix_del(axis_device *d, uint32_t idx) {
 static uint32_t ix_new(axis_device *d) {
     for (;;) {
         uint32_t x;
-        axis_randombytes((uint8_t *)&x, sizeof x);
+        if (axis_randombytes((uint8_t *)&x, sizeof x)) return 0;
         if (x && !ix_find(d, x)) return x;
     }
 }
 
 // ---------------- helpers ----------------
 
-static void mac16(uint8_t out[16], const uint8_t *key, size_t keylen, const uint8_t *m, size_t len) {
-    uint8_t full[32];
-    axis_hmac(full, key, keylen, m, len, NULL, 0);
-    memcpy(out, full, 16);
-}
-
 static int alive(const axis_slot *s, uint64_t now) { return s && now - s->born_ns < AXIS_REJECT_AFTER_TIME_NS; }
 
 static void set_ep(axis_dpeer *p, const axis_endpoint *from) {
-    if (from && from->len <= AXIS_ENDPOINT_MAX) p->ep = *from, p->have_ep = 1;
+    if (from && from->len <= AXIS_ENDPOINT_MAX) p->ep = *from, p->have_ep = 1, p->ep_evicted = 0;
 }
 
 // ---------------- paths (D008) ----------------
@@ -64,6 +58,11 @@ static axis_path *path_find(axis_dpeer *p, const axis_endpoint *e) {
     for (int i = 0; i < AXIS_PATHS; i++)
         if (p->path[i].state && ep_eq(&p->path[i].ep, e)) return &p->path[i];
     return NULL;
+}
+
+static void path_forget(axis_dpeer *p, axis_path *q) {
+    if (q->state == AXIS_PATH_DOWN && ep_eq(&q->ep, &p->ep)) p->ep_evicted = 1;
+    q->state = AXIS_PATH_NONE;
 }
 
 // e as a path of p: found, else a free entry, else the least recently heard learned path that is
@@ -77,6 +76,7 @@ static axis_path *path_add(axis_dpeer *p, const axis_endpoint *e, int cfg, uint6
         if (!q->cfg && q->state != AXIS_PATH_UP && (!v || q->seen_ns < v->seen_ns)) v = q;
     }
     if (!v) return NULL;
+    path_forget(p, v);
     memset(v, 0, sizeof *v);
     v->ep = *e, v->state = AXIS_PATH_CAND, v->cfg = (uint8_t)cfg, v->seen_ns = now;
     return v;
@@ -95,7 +95,7 @@ static axis_path *path_best(axis_dpeer *p, const axis_endpoint *not) {
 // where the device's own messages go: the peer's latest address unless that path is down
 static const axis_endpoint *dest(axis_dpeer *p) {
     axis_path *q = path_find(p, &p->ep), *b;
-    if (q && q->state == AXIS_PATH_DOWN && (b = path_best(p, NULL))) return &b->ep;
+    if ((q ? q->state == AXIS_PATH_DOWN : p->ep_evicted) && (b = path_best(p, NULL))) return &b->ep;
     return &p->ep;
 }
 
@@ -103,9 +103,7 @@ static axis_slot *slot_of(axis_keypair *kp) { return (axis_slot *)((char *)kp - 
 
 static void token_of(const axis_device *d, uint32_t idx, uint8_t t[16]) {
     uint8_t m[4] = {(uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)(idx >> 16), (uint8_t)(idx >> 24)};
-    uint8_t full[32];
-    axis_hmac(full, d->reset_key, 32, m, 4, NULL, 0);
-    memcpy(t, full, 16);
+    axis_mac16(t, d->reset_key, 32, m, sizeof m, NULL, 0);
 }
 
 // a control frame sealed under s on lane 0: payload = 0 || kind || body
@@ -128,48 +126,140 @@ static void token_out(axis_device *d, axis_slot *s, const axis_endpoint *to, axi
 
 static void rotate_cookie_secret(axis_device *d, uint64_t now) {
     if (d->cookie_secret_ns && now - d->cookie_secret_ns < AXIS_COOKIE_SECRET_LIFE_NS) return;
-    axis_randombytes(d->cookie_secret, 32);
+    if (axis_randombytes(d->cookie_secret, 32)) {
+        axis_wipe(d->cookie_secret, 32);
+        d->cookie_secret_ns = 0;
+        return;
+    }
     d->cookie_secret_ns = now ? now : 1;
 }
 
-static void cookie_for(axis_device *d, uint8_t c[16], const axis_endpoint *from) {
-    mac16(c, d->cookie_secret, 32, from->b, from->len);
+static void end_cookie(axis_dpeer *p) {
+    axis_wipe(p->cookie, sizeof p->cookie);
+    p->cookie_ns = 0;
 }
 
-// mac2 over msg[0..mac2) with the cookie we hold for p (zero when none or stale)
-static void put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now) {
-    if (p->cookie_ns && now - p->cookie_ns < AXIS_COOKIE_SECRET_LIFE_NS) mac16(msg + mac2_off, p->cookie, 16, msg, mac2_off);
-    else memset(msg + mac2_off, 0, 16);
+// Missing cookies carry independent padding covered by the outer pair proof.
+static int put_mac2(axis_dpeer *p, uint8_t *msg, size_t mac2_off, uint64_t now) {
+    if (p->cookie_ns && now - p->cookie_ns < AXIS_COOKIE_SECRET_LIFE_NS) axis_mac16(msg + mac2_off, p->cookie, 16, msg, mac2_off, NULL, 0);
+    else return axis_randombytes(msg + mac2_off, 16);
+    return 0;
 }
 
-static int mac1_ok(const axis_device *d, const uint8_t *msg, size_t mac1_off) {
-    uint8_t m[16];
-    mac16(m, d->id.mac1_key, 32, msg, mac1_off);
-    return !axis_ct_compare(m, msg + mac1_off, 16);
+// E047. Scalar admission filter, one precomputed receive key per peer.
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define block_key aes_v8_set_encrypt_key
+#define block_encrypt aes_v8_encrypt
+#else
+#define block_key axis_aesni_set_encrypt_key
+#define block_encrypt axis_aesni_encrypt
+#endif
+extern int block_key(const unsigned char *, int, void *);
+extern void block_encrypt(const unsigned char *, unsigned char *, const void *);
+
+static void admission_key(uint8_t out[32], const uint8_t pair[32], const uint8_t src[32], const uint8_t dst[32]) {
+    static const char domain[] = "AXIS E047 admission";
+    uint8_t ids[64];
+    memcpy(ids, src, 32);
+    memcpy(ids + 32, dst, 32);
+    axis_hmac(out, pair, 32, domain, sizeof domain - 1, ids, sizeof ids);
+}
+
+static int expand_filter(axis_filter_key *f, const uint8_t key[32]) {
+    static const char label[] = "AXIS E047 filter";
+    uint8_t secret[32];
+    axis_hmac(secret, key, 32, label, sizeof label - 1, NULL, 0);
+    int rc = block_key(secret, 256, f);
+    axis_wipe(secret, sizeof secret);
+    return rc;
+}
+
+static void hint(uint8_t out[8], const axis_filter_key *f, const uint8_t mac[16]) {
+    uint8_t block[16];
+    block_encrypt(mac, block, f);
+    memcpy(out, block, 8);
+    axis_wipe(block, sizeof block);
+}
+
+static axis_dpeer *candidate(axis_device *d, const uint8_t *hello) {
+    axis_dpeer *found = NULL;
+    size_t matches = 0;
+    for (size_t i = 0; i < d->npeers; i++) {
+        axis_dpeer *p = &d->peers[i];
+        if (p->removed) continue;
+        uint8_t expected[8];
+        hint(expected, &p->filter, hello + AXIS_HS1_MAC1);
+        if (!axis_ct_compare(expected, hello + AXIS_HS1_LEN - 8, 8)) {
+            found = p;
+            matches++;
+        }
+    }
+    return matches == 1 ? found : NULL;
+}
+
+// MAC the body and mac2. COOKIE has no mac2 and carries its own trailing tag.
+static void proof(uint8_t out[16], const uint8_t key[32], const uint8_t *m, size_t off) {
+    size_t tail = m[0] == AXIS_MSG_COOKIE ? 0 : 16;
+    axis_mac16(out, key, 32, m, off, m + off + 16, tail);
+}
+
+static int admitted(const axis_dpeer *p, const uint8_t *m, size_t off) {
+    uint8_t tag[16];
+    if (!p || p->removed) return 0;
+    proof(tag, p->ingress, m, off);
+    return !axis_ct_compare(tag, m + off, 16);
+}
+
+static void protect_request(axis_dpeer *p, axis_out *out) {
+    uint8_t *m = out->msg;
+    proof(m + p->last_mac1, p->egress, m, p->last_mac1);
+    if (m[0] != AXIS_MSG_HELLO) return;
+    axis_filter_key f;
+    if (expand_filter(&f, p->egress)) out->len = 0;
+    else hint(m + AXIS_HS1_LEN - 8, &f, m + AXIS_HS1_MAC1);
+    axis_wipe(&f, sizeof f);
+}
+
+// Restore the inner MAC for the existing transcript and cookie routines.
+static void inner(uint8_t *m, const uint8_t *wire, size_t len, size_t off, const uint8_t key[32]) {
+    memcpy(m, wire, len);
+    axis_mac16(m + off, key, 32, wire, off, NULL, 0);
+}
+
+static void challenge_key(uint8_t k[32], const uint8_t direction[32], const uint8_t salt[32]) {
+    static const char label[] = "AXIS E047 cookie";
+    axis_hmac(k, direction, 32, label, sizeof label - 1, salt, 32);
 }
 
 // Under load, a handshake message must carry mac2 for its source; otherwise answer with a
 // cookie and do no asymmetric work. Returns 1 if the message may proceed.
-static int cookie_gate(axis_device *d, uint64_t now, int under_load, const uint8_t *msg, size_t mac1_off,
+static int cookie_gate(axis_device *d, uint64_t now, int under_load, axis_dpeer *p, const uint8_t *msg, size_t mac1_off,
                        const axis_endpoint *from, axis_out *out) {
     if (!under_load) return 1;
     size_t mac2_off = mac1_off + 16;
     uint8_t c[16], m2[16];
     rotate_cookie_secret(d, now);
-    cookie_for(d, c, from);
-    mac16(m2, c, 16, msg, mac2_off);
-    if (!axis_ct_compare(m2, msg + mac2_off, 16)) return 1;
-    // cookie reply: type, version, 0, 0, receiver index (= their sender index), nonce, AEAD(cookie)
+    if (!d->cookie_secret_ns) return 0;
+    axis_mac16(c, d->cookie_secret, 32, from->b, from->len, msg + 4, 4);
+    axis_mac16(m2, c, 16, msg, mac2_off, NULL, 0);
+    int valid = !axis_ct_compare(m2, msg + mac2_off, 16);
+    axis_wipe(m2, sizeof m2);
+    if (valid) { axis_wipe(c, sizeof c); return 1; }
+    // cookie reply: type, version, 0, 0, receiver index (= their sender index), salt, AEAD(cookie), proof
     uint8_t *r = out->msg;
     memset(r, 0, AXIS_COOKIE_LEN);
     r[0] = AXIS_MSG_COOKIE, r[1] = AXIS_PROTOCOL_VERSION;
     memcpy(r + 4, msg + 4, 4);
-    uint64_t n = d->cookie_nonce++;
-    for (int i = 0; i < 8; i++) r[8 + i] = (uint8_t)(n >> (8 * i));
+    if (axis_randombytes(r + 8, 32)) { axis_wipe(c, sizeof c); return 0; }
+    uint8_t k[32];
+    challenge_key(k, p->egress, r + 8);
     axis_aead a;
-    axis_aead_init(&a, d->cookie_key);
-    axis_aead_seal(&a, n, msg + mac1_off, 16, r + 16, c, 16, r + 32); // AD = their mac1
+    axis_aead_init(&a, k);
+    axis_aead_seal(&a, 0, msg + mac1_off, 16, r + 40, c, 16, r + 56);
     axis_aead_wipe(&a);
+    axis_wipe(k, sizeof k);
+    axis_wipe(c, sizeof c);
+    proof(r + AXIS_COOKIE_LEN - 16, p->egress, r, AXIS_COOKIE_LEN - 16);
     out->to = *from, out->len = AXIS_COOKIE_LEN, out->peer = NULL;
     d->stat_cookies_sent++;
     return 0;
@@ -214,34 +304,33 @@ static void cancel_pending(axis_device *d, axis_dpeer *p) {
     axis_peer_cancel(&p->hs);
 }
 
-static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1, uint64_t now) {
+static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1) {
     memcpy(p->last_msg, m, len);
     p->last_len = len, p->last_mac1 = mac1;
     memcpy(p->sent_mac1, m + mac1, 16);
-    p->last_sent_ns = now;
 }
 
 static void resend(axis_dpeer *p, uint64_t now, axis_out *out) { // last msg1 / msg3, mac2 refreshed
-    put_mac2(p, p->last_msg, p->last_mac1 + 16, now);
+    if (put_mac2(p, p->last_msg, p->last_mac1 + 16, now)) { out->len = 0; return; }
     memcpy(out->msg, p->last_msg, p->last_len);
     out->to = *dest(p), out->len = p->last_len, out->peer = p;
     p->last_sent_ns = now;
+    protect_request(p, out);
 }
 
 static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out) {
     if (!p->have_ep) return; // nowhere to send: wait until the peer reaches us
     if ((p->hs.stage || p->conf_pending) && now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     cancel_pending(d, p);
-    p->conf_pending = 0;
+    p->conf_pending = 0; end_cookie(p);
     uint32_t idx = ix_new(d);
+    if (!idx) return;
     uint8_t m[AXIS_HS1_LEN];
     if (axis_hs1_create(&p->hs, idx, m)) return;
     ix_put(d, idx, IX_PENDING, p);
-    put_mac2(p, m, AXIS_HS1_MAC1 + 16, now);
-    remember(p, m, AXIS_HS1_LEN, AXIS_HS1_MAC1, now);
+    remember(p, m, AXIS_HS1_LEN, AXIS_HS1_MAC1);
     if (!p->attempt_start_ns) p->attempt_start_ns = now ? now : 1;
-    memcpy(out->msg, m, AXIS_HS1_LEN);
-    out->to = *dest(p), out->len = AXIS_HS1_LEN, out->peer = p;
+    resend(p, now, out);
 }
 
 // the responder's confirmation: an empty data packet under the new key
@@ -257,9 +346,7 @@ static void confirm(axis_slot *s, const axis_endpoint *to, axis_out *out) {
 int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers) {
     memset(d, 0, sizeof *d);
     if (axis_identity_init(&d->id, priv)) return -1;
-    axis_hash(d->cookie_key, "cookie--", 8, d->id.pub, 32);
-    axis_randombytes((uint8_t *)&d->cookie_nonce, sizeof d->cookie_nonce);
-    axis_hmac(d->reset_key, d->id.priv, 32, (const uint8_t *)"AXIS reset token", 16, NULL, 0); // clamped key
+    axis_hmac(d->reset_key, d->id.priv, 32, (const uint8_t *)"AXIS reset token", 16, NULL, 0); // node seed
     d->maxpeers = max_peers;
     d->peers = calloc(max_peers ? max_peers : 1, sizeof *d->peers);
     size_t need = (max_peers + 1) * (AXIS_PEER_SLOTS + 1) * 2, cap = 64;
@@ -302,11 +389,18 @@ axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const ui
     if (slot == d->maxpeers) return NULL;
     axis_dpeer *p = &d->peers[slot];
     memset(p, 0, sizeof *p);
-    if (axis_peer_init(&p->hs, &d->id, pub, psk)) { axis_wipe(p, sizeof *p); p->removed = 1; return NULL; }
+    if (axis_peer_init(&p->hs, &d->id, pub, psk)) goto fail;
+    admission_key(p->ingress, psk, pub, d->id.pub);
+    admission_key(p->egress, psk, d->id.pub, pub);
+    if (expand_filter(&p->filter, p->ingress)) goto fail;
+    p->first_biscuit = d->biscuits.next_no;
     if (slot == d->npeers) d->npeers++;
-    axis_hash(p->cookie_key, "cookie--", 8, pub, 32);
     if (ep) set_ep(p, ep);
     return p;
+fail:
+    axis_wipe(p, sizeof *p);
+    p->removed = 1;
+    return NULL;
 }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -317,10 +411,19 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
     int t = axis_msg_type(msg, len);
     *rc = AXIS_HS_EFORMAT;
     if (t == AXIS_MSG_HELLO) { // stateless: answer with a biscuit, remember nothing
-        if (!mac1_ok(d, msg, AXIS_HS1_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
-        if (!cookie_gate(d, now, under_load, msg, AXIS_HS1_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
-        axis_biscuits_rotate(&d->biscuits, now);
-        if ((*rc = axis_hs2_create(&d->id, &d->biscuits, ix_new(d), msg, len, out->msg))) return NULL;
+        axis_dpeer *p = candidate(d, msg);
+        if (!admitted(p, msg, AXIS_HS1_MAC1)) {
+            d->stat_rejected++;
+            return *rc = AXIS_HS_EMAC1, NULL;
+        }
+        uint8_t m1[AXIS_HS1_LEN];
+        inner(m1, msg, len, AXIS_HS1_MAC1, d->id.mac1_key);
+        if (!cookie_gate(d, now, under_load, p, m1, AXIS_HS1_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
+        uint32_t sidr = ix_new(d);
+        if (!sidr || axis_biscuits_rotate(&d->biscuits, now)) return *rc = AXIS_HS_ECRYPTO, NULL;
+        *rc = axis_hs2_create(&d->id, &d->biscuits, p - d->peers, sidr, m1, len, out->msg);
+        if (*rc) return NULL;
+        proof(out->msg + AXIS_HS2_MAC1, p->egress, out->msg, AXIS_HS2_MAC1);
         out->to = *from, out->len = AXIS_HS2_LEN, out->peer = NULL;
         return NULL;
     }
@@ -329,50 +432,53 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         if (!e || e->kind != IX_PENDING) return *rc = AXIS_HS_ESTATE, NULL;
         axis_dpeer *p = e->ptr;
         axis_session_keys k;
-        uint8_t m3[AXIS_HS3_LEN];
-        if ((*rc = axis_hs2_consume(&d->id, &p->hs, msg, len, m3, &k))) return NULL;
+        if (!admitted(p, msg, AXIS_HS2_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
+        uint8_t m2[AXIS_HS2_LEN], m3[AXIS_HS3_LEN];
+        inner(m2, msg, len, AXIS_HS2_MAC1, p->hs.mac1_key);
+        if ((*rc = axis_hs2_consume(&d->id, &p->hs, m2, len, m3, &k))) return NULL;
         ix_del(d, k.local_index);
         axis_slot *s = install(d, p, &k, now, 1);
         axis_wipe(&k, sizeof k);
         if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
         p->next = s, p->conf_pending = 1;
-        put_mac2(p, m3, AXIS_HS3_MAC1 + 16, now);
-        remember(p, m3, AXIS_HS3_LEN, AXIS_HS3_MAC1, now);
-        memcpy(out->msg, m3, AXIS_HS3_LEN);
-        out->to = *dest(p), out->len = AXIS_HS3_LEN, out->peer = p;
-        return NULL; // msg2 is not authenticated: nothing about the peer is confirmed yet
+        remember(p, m3, AXIS_HS3_LEN, AXIS_HS3_MAC1);
+        resend(p, now, out);
+        return NULL; // Still require session key confirmation.
     }
     if (t == AXIS_MSG_CONF) {
-        if (!mac1_ok(d, msg, AXIS_HS3_MAC1)) return *rc = AXIS_HS_EMAC1, NULL;
-        uint64_t no;
-        axis_hs3_biscuit_no(msg, len, &no);
-        if (!axis_replay_check(&d->biscuit_seen, no)) { // a retransmission of an accepted msg3: confirm again without repeating the handshake
-            axis_index_entry *e = ix_find(d, le32(msg + 8));
-            axis_slot *s = e && e->kind == IX_SLOT ? e->ptr : NULL;
-            if (s && s->kp.remote_index == le32(msg + 4) && alive(s, now)) confirm(s, from, out);
-            return *rc = AXIS_HS_EREPLAY, NULL;
-        }
-        if (!cookie_gate(d, now, under_load, msg, AXIS_HS3_MAC1, from, out)) return *rc = AXIS_HS_ECOOKIE, NULL;
+        if (!d->biscuits.key_ns || axis_biscuits_rotate(&d->biscuits, now)) return *rc = AXIS_HS_ESTATE, NULL;
+        uint8_t m3[AXIS_HS3_LEN];
+        inner(m3, msg, len, AXIS_HS3_MAC1, d->id.mac1_key);
         axis_hs3 r;
-        if ((*rc = axis_hs3_open(&d->id, &d->biscuits, msg, len, &r))) return NULL;
-        axis_dpeer *p = NULL;
-        axis_session_keys k;
-        // Try all configured pairs after the cookie and sealed-state checks.
-        for (size_t i = 0; i < d->npeers; i++) {
-            axis_dpeer *candidate = &d->peers[i];
-            if (candidate->removed) continue;
-            if (!axis_hs3_finish(&candidate->hs, &r, &k)) p = candidate;
-        }
+        if ((*rc = axis_hs3_open(&d->id, &d->biscuits, m3, len, &r))) return NULL;
+        axis_session_keys k = {0};
+        uint64_t no = r.biscuit_no;
+        axis_dpeer *p = r.slot < d->npeers ? &d->peers[r.slot] : NULL;
+        int ok = p && no >= p->first_biscuit && admitted(p, msg, AXIS_HS3_MAC1) &&
+                 !axis_hs3_finish(&p->hs, &r, &k);
         axis_wipe(&r, sizeof r);
-        if (!p || ix_find(d, k.local_index)) {
+        if (!ok) {
             axis_wipe(&k, sizeof k);
             d->stat_rejected++;
             return *rc = AXIS_HS_EAUTH, NULL;
         }
-        axis_replay_commit(&d->biscuit_seen, no);
+        axis_index_entry *e = ix_find(d, k.local_index);
+        if (!axis_replay_check(&d->biscuit_seen, no)) {
+            axis_slot *s = e && e->kind == IX_SLOT ? e->ptr : NULL;
+            if (s && s->peer == p && !s->we_initiated && s->accepted_no == no &&
+                s->kp.remote_index == k.remote_index && alive(s, now)) confirm(s, from, out);
+            axis_wipe(&k, sizeof k);
+            return *rc = AXIS_HS_EREPLAY, NULL;
+        }
+        if (e || !cookie_gate(d, now, under_load, p, m3, AXIS_HS3_MAC1, from, out)) {
+            axis_wipe(&k, sizeof k);
+            return *rc = e ? AXIS_HS_ESTATE : AXIS_HS_ECOOKIE, NULL;
+        }
         axis_slot *s = install(d, p, &k, now, 0);
         axis_wipe(&k, sizeof k);
         if (!s) return *rc = AXIS_HS_ECRYPTO, NULL;
+        s->accepted_no = no;
+        axis_replay_commit(&d->biscuit_seen, no);
         p->prev = p->cur, p->cur = s, p->token_due = 1; // the initiator proved it holds the key
         set_ep(p, from);                                // authenticated
         confirm(s, from, out);
@@ -390,7 +496,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
                 for (int j = 0; j < AXIS_PEER_SLOTS; j++)
                     if (p->slots[j].in_use && !held(&p->slots[j])) slot_wipe(d, &p->slots[j]);
                 cancel_pending(d, p);
-                p->conf_pending = 0, p->attempt_start_ns = 0, p->unanswered_ns = 0;
+                p->conf_pending = 0, p->attempt_start_ns = 0, p->unanswered_ns = 0; end_cookie(p);
                 initiate(d, p, now, out);
                 *rc = AXIS_HS_OK;
                 return p;
@@ -398,20 +504,22 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         }
         return *rc = AXIS_HS_ESTATE, NULL;
     }
-    if (t == AXIS_MSG_COOKIE) { // unauthenticated by design: changes nothing but our next mac2
+    if (t == AXIS_MSG_COOKIE) { // pair-confirmed cookie updates only our next mac2
         axis_index_entry *e = ix_find(d, le32(msg + 4));
         if (!e) return *rc = AXIS_HS_ESTATE, NULL;
         axis_dpeer *p = e->kind == IX_PENDING ? (axis_dpeer *)e->ptr : e->kind == IX_SLOT ? ((axis_slot *)e->ptr)->peer : NULL;
         if (!p || (e->kind == IX_SLOT && !(p->conf_pending && p->next == e->ptr))) return *rc = AXIS_HS_ESTATE, NULL;
-        uint64_t n = 0;
-        for (int i = 7; i >= 0; i--) n = n << 8 | msg[8 + i];
-        uint8_t c[16];
+        if (!admitted(p, msg, AXIS_COOKIE_LEN - 16)) return *rc = AXIS_HS_EMAC1, NULL;
+        uint8_t c[16], k[32];
+        challenge_key(k, p->ingress, msg + 8);
         axis_aead a;
-        axis_aead_init(&a, p->cookie_key);
-        int bad = axis_aead_open(&a, n, p->sent_mac1, 16, c, msg + 16, 16, msg + 32);
+        axis_aead_init(&a, k);
+        int bad = axis_aead_open(&a, 0, p->sent_mac1, 16, c, msg + 40, 16, msg + 56);
         axis_aead_wipe(&a);
-        if (bad) return *rc = AXIS_HS_EAUTH, NULL;
+        axis_wipe(k, sizeof k);
+        if (bad) { axis_wipe(c, sizeof c); return *rc = AXIS_HS_EAUTH, NULL; }
         memcpy(p->cookie, c, 16), p->cookie_ns = now ? now : 1;
+        axis_wipe(c, sizeof c);
         resend(p, now, out); // the same msg1 / msg3, now with mac2
         *rc = AXIS_HS_OK;
         return NULL;
@@ -441,7 +549,7 @@ static void maintain(axis_device *d, uint64_t now) {
             if (!s->in_use || alive(s, now) || held(s)) continue;
             if (p->cur == s) p->cur = NULL; // expired keys are useless: forget them now
             if (p->prev == s) p->prev = NULL;
-            if (p->next == s) p->next = NULL, p->conf_pending = 0;
+            if (p->next == s) p->next = NULL, p->conf_pending = 0, end_cookie(p);
             slot_wipe(d, s);
         }
     }
@@ -460,7 +568,7 @@ void axis_device_rx_ok(axis_device *d, axis_dpeer *p, axis_keypair *kp, const ax
     if (data) p->last_rx_data_ns = now ? now : 1;
     if (p->next && &p->next->kp == kp) { // the responder answered under the new key: confirmed
         p->prev = p->cur, p->cur = p->next, p->next = NULL;
-        p->conf_pending = 0, p->attempt_start_ns = 0, p->token_due = 1;
+        p->conf_pending = 0, p->attempt_start_ns = 0, p->token_due = 1; end_cookie(p);
     }
 }
 
@@ -501,11 +609,11 @@ static void probe_paths(axis_dpeer *p, axis_slot *c, uint64_t now, axis_emit emi
                 q->state = AXIS_PATH_DOWN;
                 if (ep_eq(&q->ep, &p->ep)) p->switches++;
             }
-            if (q->lost >= AXIS_PATH_FORGET && !q->cfg) { q->state = AXIS_PATH_NONE; continue; }
+            if (q->lost >= AXIS_PATH_FORGET && !q->cfg) { path_forget(p, q); continue; }
         }
         if (!q->probe_ns && now >= q->next_ns) {
             axis_out o;
-            axis_randombytes((uint8_t *)&q->probe_id, 8);
+            if (axis_randombytes((uint8_t *)&q->probe_id, 8)) continue;
             frame_out(c, &q->ep, FR_PROBE, (const uint8_t *)&q->probe_id, 8, &o);
             q->probe_ns = now ? now : 1, q->next_ns = now + AXIS_PROBE_NS;
             emit(ctx, &o);
@@ -547,7 +655,7 @@ static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_emit emi
     if (now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     if (now - p->attempt_start_ns >= AXIS_REKEY_ATTEMPT_TIME_NS) { // give up until there is data again
         cancel_pending(d, p);
-        p->conf_pending = 0, p->attempt_start_ns = 0;
+        p->conf_pending = 0, p->attempt_start_ns = 0; end_cookie(p);
         return;
     }
     if (p->conf_pending) resend(p, now, &o); // msg3 lost, or its confirmation lost

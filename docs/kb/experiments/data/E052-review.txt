@@ -1,0 +1,64 @@
+tests
+openssl_exchanges=128 failed_draws=8 rotation_failure=pass delayed_rotation=pass exhaustion=pass
+version=247 hello=1232 cookie=88 cold=512 warm=512 retry=1024 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/896 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+pairs=16 rejected_us=2.374 mutations=21248
+all passed
+handshake: all passed
+device: all passed
+san
+openssl_exchanges=128 failed_draws=8 rotation_failure=pass delayed_rotation=pass exhaustion=pass
+version=247 hello=1232 cookie=88 cold=512 warm=512 retry=1024 fixed=4/4/4 empty=0/0/0
+receipt_adjacent=0/896 cookie_adjacent=0/896 rotations=128 echoes=1024 replay_checks=1024 delivered=2048
+pairs=16 rejected_us=5.297 mutations=21248
+all passed
+handshake: all passed
+device: all passed
+roaming: all passed
+roaming: all passed
+wire=3 kif=2 input_kif=2 frames=7 accepted
+wire=3 kif=2 input_kif=247 frames=7 silent
+wire=247 kif=247 input_kif=2 frames=7 silent
+wire=247 kif=247 input_kif=247 frames=7 accepted
+v3.bin: OK
+e047.bin: OK
+vectors: match ../docs/spec/axis-v3-vectors.txt
+Mac and Windows fixture
+setups=24 received=96 challenges_sent=4
+setups=24 received=96 challenges_sent=8
+Mac and OpenWrt tunnel
+3 packets transmitted, 3 packets received, 0.0% packet loss
+130 packets transmitted, 130 packets received, 0% packet loss
+130 packets transmitted, 130 packets received, 0.0% packet loss
+axis-tun: handshake msgs ok 4, rejected 0, initiations sent 5, keys installed 3, cookies sent 0 / received 2, no route 0, spoofed source 0
+axis-tun: handshake msgs ok 5, rejected 0, initiations sent 1, keys installed 3, cookies sent 2 / received 0, no route 4, spoofed source 0
+Mac and OpenWrt tunnel
+3 packets transmitted, 3 packets received, 0.0% packet loss
+130 packets transmitted, 130 packets received, 0% packet loss
+130 packets transmitted, 130 packets received, 0.0% packet loss
+axis-tun: handshake msgs ok 4, rejected 0, initiations sent 5, keys installed 3, cookies sent 0 / received 2, no route 0, spoofed source 0
+axis-tun: handshake msgs ok 5, rejected 0, initiations sent 1, keys installed 3, cookies sent 2 / received 0, no route 4, spoofed source 0
+Linux VM optimized
+mode=E047
+in 16 6400 6400
+out 16 6400 6400
+nat.log
+first icmp_seq=17
+145 packets transmitted, 129 received, 11.0345% packet loss, time 147127ms icmp_seq=145
+first icmp_seq=17
+145 packets transmitted, 129 received, 11.0345% packet loss, time 147128ms icmp_seq=145
+baseline-nat
+first icmp_seq=16
+40 packets transmitted, 25 received, 37.5% packet loss, time 39909ms icmp_seq=40
+first icmp_seq=16
+40 packets transmitted, 25 received, 37.5% packet loss, time 39909ms icmp_seq=40
+optimized-nat
+first icmp_seq=16
+40 packets transmitted, 25 received, 37.5% packet loss, time 39937ms icmp_seq=40
+first icmp_seq=16
+40 packets transmitted, 25 received, 37.5% packet loss, time 39937ms icmp_seq=40
+SHA256
+07e6bdb6a00fd3ff47c43fe98e31be1cd7bd40e87c41e01077704b3a422a7f9b  lab/privacy/e047-structure.patch
+41ba988efd7cc394414f17b73dfbb0d1381f294f61214cf9ff97d019521e07b5  lab/privacy/e047-compat.sh
+29ab25f8348fc5d3d566a56c0bbbaa54a24fea53ed30d29e6b1907bca771029f  lab/privacy/e047-review.sh
+4684e9e2d5f141bbf3c997968132a77a5d6f64e5796e701e28237946a3cf79c8  lab/privacy/e047-kif.patch

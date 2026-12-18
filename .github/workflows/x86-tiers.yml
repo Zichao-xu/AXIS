@@ -12,7 +12,7 @@ on:
       - 'core/tests/**'
       - 'third_party/mlkem-native/**'
       - 'lab/x86aead/bench.c'
-      - 'docs/spec/axis-v3-vectors.txt'
+      - 'docs/spec/axis-e047-vectors.txt'
       - '!**/*.md'
       - '.github/workflows/x86-tiers.yml'
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
           for t in 1 2 3 4; do
             echo "== AXIS_X86_TIER=$t"
             AXIS_X86_TIER=$t core/build/x86/test_core | grep -E 'aead|impl|FAIL|passed' || exit 1
-            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-v3-vectors.txt || exit 1
+            AXIS_X86_TIER=$t core/build/x86/test_vectors docs/spec/axis-e047-vectors.txt || exit 1
           done
       - name: throughput (one check, not a benchmark suite)
         run: |

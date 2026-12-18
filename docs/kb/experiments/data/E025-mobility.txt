@@ -1,0 +1,18 @@
+rtt=10 load=0 D008=35/45/1 no-event=15025/15035/2 early=15025/15035/2 immediate=25/35/2 one-rtt=35/45/2 two-rtt=45/55/2 both-stale=-1/-1/0 B-has-route=25/35/2 A-has-route=25/35/2
+retire no-event=15025/15035/1 early=15025/15035/1 immediate=25/35/1 one-rtt=35/45/1 two-rtt=45/55/1 both-stale=-1/-1/0 B-has-route=25/35/1 A-has-route=25/35/1
+rtt=10 load=1 D008=45/55/1 no-event=15035/15045/2 early=15035/15045/2 immediate=35/45/2 one-rtt=45/55/2 two-rtt=55/65/2 both-stale=-1/-1/0 B-has-route=35/45/2 A-has-route=35/45/2
+retire no-event=15035/15045/1 early=15035/15045/1 immediate=35/45/1 one-rtt=45/55/1 two-rtt=55/65/1 both-stale=-1/-1/0 B-has-route=35/45/1 A-has-route=35/45/1
+rtt=100 load=0 D008=350/400/1 no-event=15250/15300/2 early=15250/15300/2 immediate=250/300/2 one-rtt=350/400/2 two-rtt=450/500/2 both-stale=-1/-1/0 B-has-route=200/250/2 A-has-route=250/300/2
+retire no-event=15250/15300/1 early=15250/15300/1 immediate=250/300/1 one-rtt=350/400/1 two-rtt=450/500/1 both-stale=-1/-1/0 B-has-route=200/250/1 A-has-route=250/300/1
+rtt=100 load=1 D008=450/500/1 no-event=15350/15400/2 early=15350/15400/2 immediate=350/400/2 one-rtt=450/500/2 two-rtt=550/600/2 both-stale=-1/-1/0 B-has-route=300/350/2 A-has-route=350/400/2
+retire no-event=15350/15400/1 early=15350/15400/1 immediate=350/400/1 one-rtt=450/500/1 two-rtt=550/600/1 both-stale=-1/-1/0 B-has-route=300/350/1 A-has-route=350/400/1
+case=0 checked=6
+case=1 checked=6
+case=2 checked=6
+case=3 checked=6
+case=4 checked=6
+case=5 checked=6
+case=6 checked=6
+case=7 checked=6
+case=8 checked=6
+case=9 checked=6

@@ -1,0 +1,6 @@
+healthy | input-through-10=0 B-at-5=1 HELLO=-1 first=5 RESETs=0
+silent restart | input-through-10=0 B-at-5=0 HELLO=-1 first=-1 RESETs=0
+D008 restart | input-through-10=1 B-at-5=0 HELLO=10 first=35 RESETs=1
+event at 10 | input-through-10=1 B-at-5=0 HELLO=10 first=35 RESETs=0
+event at 11 | input-through-10=0 B-at-5=0 HELLO=11 first=45 RESETs=0
+feasible rules: identical observations=0 independent distinguishing bit=1

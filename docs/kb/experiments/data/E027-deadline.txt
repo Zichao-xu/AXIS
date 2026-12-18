@@ -1,0 +1,17 @@
+Policies in order: D008, fast, checked, tick100, on-send. Times in ms.
+rtt=10 idle      n=1 35..35 met=1 maxchecks=0 starts=0 35..35 met=1 maxchecks=1 starts=1 45..45 met=0 maxchecks=2 starts=1 125..125 met=0 maxchecks=1 starts=1 35..35 met=1 maxchecks=1 starts=1
+rtt=10 duplex    n=1000 35..44 met=1000 maxchecks=0 starts=0 35..44 met=1000 maxchecks=1 starts=1000 45..54 met=0 maxchecks=2 starts=1000 75..174 met=0 maxchecks=1 starts=1000 35..44 met=1000 maxchecks=1 starts=1000
+rtt=10 one-way   n=1000 35..44 met=1000 maxchecks=0 starts=0 30..1029 met=15 maxchecks=4 starts=1000 40..1039 met=5 maxchecks=5 starts=1000 120..1119 met=0 maxchecks=4 starts=1000 30..1029 met=15 maxchecks=4 starts=1000
+rtt=10 healthy   n=1 5..5 met=1 maxchecks=0 starts=0 5..5 met=1 maxchecks=1 starts=0 5..5 met=1 maxchecks=1 starts=0 5..5 met=1 maxchecks=1 starts=0 5..5 met=1 maxchecks=1 starts=0
+rtt=10 pause     n=1 5..5 met=1 maxchecks=0 starts=0 5..5 met=1 maxchecks=1 starts=1 5..5 met=1 maxchecks=2 starts=0 5..5 met=1 maxchecks=1 starts=1 5..5 met=1 maxchecks=1 starts=1
+rtt=10 lost-ack  n=1 5..5 met=1 maxchecks=0 starts=0 5..5 met=1 maxchecks=1 starts=1 5..5 met=1 maxchecks=2 starts=0 5..5 met=1 maxchecks=1 starts=1 5..5 met=1 maxchecks=1 starts=1
+rtt=10 rtt-up    n=1 6..6 met=1 maxchecks=0 starts=0 6..6 met=1 maxchecks=1 starts=1 6..6 met=1 maxchecks=2 starts=1 6..6 met=1 maxchecks=1 starts=0 6..6 met=1 maxchecks=1 starts=1
+rtt=10 rtt-down  n=1 22..22 met=1 maxchecks=0 starts=0 22..22 met=1 maxchecks=1 starts=1 32..32 met=0 maxchecks=2 starts=1 112..112 met=0 maxchecks=1 starts=1 22..22 met=1 maxchecks=1 starts=1
+rtt=100 idle      n=1 350..350 met=1 maxchecks=0 starts=0 350..350 met=1 maxchecks=1 starts=1 450..450 met=0 maxchecks=2 starts=1 350..350 met=1 maxchecks=1 starts=1 350..350 met=1 maxchecks=1 starts=1
+rtt=100 duplex    n=1000 350..359 met=1000 maxchecks=0 starts=0 340..349 met=1000 maxchecks=1 starts=1000 440..449 met=0 maxchecks=2 starts=1000 340..439 met=200 maxchecks=1 starts=1000 340..349 met=1000 maxchecks=1 starts=1000
+rtt=100 one-way   n=1000 350..359 met=1000 maxchecks=0 starts=0 300..1299 met=60 maxchecks=4 starts=1000 400..1399 met=0 maxchecks=5 starts=1000 300..1299 met=60 maxchecks=4 starts=1000 300..1299 met=60 maxchecks=4 starts=1000
+rtt=100 healthy   n=1 0..0 met=1 maxchecks=0 starts=0 0..0 met=1 maxchecks=1 starts=0 0..0 met=1 maxchecks=1 starts=0 0..0 met=1 maxchecks=1 starts=0 0..0 met=1 maxchecks=1 starts=0
+rtt=100 pause     n=1 0..0 met=1 maxchecks=0 starts=0 0..0 met=1 maxchecks=1 starts=1 0..0 met=1 maxchecks=2 starts=0 0..0 met=1 maxchecks=1 starts=1 0..0 met=1 maxchecks=1 starts=1
+rtt=100 lost-ack  n=1 50..50 met=1 maxchecks=0 starts=0 50..50 met=1 maxchecks=1 starts=1 50..50 met=1 maxchecks=2 starts=0 50..50 met=1 maxchecks=1 starts=1 50..50 met=1 maxchecks=1 starts=1
+rtt=100 rtt-up    n=1 51..51 met=1 maxchecks=0 starts=0 51..51 met=1 maxchecks=1 starts=1 51..51 met=1 maxchecks=2 starts=1 51..51 met=1 maxchecks=1 starts=1 51..51 met=1 maxchecks=1 starts=1
+rtt=100 rtt-down  n=1 175..175 met=1 maxchecks=0 starts=0 225..225 met=0 maxchecks=1 starts=1 325..325 met=0 maxchecks=2 starts=1 225..225 met=0 maxchecks=1 starts=1 225..225 met=0 maxchecks=1 starts=1

@@ -616,6 +616,30 @@ int main(void) {
         CHECK(axis_device_paths(&N[0].d, p, 1, &pri, &sec) == 2); // probes revived path 0
     }
 
+    // A failed learned endpoint must not become primary again when forgotten.
+    reset(2);
+    know(0, 1, 1), know(1, 0, 0);
+    {
+        axis_dpeer *p = peer_of(0, 1);
+        axis_endpoint primary = ep_of(1), backup = ep2_of(1), pri, sec;
+        CHECK(!axis_device_add_path(&N[0].d, p, &backup));
+        send_data(0, 1), deliver();
+        for (int i = 0; i < 20; i++) T += S / 10, settle();
+        cut[0] = 1;
+        for (int i = 0; i < 300; i++) T += S / 10, settle();
+        for (int i = 0; i < AXIS_PATHS; i++)
+            CHECK(!p->path[i].state || !eq(&p->path[i].ep, &primary));
+        CHECK(eq(&p->ep, &primary)); // probes are not roaming
+        CHECK(axis_device_paths(&N[0].d, p, 0, &pri, &sec) == 1 && eq(&pri, &backup));
+        CHECK(axis_device_paths(&N[0].d, p, 1, &pri, &sec) == 1 && eq(&pri, &backup));
+        CHECK(send_data(0, 1));
+        deliver();
+        CHECK(N[1].got_data == 1);
+        cut[0] = 0;
+        axis_device_rx_ok(&N[0].d, p, &p->cur->kp, &primary, T, 1);
+        CHECK(axis_device_paths(&N[0].d, p, 0, &pri, &sec) && eq(&pri, &primary));
+    }
+
     // 8. unknown identity: a node B never heard of is refused
     reset(3);
     know(2, 1, 1); // C knows B, B does not know C

@@ -1,5 +1,7 @@
 # AXIS v3
 
+Historical wire 3. See [E047](axis-e047.md) for the current transport.
+
 Experimental. This is a breaking revision of [v2](axis-v2.md). It replaces the
 construction, identities, handshake and security claims. Retain v2 sections
 7–9 for cookie processing, state transitions, paths, reset and data handling

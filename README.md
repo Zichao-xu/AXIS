@@ -1,6 +1,6 @@
 # AXIS
 
-AXIS is an experimental IP tunnel with fully post-quantum public-key cryptography. The standalone client and Mesh use the same AXIS v3 protocol.
+AXIS is an experimental IP tunnel with fully post-quantum public-key cryptography. The standalone client and Mesh use the same AXIS E047 protocol (wire 247).
 
 - **Identity** — ML-DSA-44 signs device cards and enrollment records.
 - **Pairing** — ML-KEM-768 protects the unique secret shared by each pair of devices.
@@ -12,7 +12,7 @@ AXIS is an experimental IP tunnel with fully post-quantum public-key cryptograph
 
 AXIS is a kernel-driven tunnel: on every platform the data path runs in the kernel (a Linux module, a Windows NDIS driver, a macOS kext), all built on one shared kernel core, while the handshake, rekeying and path selection stay in the userspace `axis-tun`. Protocol logic exists once. The userspace data path in `axis-tun` is the reference implementation and the fallback where a kernel path is not available yet. Platform-specific code handles only network interfaces, sockets and the control channel. See [platform integrations](platform/README.md).
 
-AXIS v3 is experimental. Upgrade all peers and kernel drivers together and re-enroll every device. There is no v2 fallback. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the core; the core keeps a set of paths per peer and recovers from a peer restart (D008).
+AXIS E047 is experimental. Upgrade all peers and kernel drivers together. Existing v3 signed pairs retain their identities. Earlier wire versions are rejected. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the core; the core keeps a set of paths per peer and recovers from a peer restart (D008).
 
 ## Run AXIS
 
@@ -49,7 +49,7 @@ checkout is needed. Mesh handles membership and discovery outside the core.
 ## Documentation
 
 - [Terminal client](app/README.md) — local CLI and live terminal view
-- [Protocol specification](docs/spec/axis-v3.md) and [test vectors](docs/spec/axis-v3-vectors.txt)
+- [Protocol specification](docs/spec/axis-e047.md) and [test vectors](docs/spec/axis-e047-vectors.txt)
 - [Design principles](docs/PRINCIPLES.md) and [review guide](docs/REVIEW.md)
 - [Platform integrations and deployment files](platform/README.md), [Mesh implementation](mesh/README.md), [Mesh design](docs/mesh.md), [App plan](docs/app.md)
 - [Research notes](docs/kb/README.md), including the [cryptography survey](docs/kb/03-cryptography.md), and [experiments](lab/)
