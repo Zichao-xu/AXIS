@@ -28,9 +28,9 @@ axis up -f FILE       # Start a foreground tunnel.
 
 [Linux and OpenWrt packages](packages/README.md) are built automatically on main code changes and release tags. Add the [signed preview repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
 
-On Linux the same client includes [Mesh](mesh/README.md). Keep the extracted
+On Linux and macOS, use [axis connect](mesh/native/README.md#connect-members) for Mesh. Keep the extracted
 `lib` directory with the client. Run `axis mesh` for commands or press **m**
-then **M** in the dashboard. For a small Linux or OpenWrt installation,
+then **M** in the Linux dashboard. For a small Linux or OpenWrt installation,
 the native Mesh archive also works without the terminal application.
 
 ## Build from one checkout

@@ -12,6 +12,45 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## Unified Mesh · codex/mesh-unified · based on fc74729
+
+The old client selected a separate blocking loop for each entry point.
+It also installed pair and group routes independently and required a
+separately signed hub to introduce members across networks. One connect
+parser, route installer and event loop now serve both signed formats on
+Linux and macOS. Keep up and join as input aliases. Add discovery sources
+to this loop. Keep tunnel authentication and data processing in the core.
+
+An ordinary member can opt in with --assist. Other members can pin
+one or more --seed addresses to roster identities. This reuses the
+authenticated TCP stream, UDP observations and encrypted relay. Member
+control uses a domain-separated pair key because both ends also run a
+tunnel with the same identities. Dedicated hubs keep the original wire
+and key schedule. LAN discovery stays scoped to a trusted interface.
+The introduction and forwarding scope is one shared contact at a time.
+There is no automatic propagation between separate seed groups. Format 4
+and 5 and the LAN beacon capacity stay unchanged. Exit and subnet routes
+still need stable outer endpoints. See mesh/native/README.md.
+
+Linux ARM64 VM with a matching kernel module passed 70/70 probes in
+mesh/tests/hybrid.sh. A packet trace showed why a direct peer could
+handshake yet lose traffic when a seed failed. Data lanes use additional
+UDP ports. Both bridge directions now share the lane check. A three-node
+trial timed out during concurrent tests. The root cause was inconclusive.
+LAN-only peers now install on verified discovery, avoiding an empty path
+and a remove/add cycle. Two final runs passed 15/15 each, including a
+volunteer relay, backup seed, relay loss and offline LAN bootstrap. A
+mixed run with fc74729 passed 9/9. All seven isolated WAN lab scenarios
+passed with the legacy hub. Native enrollment and negative tests,
+core suites, Go race tests and Linux and Mac terminal actions passed.
+
+On Mac ARM64 and Linux ARM64 VM the direct pair passed 10/10. With
+member introduction, one initial probe timed out before the next 10/10
+passed on kernel paths. This is not lossless cold start. No physical
+OpenWrt, Intel Mac, public WAN or large simultaneous group acceptance.
+No Windows Mesh client. C sources and headers grew by 79 net lines.
+The E047 count remains 1687 protocol and 9785 total. No budget change.
+
 ## Hybrid AXIS and Mesh · codex/mesh-hybrid
 
 AXIS v13 managed tunnels bypassed the kernel. Mesh now uses the Core
