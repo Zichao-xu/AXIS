@@ -30,6 +30,12 @@ reboot untested. The public address test originated on the same LAN.
 Off-site ingress remains unverified. The v10 client rejected the managed
 local identity field in status replies. The follow-up reader passed
 live handshake, route and byte counter checks and malformed reply tests.
+[v11](https://github.com/Zichao-xu/AXIS/actions/runs/50204075822)
+published at 42bda0d. The verified macOS ZIP and signed OpenWrt upgrade
+retained the same roster. Five more bidirectional probes passed and the
+released client showed handshake and traffic. The router executable and
+three launch scripts were byte-identical across this upgrade. The router
+service stayed enabled and running. The Mac returned to its original routes.
 See the [gateway guide](../mesh/native/README.md#link-a-mac-and-openwrt)
 for scope and limitations.
 
