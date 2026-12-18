@@ -12,6 +12,31 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## Mesh IPv4 observations · codex/mesh-observations
+
+Items 18, 19 and 21 bring native Mesh to 23/48, including milestones
+and defensive reviews. The previous UDP observation could advertise a
+working address but could not distinguish a missing outbound packet
+from an unconfirmed reply. Optional --check-udp reports the previous
+round on the existing authenticated stream. With --filter-ip a listener
+sends two source-specific, token-bound controls after return confirmation.
+Results are diagnostic only. No new connection mode, route authority,
+membership format or E047 change. Native C and headers grew by 129 lines
+outside the core budget. The count remains 1687 protocol and 9785 total.
+
+Linux ARM64 VM runs of mesh/lab/wan.py --diagnostics kept a live TCP
+flow and both handshake timestamps through five checkpoints. The fixture
+separately blocked outbound and return traffic and varied the two source
+filters. In --hairpin both translated forwarding directions carried
+traffic after hub shutdown. NAT chain counters only count binding setup,
+so the test reads forwarding counters. Both tests passed again from the
+packaged binary. Default WAN, reverse and IPv6 regression runs passed.
+All 15 three-node checks passed, including UDP confirmation through a
+volunteer member with no dedicated hub.
+Mac ARM64 and Linux ARM64 enrollment and rejection checks, make test,
+the Mac build and both Linux package builds passed. Field behavior,
+physical routers, Mac diagnostic traffic and native AMD64 remain open.
+
 ## Unified Mesh · codex/mesh-unified · based on fc74729
 
 The old client selected a separate blocking loop for each entry point.
