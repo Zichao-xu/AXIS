@@ -191,7 +191,7 @@ static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int 
         }
         if ((now = now_ns()) >= next_tick) {
             pthread_mutex_lock(&c->smu);
-            km_tick(&k, now);
+            km_tick(&k, now_ns());
             pthread_mutex_unlock(&c->smu);
             next_tick = now + 100000000ULL;
         }

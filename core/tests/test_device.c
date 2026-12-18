@@ -204,6 +204,28 @@ static int opens(axis_keypair *rx, const uint8_t *pk) { // an 18-byte payload (a
 }
 
 int main(void) {
+    // A new signed roster changes future handshakes, not the active traffic key.
+    {
+        reset(3);
+        axis_dpeer *a = know(0, 1, 1), *b = know(1, 0, 0), *other = know(0, 2, 1);
+        send_data(0, 1), deliver();
+        axis_slot *old = a->cur;
+        uint8_t fresh[32] = {7};
+        CHECK(!axis_device_configure(&N[0].d, N[1].d.id.pub, other->hs.psk, NULL, 1));
+        CHECK(!axis_device_configure(&N[0].d, N[1].d.id.pub, fresh, &N[2].ep, 1));
+        CHECK(!axis_device_configure(&N[0].d, N[1].d.id.pub, (uint8_t[32]){0}, NULL, 1));
+        CHECK(axis_device_configure(&N[0].d, N[1].d.id.pub, fresh, NULL, 1) == a);
+        CHECK(axis_device_configure(&N[1].d, N[0].d.id.pub, fresh, NULL, 1) == b);
+        CHECK(old && a->cur == old && send_data(0, 1));
+        deliver();
+        CHECK(N[1].got_data == 1);
+        T += 125 * S;
+        CHECK(send_data(0, 1));
+        deliver();
+        CHECK(a->cur && a->cur != old && send_data(1, 0));
+        deliver();
+        CHECK(N[0].got_data == 1);
+    }
     // Removing a non-tail peer must not invalidate unrelated keys or leave
     // a receiver index attached to the next occupant of the slot.
     {

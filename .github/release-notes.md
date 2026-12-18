@@ -1,5 +1,7 @@
 ## AXIS @TAG@ preview
 
+[Mesh reachability](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#additional-paths) adds opt-in gateway leases, idle checks, simultaneous TCP open, ICE interface failover, UDP TURN and a backup relay on a member’s tunnel address. Direct signed groups can reload membership with `--watch` and SIGHUP. Linux arm64 tests used isolated networks.
+
 [Unified Mesh](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) brings direct connections, trusted LAN discovery and optional relays to `axis connect` on Linux and macOS. A signed member can volunteer with `--assist`. Peers can combine `--lan` and `--seed`, including backup seeds. Existing signed formats 4 and 5 and the legacy commands remain supported.
 
 Members on separate seeds still need a shared contact or another reachable path. Exit routes require static endpoints. The first packet can time out during a cold start. Physical OpenWrt and public WAN validation remain open.

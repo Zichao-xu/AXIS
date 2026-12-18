@@ -118,6 +118,7 @@ void axis_device_free(axis_device *d);
 // npeers is the high-water mark. A later add can reuse the vacant slot.
 int axis_device_remove_peer(axis_device *d, size_t index);
 // Use a distinct, nonzero secret for every pair. Public node IDs are not credentials.
+axis_dpeer *axis_device_configure(axis_device *, const uint8_t[32], const uint8_t[32], const axis_endpoint *, int update);
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep);
 
 // A received handshake or cookie message (types 1, 2, 3, 5). May fill *out with a reply

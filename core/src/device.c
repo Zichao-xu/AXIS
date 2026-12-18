@@ -302,6 +302,7 @@ static axis_slot *install(axis_device *d, axis_dpeer *p, const axis_session_keys
 static void cancel_pending(axis_device *d, axis_dpeer *p) {
     if (p->hs.stage) ix_del(d, p->hs.sidi);
     axis_peer_cancel(&p->hs);
+    p->conf_pending = 0; end_cookie(p);
 }
 
 static void remember(axis_dpeer *p, const uint8_t *m, size_t len, size_t mac1) {
@@ -322,7 +323,6 @@ static void initiate(axis_device *d, axis_dpeer *p, uint64_t now, axis_out *out)
     if (!p->have_ep) return; // nowhere to send: wait until the peer reaches us
     if ((p->hs.stage || p->conf_pending) && now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     cancel_pending(d, p);
-    p->conf_pending = 0; end_cookie(p);
     uint32_t idx = ix_new(d);
     if (!idx) return;
     uint8_t m[AXIS_HS1_LEN];
@@ -362,45 +362,44 @@ int axis_device_remove_peer(axis_device *d, size_t i) {
     for (int k = 0; k < AXIS_PEER_SLOTS; k++) if (p->slots[k].in_use && held(&p->slots[k])) return -1;
     cancel_pending(d, p);
     for (int k = 0; k < AXIS_PEER_SLOTS; k++) slot_wipe(d, &p->slots[k]);
-    axis_peer_wipe(&p->hs);
     axis_wipe(p, sizeof *p);
     p->removed = 1;
     return 0;
 }
 
 void axis_device_free(axis_device *d) {
-    for (size_t i = 0; i < d->npeers; i++) {
-        for (int k = 0; k < AXIS_PEER_SLOTS; k++) slot_wipe(d, &d->peers[i].slots[k]);
-        axis_peer_wipe(&d->peers[i].hs);
-    }
     if (d->peers) axis_wipe(d->peers, d->maxpeers * sizeof *d->peers), free(d->peers);
     free(d->index);
     axis_wipe(d, sizeof *d);
 }
 
 axis_dpeer *axis_device_add_peer(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep) {
+    return axis_device_configure(d, pub, psk, ep, 0);
+}
+axis_dpeer *axis_device_configure(axis_device *d, const uint8_t pub[32], const uint8_t psk[32], const axis_endpoint *ep, int update) {
     size_t slot = d->npeers;
-    if (!memcmp(pub, d->id.pub, 32)) return NULL;
     for (size_t i = 0; i < d->npeers; i++) {
-        if (d->peers[i].removed) { if (slot == d->npeers) slot = i; }
-        else if (!memcmp(d->peers[i].hs.pub, pub, 32) ||
-                 (psk && !axis_ct_compare(d->peers[i].hs.psk, psk, 32))) return NULL;
+        if (d->peers[i].removed) { if (!update && slot == d->npeers) slot = i; }
+        else if (!memcmp(d->peers[i].hs.pub, pub, 32)) {
+            if (!update || ep) return NULL;
+            slot = i;
+        } else if (psk && !axis_ct_compare(d->peers[i].hs.psk, psk, 32)) return NULL;
     }
-    if (slot == d->maxpeers) return NULL;
+    if (slot == d->maxpeers || (update && slot == d->npeers)) return NULL;
     axis_dpeer *p = &d->peers[slot];
-    memset(p, 0, sizeof *p);
-    if (axis_peer_init(&p->hs, &d->id, pub, psk)) goto fail;
+    axis_peer hs;
+    if (axis_peer_init(&hs, &d->id, pub, psk)) return NULL;
+    if (update) cancel_pending(d, p);
+    p->hs = hs;
+    axis_peer_wipe(&hs);
     admission_key(p->ingress, psk, pub, d->id.pub);
     admission_key(p->egress, psk, d->id.pub, pub);
-    if (expand_filter(&p->filter, p->ingress)) goto fail;
+    if (expand_filter(&p->filter, p->ingress)) return NULL;
+    p->removed = 0;
     p->first_biscuit = d->biscuits.next_no;
     if (slot == d->npeers) d->npeers++;
     if (ep) set_ep(p, ep);
     return p;
-fail:
-    axis_wipe(p, sizeof *p);
-    p->removed = 1;
-    return NULL;
 }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -496,7 +495,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
                 for (int j = 0; j < AXIS_PEER_SLOTS; j++)
                     if (p->slots[j].in_use && !held(&p->slots[j])) slot_wipe(d, &p->slots[j]);
                 cancel_pending(d, p);
-                p->conf_pending = 0, p->attempt_start_ns = 0, p->unanswered_ns = 0; end_cookie(p);
+                p->attempt_start_ns = 0, p->unanswered_ns = 0;
                 initiate(d, p, now, out);
                 *rc = AXIS_HS_OK;
                 return p;
@@ -655,7 +654,7 @@ static void peer_tick(axis_device *d, axis_dpeer *p, uint64_t now, axis_emit emi
     if (now - p->last_sent_ns < AXIS_REKEY_TIMEOUT_NS) return;
     if (now - p->attempt_start_ns >= AXIS_REKEY_ATTEMPT_TIME_NS) { // give up until there is data again
         cancel_pending(d, p);
-        p->conf_pending = 0, p->attempt_start_ns = 0; end_cookie(p);
+        p->attempt_start_ns = 0;
         return;
     }
     if (p->conf_pending) resend(p, now, &o); // msg3 lost, or its confirmation lost

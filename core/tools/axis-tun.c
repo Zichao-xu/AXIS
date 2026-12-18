@@ -680,12 +680,13 @@ static int under_load(tun_ctx *c, uint64_t now) {
 
 #include "capacity.h"
 
-static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in6 *from, uint64_t now) {
+static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in6 *from) {
     axis_endpoint e;
     ep_of(&e, from);
     axis_out o;
     int rc;
     pthread_mutex_lock(&c->smu);
+    uint64_t now = now_ns();
     axis_device_control(&c->dev, now, under_load(c, now), m, len, &e, &o, &rc);
     pthread_mutex_unlock(&c->smu);
     if (m[0] == AXIS_MSG_COOKIE) ADD(c->ck_rx, rc == 0);
@@ -722,8 +723,8 @@ static void reresolve(tun_ctx *c, uint64_t now) {
 static void ticks(tun_ctx *c) { // 10 Hz: rotation, erasure, retries, keepalives, path probes (D008)
     uint64_t now = now_ns();
     if (now - c->last_tick < 100000000ULL) return;
-    c->last_tick = now;
     pthread_mutex_lock(&c->smu);
+    c->last_tick = now = now_ns(); // sample after waiting for any concurrent sends
     axis_device_tick(&c->dev, now, send_out, c);
     for (int i = 0; i < c->npeers; i++) {
         axis_dpeer *p = &c->dev.peers[i];
@@ -904,7 +905,6 @@ static void rx_deliver(pjob *h) {
         int data = 0;
         axis_out fo[8];
         size_t nf = 0;
-        uint64_t now = now_ns();
         for (size_t i = u->off; i < u->off + u->n; i++) {
             if (j->st[i] == AXIS_EREPLAY) j->st[i] = ST_CONTROL, ADD(c->rx_dup, 1); // the later copy of a duplicate (or a replay)
             if (j->st[i] != AXIS_OK) continue;
@@ -913,7 +913,7 @@ static void rx_deliver(pjob *h) {
                 axis_endpoint f;
                 ep_of(&f, &j->from[j->src[i]]);
                 pthread_mutex_lock(&c->smu);
-                axis_device_frame(&c->dev, u->dp, u->kp, j->bufs[i].data + AXIS_HDR_LEN, j->bufs[i].len, &f, now, &fo[nf]);
+                axis_device_frame(&c->dev, u->dp, u->kp, j->bufs[i].data + AXIS_HDR_LEN, j->bufs[i].len, &f, now_ns(), &fo[nf]);
                 pthread_mutex_unlock(&c->smu);
                 if (fo[nf].len && nf < 7) nf++;
                 j->st[i] = ST_CONTROL;
@@ -927,7 +927,7 @@ static void rx_deliver(pjob *h) {
             int lane0 = last != SIZE_MAX && j->bufs[last].data[15] == 0; // lanes >= 1 come from ephemeral ports (spec 8.5)
             if (lane0) ep_of(&e, &j->from[j->src[last]]);
             pthread_mutex_lock(&c->smu);
-            axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL, now, data);
+            axis_device_rx_ok(&c->dev, u->dp, u->kp, lane0 ? &e : NULL, now_ns(), data);
             pthread_mutex_unlock(&c->smu);
         }
         for (size_t f = 0; f < nf; f++) send_out(c, &fo[f]);
@@ -990,7 +990,6 @@ static void *rx_source(void *arg) {
                 j->src[n++] = (uint8_t)i;
             }
         // control messages now; data in runs of one receiver index, each with its keypair
-        uint64_t now = now_ns();
         j->n = n, j->nruns = 0;
         for (size_t i = 0; i < n;) {
             int t = axis_msg_type(j->bufs[i].data, j->bufs[i].len);
@@ -998,7 +997,7 @@ static void *rx_source(void *arg) {
             if (t != AXIS_MSG_DATA || axis_peek_index(j->bufs[i].data, j->bufs[i].len, &idx)) {
                 j->st[i] = AXIS_EFORMAT;
                 if (t == AXIS_MSG_HELLO || t == AXIS_MSG_RESP || t == AXIS_MSG_CONF || t == AXIS_MSG_COOKIE || t == AXIS_MSG_RESET)
-                    control_in(c, j->bufs[i].data, j->bufs[i].len, &j->from[j->src[i]], now), j->st[i] = ST_CONTROL;
+                    control_in(c, j->bufs[i].data, j->bufs[i].len, &j->from[j->src[i]]), j->st[i] = ST_CONTROL;
                 i++;
                 continue;
             }
@@ -1006,7 +1005,7 @@ static void *rx_source(void *arg) {
             while (e < n && axis_msg_type(j->bufs[e].data, j->bufs[e].len) == AXIS_MSG_DATA && !axis_peek_index(j->bufs[e].data, j->bufs[e].len, &x) && x == idx) e++;
             axis_dpeer *dp = NULL;
             pthread_mutex_lock(&c->smu);
-            axis_keypair *kp = axis_device_rx(&c->dev, idx, now, &dp);
+            axis_keypair *kp = axis_device_rx(&c->dev, idx, now_ns(), &dp);
             pthread_mutex_unlock(&c->smu);
             if (kp && j->nruns < sizeof j->run / sizeof j->run[0]) {
                 j->run[j->nruns++] = (run_t){.kp = kp, .dp = dp, .off = i, .n = e - i};
@@ -1017,7 +1016,7 @@ static void *rx_source(void *arg) {
                     axis_out o;
                     ep_of(&f, &j->from[j->src[i]]);
                     pthread_mutex_lock(&c->smu);
-                    axis_device_unknown(&c->dev, idx, &f, now, &o);
+                    axis_device_unknown(&c->dev, idx, &f, now_ns(), &o);
                     pthread_mutex_unlock(&c->smu);
                     send_out(c, &o);
                 }

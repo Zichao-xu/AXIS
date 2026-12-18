@@ -1,5 +1,48 @@
 # AXIS handoff
 
+## Mesh reachability · codex/mesh-reachability
+
+[Checklist](../mesh/README.md) 40/48. Items 02, 03, 08–14, 20, 22,
+24, 25, 36, 44, 46 and 48 passed isolated Linux arm64 checks. The
+ordinary release workflow publishes a numbered preview from main.
+No E047 packet, policy encoding, KIF version or AXIS Core version change.
+The size check counted 1,687 protocol and 9,784 total lines. Device teardown
+wipes the complete inline peer allocation once, including slot keys.
+
+A new signed map rotates every pair secret. Previously a prefix edit
+required removing the peer or retaining obsolete admission keys.
+The managed tunnel now replaces future handshake credentials and
+resynchronizes kernel prefixes while keeping established traffic keys.
+Linux flushed peer routes when the last local address was removed.
+Install the replacement address first. The signed live test covers
+admission, renumbering, removal, rollback, tampering and readmission
+without changing either A–B handshake timestamp or reopening TCP.
+Live edits use static format 5 host routes within engine capacity.
+
+Path checks share the existing Mesh bridge, signed membership and
+seed login. The seed passes pair-encrypted TCP and ICE offers. UPnP
+uses miniupnpc. ICE and UDP TURN use libjuice. Both libraries are
+pinned and linked into the executable. The TURN adapter sends a
+zero-lifetime refresh before libjuice closes its socket. The server
+confirmed both releases in the fixture. Late ICE offers sometimes
+label an already observed tuple peer-reflexive. Accept the exact
+authenticated tuple only. Connection tracking can outlive deleted
+DNAT rules, so the recovery test clears both.
+
+Initial WAN stress runs saw early key changes. A tick timestamp
+taken before the session lock could predate a concurrent send and
+underflow elapsed time. Sample under the lock. The complete rerun
+passed, but the specific cause of each prior rekey was not traced.
+
+Validation included core tests and vectors, CLI race tests, Mesh
+checklist and enrollment tests, the macOS arm64 build and 100-member
+roster, both Linux archive checksums and license staging. The Linux
+arm64 VM passed 15 LAN traffic checks, 70 hybrid ping replies, both
+live roster data paths and the [WAN matrix](../mesh/lab/README.md).
+Physical routers, carrier NAT, public IPv4, Wi-Fi/cellular handover,
+macOS live routing and Linux amd64 live traffic remain unverified.
+Windows Mesh remains unavailable. No field success rate is inferred.
+
 ## Agent guidance · codex/unified-axis
 
 Read [E047](spec/axis-e047.md) for current protocol requirements. It
