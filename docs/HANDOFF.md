@@ -20,7 +20,16 @@ The Linux discovery and hub commands remain available. Mac-to-Linux VM
 tests passed both directions (six replies) and a routed loopback (two).
 Core tests and vectors, Go race tests, vet, dual Linux builds, enrollment,
 conflict rejection and a mock gateway enable/repeat/off passed.
-Pending release, physical OpenWrt, IPv4 exit and off-site acceptance.
+[v10](https://github.com/Zichao-xu/AXIS/actions/runs/50203240046)
+published all six feeds. A Mac linked to a physical OpenWrt router after
+the signed apk upgrade. Both directions passed (five replies), as did
+a routed LAN host (three replies) and HTTPS over the IPv4 exit with an
+observed tunnel SYN. Both split routes disappeared after exit. A separate
+virtual network passed bidirectional forwarded traffic. Boot enabled,
+reboot untested. The public address test originated on the same LAN.
+Off-site ingress remains unverified. The v10 client rejected the managed
+local identity field in status replies. The follow-up reader passed
+live handshake, route and byte counter checks and malformed reply tests.
 See the [gateway guide](../mesh/native/README.md#link-a-mac-and-openwrt)
 for scope and limitations.
 
