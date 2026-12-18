@@ -12,6 +12,23 @@ six guidance links resolved. Three paired runs of ten simulated tasks
 retained the architecture and device acceptance gates. Effects on real
 engineering tasks remain unmeasured. No runtime changes.
 
+## Signed direct groups · codex/direct-roster
+
+Format 5 binds endpoints, names, exit authorization and individual
+encrypted rows under one signature. Format 4 keeps its exact transcript.
+Direct membership needs 99 other slots at 100 devices. Install host routes
+first and freeze edits when the last peer claims the default. The 24 KB
+observed status exceeds Darwin's 8 KB socket default. The bounded output
+and send buffer now cover the larger roster. Wire and KIF unchanged.
+Core tests, vectors, size check (1687/9464), both static builds, Go race
+and vet, 17-member hub regression and 100 enrollments with 50 exits passed.
+On one Mac and two Linux VMs, three sessions reported all 99 peers.
+With only documentation prefixes and a test DNS suffix substituted in
+a lab build, selecting A then B returned the matching DNS and forwarded
+HTTP responses from separate network namespaces. Other member routes
+remained usable. Full physical deployment and simultaneous load from
+100 devices are unverified. See the direct group guide for limits.
+
 ## Exit DNS · codex/exit-dns
 
 The Mac binds a DNS check to the tunnel and temporarily prefers the signed

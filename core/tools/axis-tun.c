@@ -1,6 +1,5 @@
 // axis-tun: AXIS tunnel (spec docs/spec/axis-e047.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
-//
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->
 // [seal: inline or by a free pool worker (D007)] -> ordered UDP send on socket l; receive:
 // socket r -> source thread -> [open: inline or pool] -> ordered TUN write. Platform
@@ -8,8 +7,6 @@
 // multi-queue TUN with TSO/GRO offload (E011), UDP GSO/GRO, recvmmsg/sendmmsg and a
 // reuseport group steered by lane; macOS has one utun queue, so one lane.
 //
-//   axis-tun genkey FILE      # new identity: private key to FILE (0600), prints the public key
-//   axis-tun pubkey FILE      # prints the public key of FILE
 //   axis-tun show IFACE       # live state of a running tunnel (like `wg show`)
 //   axis-tun -f CONF          # signed offline pairing, see pair.h
 //     -L forces cookies. Use Lanes, Workers and PersistentKeepalive in the profile.
@@ -32,6 +29,9 @@
 #include <sys/socket.h>
 #ifdef AXIS_MESH_ENGINE
 #include <sys/time.h>
+enum { TUN_PEERS = 99 }; // direct roster minus self
+#else
+enum { TUN_PEERS = 16 }; // standalone profiles
 #endif
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -85,12 +85,12 @@ typedef struct {
     int tfq[MAXL], rs[MAXL], ss[MAXL]; // per lane: TUN queue, receiving socket, sending socket
     int us;              // handshakes, cookies, keepalives and lane 0 leave from here
     uint64_t load_t0, load_n, load_limit, last_tick;
-    const char *host[16]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
-    uint64_t resolved_ns[16], switches[16];
+    const char *host[TUN_PEERS]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
+    uint64_t resolved_ns[TUN_PEERS], switches[TUN_PEERS];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
         ck_sent, ck_rx, rx_spoof, tx_dup, rx_dup, resets;
-    uint64_t ptx[16], prx[16]; // per peer, wire bytes (UAPI tx_bytes / rx_bytes)
-    char *aips[16];            // per peer, allowed IPs as configured (UAPI allowed_ip)
+    uint64_t ptx[TUN_PEERS], prx[TUN_PEERS]; // per peer, wire bytes (UAPI tx_bytes / rx_bytes)
+    char *aips[TUN_PEERS];            // per peer, allowed IPs as configured (UAPI allowed_ip)
     int port;
     char ifn[64];
 } tun_ctx;
@@ -149,7 +149,7 @@ typedef struct {
     tun_ctx *c;
     int lane;
     size_t nruns;
-    run_t run[16];
+    run_t run[TUN_PEERS];
     uint8_t mem[TXSEGS][BUFSZ];
     uint32_t lens[TXSEGS];
     int16_t peer[TXSEGS];
@@ -512,9 +512,7 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
     memcpy(e->b, sa, sizeof *sa);
 }
 
-// ---------------------------------------------------------------------------------------
-// configuration file (wg-quick's format) and the status socket (WireGuard's UAPI "get")
-// ---------------------------------------------------------------------------------------
+// Configuration file and the status socket (WireGuard UAPI get).
 enum { STATUS_CLIENTS = 4 }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
 #include "status.h"
@@ -603,6 +601,8 @@ static void *uapi_serve(void *arg) {
         if (!(fds[0].revents & POLLIN)) continue;
         int fd = accept(c->listener, NULL, NULL);
         if (fd < 0) continue;
+        int space = STATUS_CAP;
+        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &space, sizeof space);
         int slot = next;
         for (int i = 1; i <= STATUS_CLIENTS; i++) if (fds[i].fd < 0) { slot = i; break; }
         if (fds[slot].fd >= 0) close(fds[slot].fd);
@@ -1113,7 +1113,7 @@ int main(int argc, char **argv) {
 #ifdef AXIS_MESH_ENGINE
     if (argc != 2 || strcmp(argv[1], "-R") || live_init(&cf) ||
         pthread_rwlock_init(&c.membership, NULL)) return 2;
-    const size_t capacity = 16;
+    const size_t capacity = TUN_PEERS;
 #else
     int opt;
     if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);

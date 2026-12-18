@@ -61,6 +61,7 @@ jobs:
           ditto -c -k --keepParent axis-tun-darwin-arm64.dSYM axis-tun-darwin-arm64.dSYM.zip
           sh mesh/native/darwin.sh
           sh mesh/native/test-pair.sh core/build
+          sh mesh/native/test-roster.sh core/build/lib/axis-mesh/axis-mesh
           cp core/build/lib/axis-mesh/axis-mesh mesh-darwin-arm64
           strip -o axis-tun-darwin-arm64 core/build/axis-tun
       - uses: actions/upload-artifact@v5

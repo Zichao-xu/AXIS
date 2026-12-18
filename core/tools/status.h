@@ -10,9 +10,9 @@ static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 a
 
 // WireGuard's UAPI "get" (wireguard.com/xplatform), read-only: the same keys without the
 // private key, protocol_version=247, and the paths (D008) as path_endpoint / _state / _rtt_usec
-// At most 16 peers. Per peer allow 1 KiB of fixed fields, four 256-byte
-// paths and 256 one-byte prefixes with "allowed_ip=" and a newline.
-enum { STATUS_CAP = 128 + 16 * (1024 + AXIS_PATHS * 256 + 256 * 13) };
+// 99 direct peers, each with at most one 256-byte managed request and
+// four paths. Standalone profiles have at most 16 peers with longer lists.
+enum { STATUS_CAP = 128 + 99 * (1024 + AXIS_PATHS * 256) };
 typedef struct { char buf[STATUS_CAP]; size_t len; } status_reply;
 
 static void emit(status_reply *o, const char *fmt, ...) {

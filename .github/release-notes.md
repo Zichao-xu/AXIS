@@ -1,5 +1,7 @@
 ## AXIS @TAG@ preview
 
+[Direct groups](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#direct-groups-and-exit-selection) support 100 signed members, named exit candidates, macOS exit selection and OpenWrt group gateways. Format 4 remains supported. Use the complete Mac ZIP for the new Mesh client.
+
 AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
 
 **Migration from earlier wire protocols** — Upgrade all peers, services and drivers together. Keep signed v3 profiles, cards and pair records. E047 uses wire and driver interface 247 with no downgrade. It hides receipt numbers and peer slots. Packet sizes, offsets and timing remain visible. Profiles from before AXIS v3 and Mesh groups from before format 4 are incompatible. Pairing and handshakes both depend on ML-KEM-768, with no classical fallback.
