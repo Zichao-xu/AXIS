@@ -20,8 +20,14 @@ The app update client stages verified engines and retains the previous
 compatible engine until startup succeeds. No protocol or driver changes.
 Go race tests and vet passed. A temporary RSA key signed v8 metadata
 accepted by the client. Altered bytes failed publication. Xtrim v8 tests
-passed local macOS userspace and kernel-to-userspace traffic. Check the
-live signed feed after deployment. Remote peers remain untested.
+passed local macOS userspace and kernel-to-userspace traffic. [Manual v8 sync](https://github.com/Zichao-xu/AXIS/actions/runs/50195493987)
+and [automatic v9 publication](https://github.com/Zichao-xu/AXIS/actions/runs/50195023728)
+both passed at 94e61a7. [Xtrim v51](https://github.com/Zichao-xu/Xtrim/releases/tag/v51)
+shipped at 87dbdaa. Its native view and API in an isolated harness
+verified the live v9 update from the v8 baseline. A separate live download
+activated v9 on the kernel path and exchanged traffic with a v8 userspace
+peer on the same Mac. Both reported protocol 247. No driver replacement
+or cross-device deployment was tested.
 
 ## E055 · E047 integration · codex/unified-axis · c2ee76a + local edits
 
