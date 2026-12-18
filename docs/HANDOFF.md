@@ -1,5 +1,34 @@
 # AXIS handoff
 
+## Native C client · codex/native-c-client
+
+The terminal, action menu, Mac link flow and optional macOS engine
+updater now use C. The updater preserves the signed manifest and cache
+formats. Embedders must switch to the [C API](../app/engineupdate).
+The release pipeline compiles C for all six client targets without Go.
+There is no E047, membership, KIF or driver change. The size gate remains
+1,687 protocol lines and 9,784 total.
+
+Removed the optional DERP transport and retired historical check 45.
+The [active checklist](../mesh/README.md) counts the existing consenting
+member relay once (47/47). A member opts in with `--share-relay`. Other
+members use `--via-member MEMBER_IP`. These paths require connectivity to
+the volunteer. No automatic third-party relay or new relay protocol.
+
+Verification used local test ZIPs with the new client and Mesh and
+available platform artifacts. All six archives passed integrity checks.
+Core tests, vectors, client sanitizer checks, checklist and signed updater
+fixtures passed. macOS arm64 passed both live kernel handshakes, PTY
+restoration, menu, pairing and signed roster checks. Linux arm64 passed
+the bundled client suite, namespace traffic, three-node LAN, menu and
+service tests. With direct UDP blocked the original TCP connection
+survived hub shutdown via the existing member relay. Linux x64 and
+macOS x64 under Rosetta passed offline pairing and signed enrollment.
+Windows x64 passed CLI profile creation, pairing, peer changes and status
+invocation. Windows arm64 was cross-built only. Windows live tunnels,
+Mac to physical gateway provisioning and live feed installation were
+not tested in this change. Release automation publishes the preview.
+
 ## Carrier and handoff acceptance · codex/mesh-field-evidence
 
 [Checklist](../mesh/README.md) 48/48 including four milestones, four

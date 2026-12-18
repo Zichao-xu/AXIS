@@ -26,11 +26,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: app/go.mod
-          cache-dependency-path: app/go.sum
       - run: |
           make -C core -j2 build/axis-tun
-          (cd app && go build -o ../core/build/axis .)
+          sh app/build.sh core/build/axis
+          sh app/test.sh
           bash .github/test-client.sh core/build

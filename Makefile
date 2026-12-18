@@ -12,12 +12,12 @@ all:
 endif
 client:
 	$(MAKE) -C core build/axis-tun
-	cd app && go build -trimpath -ldflags="-s -w" -o ../core/build/axis .
+	sh app/build.sh core/build/axis
 mesh:
 	./mesh/package.sh
 test:
 	$(MAKE) -C core test
-	cd app && go test ./...
+	sh app/test.sh
 	cd mesh && python3 -m unittest discover -s tests
 RELEASE_DIR ?= packages/input
 packages:

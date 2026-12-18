@@ -1,5 +1,7 @@
 ## AXIS @TAG@ preview
 
+The CLI and interactive dashboard now use C on all six targets. The optional DERP client and its Go dependencies have been removed. Remove `--derp` from existing commands. For a [trusted member relay](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#additional-paths), enable `--share-relay` on a consenting member and use `--via-member MEMBER_IP` on the other peers. No public relay is selected automatically. Pairing, signed memberships and E047 are unchanged.
+
 [Mesh reachability](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#additional-paths) adds opt-in gateway leases, idle checks, simultaneous TCP open, ICE interface failover, UDP TURN and a backup relay on a member’s tunnel address. Direct signed groups can reload membership with `--watch` and SIGHUP. Linux arm64 tests used isolated networks.
 
 [Unified Mesh](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) brings direct connections, trusted LAN discovery and optional relays to `axis connect` on Linux and macOS. A signed member can volunteer with `--assist`. Peers can combine `--lan` and `--seed`, including backup seeds. Existing signed formats 4 and 5 and the legacy commands remain supported.

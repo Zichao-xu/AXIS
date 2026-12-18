@@ -29,24 +29,19 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: app/go.mod
-          cache-dependency-path: app/go.sum
-      - working-directory: app
-        run: |
-          go vet ./...
-          go test -race ./...
-          mkdir -p ../core/build/x86
-          for os in darwin linux windows; do
-            for arch in amd64 arm64; do
-              out=/dev/null
-              if [[ $os-$arch == linux-amd64 ]]; then out=../core/build/x86/axis; fi
-              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$out" .
-            done
-          done
       - uses: mlugg/setup-zig@v2
         with: { version: 0.15.2 }
+      - name: Test and cross-compile the C terminal
+        run: |
+          sh app/test.sh
+          mkdir -p core/build/x86
+          for os in darwin linux windows; do
+            for arch in amd64 arm64; do
+              out="$RUNNER_TEMP/axis-$os-$arch"
+              if [[ $os-$arch == linux-amd64 ]]; then out=core/build/x86/axis; fi
+              sh app/build.sh "$out" dev "$os" "$arch"
+            done
+          done
       - name: Native Mesh on the same engine source
         run: |
           make mesh
