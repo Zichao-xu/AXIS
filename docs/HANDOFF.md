@@ -21,8 +21,14 @@ passed both directions, UDP and TCP queries returned a fixture specific
 to the gateway, and the system resolver returned it and restored its prior
 configuration on exit. Without a listener, the real exit command failed
 before installing default routes. Pair tests, Go tests, gateway mocks,
-package hook checks and OpenWrt dnsmasq syntax passed. Physical upgrade
-and off-site browsing remain unverified. See [selection beyond a pair](exit-selection.md)
+package hook checks and OpenWrt dnsmasq syntax passed. [v12](https://github.com/Zichao-xu/AXIS/actions/runs/50214564685)
+published at fd368d9. Both ARM64 downloads matched checksums. The signed
+OpenWrt package and index verified with an existing gateway trust key.
+An isolated apk upgrade from v11 retained fixture state and refreshed
+the mock init service. Two independent signed pairs resolved distinct
+fixtures and passed HTTPS over routes narrowed to test prefixes in a
+lab build. The released Mac client rejected an exit without DNS.
+Physical upgrade and off-site browsing remain unverified. See [selection beyond a pair](exit-selection.md)
 for scale and migration requirements. Existing GUI bundles need their own
 Mesh client refresh.
 
