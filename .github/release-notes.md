@@ -1,5 +1,9 @@
 ## AXIS @TAG@ preview
 
+[Unified Mesh](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) brings direct connections, trusted LAN discovery and optional relays to `axis connect` on Linux and macOS. A signed member can volunteer with `--assist`. Peers can combine `--lan` and `--seed`, including backup seeds. Existing signed formats 4 and 5 and the legacy commands remain supported.
+
+Members on separate seeds still need a shared contact or another reachable path. Exit routes require static endpoints. The first packet can time out during a cold start. Physical OpenWrt and public WAN validation remain open.
+
 AXIS now prefers the kernel data path by default, including Mesh on Linux, OpenWrt and macOS. It can reconnect in userspace after a driver failure. Groups exceeding driver capacity and clients with overlapping peer routes use userspace. Windows includes Wintun for profile tunnels. Windows Mesh remains unavailable.
 
 [Direct groups](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#direct-groups-and-exit-selection) support 100 signed members, named exit candidates, macOS exit selection and OpenWrt group gateways. Format 4 remains supported. Use the complete Mac ZIP for the new Mesh client.
