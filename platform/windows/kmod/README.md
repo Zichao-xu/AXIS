@@ -23,7 +23,9 @@ axis-tun /installtunnelservice C:\path\wg0.conf
 `wg0.conf` is wg-quick's format (see `platform/axis.conf.example`); the service is
 `AxisTunnel$wg0`, starts at boot and logs to `%ProgramData%\AXIS\wg0.log`. `axis up -f wg0.conf` (or `axis-tun -f wg0.conf` in a compatibility package)
 runs it in the foreground instead. Remove with `axis-tun /uninstalltunnelservice wg0`, then
-`uninstall.ps1`. IPv4, up to 16 peers.
+`uninstall.ps1`. Standalone profiles support 16 IPv4 peers. The shared driver source
+has 100 slots for managed Mesh. Windows driver validation at this capacity
+is pending. Use matching service and driver builds.
 
 Build: the driver with the WDK (`axis.vcxproj`, see `.github/workflows/windows-driver.yml`),
 `axis-tun.exe` with `make -C core win` (zig + nasm).

@@ -1,5 +1,386 @@
 # AXIS handoff
 
+## Phase two native integration · codex/native-c-client · 2026-12-19
+
+[Design](mesh-phase-two.md) · [operation](../mesh/native/MANAGED.md) ·
+[reproduction](../mesh/lab/README.md#offline-admission-experiments).
+Preview candidate. New managed homes use format 7. Existing formats
+keep their encodings. No new library or E047 wire change. Compared with
+the phase-two starting tree, native Mesh production C and headers gained
+752 lines and removed 78 (net 674). Core tools and kernel gained 18 and
+removed nine. E047 size check measured 1,687 protocol and 9,783 overall.
+The arm64 macOS binary targeting 14.0 measured 526,104 bytes.
+
+### Admission and traffic
+
+* A Linux creator issued one private ticket after an OpenWrt member
+  acknowledged the reservation. The creator stopped before a Windows
+  device accepted. A macOS member learned the fourth entry, recovered
+  the locked administrator from a separate backup and revoked it. The
+  remaining members communicated after withdrawal. No firewall changes
+  or manual path hints. The management link carried setup material,
+  the ticket and the separate recovery backup. Public services supplied
+  address observations and short-lived encrypted hints only.
+* First dual-stack admission used IPv6. The two directions received 85
+  and 99 of 100 distinct 1,024-byte datagrams. A separate IPv4-only
+  admission and two direct traffic runs delivered 100/100 and 100/100,
+  then 97/100 and 100/100. After withdrawal both directions received
+  zero of 100. A management disconnect terminated one remote test
+  process during setup. Restart restored synchronization. These are
+  individual samples. No sustained reliability or traversal rate claim.
+* Cross-platform traffic used fallback adapters, including Wintun on
+  Windows. This preceded the final tunnel bind ordering fix. Linux x86-64
+  ran the final client scale test. Windows, macOS and OpenWrt have no
+  100-slot kernel acceptance here. No driver policy change or reboot.
+
+### Capacity and regression
+
+The raw kernel test passed all 100 simultaneous slots in two namespaces
+on arm64 Linux in a guest and physical x86-64 Linux. The signed directory
+test enrolled 101 clients and rejected 102. The full star ran 101 native
+clients in namespaces on each of those two Linux hosts. It checked both
+directions and all 100 receive counters on the center. The directory was
+provisioned as a fixture. This does not exercise 100 simultaneous joins,
+101 separate machines or a fully connected graph.
+
+An initial physical run lost one startup with a bind collision. The
+tunnel now binds before per-peer ephemeral sockets. A second run paired
+100 but missed a return ping with a 1.5 CPU quota and isolated bridge
+broadcasts. The passing physical run used 2.5 CPUs maximum and leaf
+routes limited to the center. These two changes were not isolated.
+The guest passed with the original isolated bridge. Both module tests
+were temporary. Physical cleanup verified module and test namespaces
+absent, unchanged kernel taint and removal of all four staging directories.
+
+Core tests and vectors, native interop, roster boundaries, pair-scale,
+symbolic checks and the negative control passed. Builds covered macOS
+arm64, Windows amd64 and arm64, Linux x86-64 and arm64. Guest tests cover
+offline redemption with a wrong seed, restarts, tampering, replay, creator
+return and withdrawal, IPv4 and IPv6 path switching, two filtering NATs,
+member relay on endpoint-dependent mapping and encrypted discovery.
+The helper test now waits for a fresh notice after restart. The harness
+allows a confirmation lease plus a new notice and the full reservation
+acknowledgement window. Earlier 15-second timeouts could expire first.
+
+Open limits include one reservation at a time, a trusted persistent
+redeemer, partition-delayed revocation, fixed padded sync transfers and
+linear driver lookup. At 16, 17 and 100 slots the host fixture measured
+126, 128 and 354 ns per lookup, seal and open. A restored or cloned
+ledger is outside the single-use guarantee. The symbolic model covers
+only the stated abstraction. The native admission protocol needs independent review
+before stable promotion.
+
+### Preview preflight
+
+The final bind ordering passed a fresh IPv4-only four-platform run.
+After restarting a Mac process lost with its management connection,
+the Linux issuer disconnected before Windows joined via OpenWrt.
+The two directions delivered 96/100 and 100/100, then 100/100 each.
+Mac vault recovery and withdrawal reached the remaining peer. Core
+tests, legacy pairing, the historical checklist and size checks passed.
+A local review covered grant scope, signatures, durable spend ordering
+and pair confirmation. This is not an independent audit.
+
+The ARM64 standalone archive reached 402,168 bytes against a 350,000
+byte limit. Include a source revision link in place of the incomplete
+duplicate source subset. Keep all notices and ship the managed guide.
+Both release archives passed local size and checksum checks.
+
+## Phase one field pass · codex/native-c-client · 2026-12-19
+
+See [internet consent](../mesh/native/MANAGED.md#optional-internet-discovery-experimental),
+[coverage](../mesh/native/MANAGED.md#coverage) and
+[reproduction](../mesh/lab/README.md#managed-invitation-tests).
+This supersedes earlier broker, recovery and device limitations where tested.
+No Core or wire changes. No new library. Increment from the preceding
+working tree, production C and headers only.
+
+| Step | Added | Removed | Net | Increment ceiling |
+| --- | ---: | ---: | ---: | ---: |
+| 2. Opt-in discovery, parallel brokers and signed neighbors | 214 | 93 | 121 | 300 |
+| 6. Recovery from the online member's verified roster | 5 | 1 | 4 | 30 |
+| Total | 219 | 94 | 125 | |
+
+Steps 1, 3, 4 and 5 have no additional production lines in this increment.
+macOS arm64 measured 507432 bytes at deployment target 14.0. Linux and
+Windows built for arm64 and amd64. The macOS native 100-member roster
+and interop tests passed. Isolated managed IPv4 and dual-stack tests,
+assisted filtering NAT, endpoint-dependent remapping and encrypted hints
+passed. Tests include expired tickets, online recovery and fresh admission
+after withdrawal, split egress, first broker unavailable and traffic after
+service shutdown. The relay transitions were forced only in the lab.
+
+### Field sample
+
+Counts are completed admissions over delivered fresh invitations. Grouped
+by observed egress and device pair, with repeated sites and revisions.
+No aggregate traversal target. NAT behavior can vary by destination.
+The management channel delivered tickets and a separate locked recovery
+backup. No firewall changes, manual endpoint hints or data forwarding.
+
+| Inviter to recipient | Two observers with signaling | Four observers with signaling |
+| --- | ---: | ---: |
+| Split egress Linux to split egress Mac | 0/2 | 2/2 |
+| Split egress Linux to upstream NAT router | 0/1 | 2/2 |
+| Upstream NAT router to restricted Windows | 1/1 | untested |
+| Upstream NAT router to split egress Mac | 0/1 | untested |
+| Recovered Mac to restricted Windows | untested | 2/2 |
+| Split egress Linux to restricted Windows | untested | 1/1 |
+
+These include two four-device sequences and one DNS trial with the
+four-observer preset. The final sequence and DNS trial used the opposite
+member in even rings. See [separate IPv4-only diagnostics](kb/experiments/E054-device-acceptance.md).
+Admission does not certify application traffic. The previous Windows
+and Android failures below remain in the record.
+
+- Linux and Mac passed three inner pings each way on direct IPv4.
+  A single OpenWrt to Mac TCP stream passed 440 matching 1024-byte
+  echoes through Linux creator shutdown, failed password, online vault
+  recovery, Windows admission and withdrawal. Both remaining online
+  members applied revision five. Windows retained revision four,
+  lost verified paths and received zero of three ping replies.
+  Before withdrawal the router and Windows selected IPv6 then IPv4.
+  The router received 100/100 unique datagrams and Windows 98/100.
+  The loss is unexplained. This mixed trial cannot certify IPv4-only
+  traversal. See the separate IPv4-only results below.
+- Windows x64 Wintun to Linux x64 used direct IPv4. An isolated harness
+  ran the product exit DNS routine on the temporary adapter. Linux
+  saw both the root NS probe and a fresh test A query. Windows
+  getaddrinfo returned the fixture address without specifying a server.
+  DNS and default/split routes matched before and after removal. This
+  checks system resolution without changing the whole IPv4 exit.
+  It does not establish exclusive resolver use. All four devices had
+  temporary processes and homes removed. No new driver or trust changes.
+- Open work includes precise historical E054 attribution, additional
+  independent sites and full field coverage of the runtime matrix.
+  No conclusion on a general success rate or mobile handoff. The
+  phase two trust change remains a proposal.
+
+## Additional IPv4 field pair · codex/native-c-client · 2026-12-19
+
+A fourth Windows device on a different observed public IPv4 exit used
+a fresh invitation with the same OpenWrt peer. Both clients ran with
+IPv6 excluded from managed discovery and transport. Two STUN observers
+agreed at each end. Encrypted signaling assisted setup. Both endpoints
+reported direct IPv4 before and after traffic. After the signaling
+window and warmup, OpenWrt received 100/100 unique 1024-byte datagrams
+and Windows received 98/100. The two missing payloads remain unexplained.
+One run, no retransmission or reliability claim. Windows used Wintun.
+Both test homes and sessions were removed. No production code change.
+
+## IPv4-first admission and direct paths · codex/native-c-client · 2026-12-19
+
+See [configuration and disclosure](../mesh/native/MANAGED.md#optional-internet-discovery-experimental)
+and [isolated reproduction](../mesh/lab/README.md#managed-invitation-tests).
+This increment adds about 373 net Mesh C/header lines to the previous
+working tree. No Core changes or new linked libraries. macOS arm64
+measured 507032 bytes. No fixed public provider. Review the new
+address envelope and MQTT parser before shipping. Neither has a proof.
+
+- Five authorized devices obtained ten usable responses from two STUN
+  observers. The observations agreed per device and all five external
+  ports differed from the bound port. STUN-only IPv4 admission succeeded
+  in two of three initial attempts. No application traffic was credited.
+- Three fresh Windows to OpenWrt pairs at **one site pair** used IPv4
+  only. No firewall, gateway, prior roster, volunteer or data relay.
+  The management channel delivered only the private ticket for enrollment.
+  Two interchangeable public MQTT test brokers were used across runs.
+  Initial direct application checks passed on two pairs. One older
+  Windows device completed admission but received zero payloads in both
+  directions. The other two each received 100/100 distinct 1024-byte
+  UDP payloads per direction after warmup. A separate Android recipient
+  completed IPv4 admission but lacked tunnel privileges.
+- A 16-second stagger in isolated double NAT reproduced the first
+  window timeout. Allow one lease for startup and one for the exchange,
+  closing early after proof. Both the staggered lab and the failed
+  field pair then passed. The latter received 100/100 each direction
+  after the exchange window using the same broker. Its retry admitted
+  before a broker hint was logged. The transport did use encrypted
+  hints. NAT state may have persisted across attempts. The field cause
+  is unconfirmed. Only the failed pair reran on this timing change.
+- Fresh pair challenges avoid a clock dependency for transport hints.
+  An older device with about 35 seconds of skew rejected a short ticket.
+  A longer ticket worked without changing system time or expiry checks.
+  Dual-stack field runs previously selected IPv6. Two early receive
+  windows ended at 83/100 one way. Longer receive tails passed both ways.
+  Report these separately from IPv4-only trials.
+- Linux lab checked conflicting observations, one missing observer,
+  corrupt messages, a STUN-only negative control and 100 TCP echoes
+  after both services stopped. Managed IPv4 and dual-stack suites
+  passed, including live TCP across IPv4 loss, IPv6 and return. Both
+  volunteer NAT cases and the macOS 100-member roster test passed.
+  Built macOS arm64, Linux and Windows arm64/amd64. Field Windows used
+  Wintun. Temporary device homes were removed. No kernel acceptance,
+  broad traversal rate, endpoint-dependent direct success or automatic
+  broker failover is claimed.
+
+## UDP first contact · codex/native-c-client · 2026-12-19
+
+[Enrollment behavior](../mesh/native/MANAGED.md#authority-and-exposure)
+and [isolated tests](../mesh/lab/README.md#managed-invitation-tests).
+This increment adds 296 and removes 36 production C/header lines
+(net +260 against 300 planned). No new dependency or Core wire change.
+The macOS arm64 client is 489752 bytes at deployment target 14.0.
+
+- Direct invitations now try authenticated UDP alongside TCP on both
+  families. A return cookie precedes reassembly. One application and
+  the existing encrypted roster use authenticated, bounded datagrams.
+  The receiver retries missing blocks. Both transports use one signing
+  and commit path. Assisted admission still uses the volunteer stream.
+  These additions have no independent proof or security audit.
+- Field build on five authorized devices, fresh recipient homes and
+  only the private invitation exchanged. No port mapping, firewall
+  exception, public service or preinstalled roster. Six attempts across
+  one Windows/OpenWrt network pair (three devices, both directions)
+  received no authenticated UDP challenge and failed TCP admission.
+  Every ticket carried a global IPv6 hint. The cause of non-delivery
+  remains unknown. Two additional attempts involving an Android shell
+  also failed. One had no eligible candidate and the reverse never
+  authenticated. The shell cannot create a tunnel. Do not infer a
+  traversal rate or a specific filtering device from these samples.
+- Separate Windows 7 to Windows 11 LAN control admitted via UDP IPv4.
+  Bidirectional application datagrams validated 100/100 and 98/100
+  1024-byte payloads. ICMP replies were 0/4 and 4/4 respectively.
+  Wintun and router test sessions ended. All five temporary homes were
+  removed. Later stream handling and fallback fixes ran in the lab only.
+- The managed IPv4 test exposed a stalled standby TCP candidate after
+  a simulated direct outage. With a live member relay, retire redundant
+  standby TCP after UDP verification and expire silent TCP after two
+  managed notice intervals. Both IPv4 and IPv6 managed runs then passed
+  UDP admission under loss, invalid probe silence, TCP fallback, live
+  roster edits, relay and direct transitions, shutdown and recovery.
+  Both IPv4 NAT tests passed with a consenting member and at least
+  100 TCP echoes each. Both unassisted cold controls stayed unreachable.
+- Built macOS, Windows and Linux on arm64 and amd64. Both Mac roster
+  suites, native interop, Core tests and E047 vectors passed. Physical
+  Linux and cross-network UDP admission remain open. A single invitation
+  cannot convey the recipient's address back when every inbound path is
+  blocked. Detect first packet delivery separately from authorization
+  and tunnel traffic in the next field run.
+
+## Automatic traversal and enrollment · codex/native-c-client · 2026-12-19
+
+This entry supersedes the direct-only admission and provider limits
+below. See [the runtime matrix](../mesh/native/MANAGED.md#coverage)
+and [reproduction](../mesh/lab/README.md#managed-invitation-tests).
+The historical 47 include 35 runtime items, four project milestones,
+four allocation experiments and four defensive reviews. Runtime wiring
+and field acceptance have different status.
+
+- Increment since the managed preview is +538/-78 production C and
+  header lines, net +460 against the additional 500-line ceiling.
+  The macOS arm64 client measured 489592 bytes with deployment target
+  14.0. No new dependencies or Core changes.
+- AXI6 direct tickets remain supported. Assisted AXI7 tickets add a
+  consenting member's address hints. Registration is admin-signed and
+  tunnel-bound. The volunteer forwards an encrypted application and
+  response, then closes the temporary listener. It sees both endpoints
+  and can interrupt progress. The admission exchange, new path probes
+  and volunteer handling require independent security review.
+- Managed groups now race address families, rotate additional creator
+  hints, challenge unknown NAT sources, run member Binding checks and
+  coordinate observed UDP, TCP and eligible ICE paths through a volunteer.
+  Private local policy can authorize a gateway or owner-run TURN service.
+  Neither was enabled in the field. No implicit third-party endpoint.
+- Tested two isolated Linux arm64 userspace WAN topologies with no
+  internet access. Both fresh two-device controls failed without a
+  reachable contact. Both assisted cases rejected the altered bearer,
+  admitted the new member using only the ticket and exchanged at least
+  100 matching 1024-byte TCP echoes per case. Direct traffic survived
+  volunteer shutdown in the first. Endpoint-dependent UDP mapping plus
+  randomized TCP mapping required relay in the second. No successful
+  direct path was logged between the two NATed peers in that case.
+  The helper was a reachable existing member. The inviter already
+  belonged to the group and restored the admin vault before inviting.
+- Field cold starts with the earlier build yielded 0/4 successful
+  admissions on one pair of networks. Three Windows inviters to OpenWrt
+  and one reverse attempt. No preloaded recipient roster, no firewall
+  change, no forwarded ports, and no reachable invitation volunteer.
+  Four temporary device homes and test processes were removed. Android
+  was excluded due to the previous tunnel permission failure. Later
+  observation, policy and cleanup changes were retested in the lab only.
+- Built macOS, Windows and Linux on arm64 and amd64. Both macOS roster
+  tests passed with 100 legacy members. Native interop, rejection of malformed local
+  policy files, Core vectors and tests, managed transitions and
+  live roster regressions passed. The first translated macOS build
+  required an explicit x86_64 compiler target.
+- Open work includes real assisted cold starts, independent NAT samples,
+  full live interface refresh and second-IP filtering, managed mapping
+  and TURN success and release with real services, mobile handoff, and
+  E054 diagnosis. Without a reachable address, an existing consenting
+  helper or a return channel, bootstrap remains blocked. Do not count
+  historical roster distribution or laboratory echoes as field success.
+
+## Managed Mesh preview · codex/native-c-client · 2026-12-19
+
+See [operations and limitations](../mesh/native/MANAGED.md) and the
+[phase two proposal](mesh-phase-two.md). Mesh format 6 adds enrollment
+and synchronization. Core and E047 vectors are unchanged. This preview
+supersedes the dependency and format notes below for managed groups.
+
+| Production C and headers | Added | Removed | Net | Planned ceiling |
+| --- | ---: | ---: | ---: | ---: |
+| Windows address readiness | 21 | 1 | 20 | — |
+| 1. Argon2id vault and automatic addressing | 129 | 3 | 126 | 500 |
+| 2. Signed hints, probes and relay discovery | 189 | 29 | 160 | 600 |
+| 3. One-use invitation and shared command routing | 178 | 6 | 172 | 300 |
+| 4. Acceptance | 49 | 0 | 49 | 500 |
+| 5. Managed roster, live sync and withdrawal | 291 | 29 | 262 | 700 |
+| 6. Administrator recovery | 23 | 0 | 23 | 250 |
+| Total | 880 | 68 | 812 | — |
+
+Shared helpers counted once. Excludes tests, build files and third-party
+code. Pinned Argon2 C 20190702 added about 17.8 KiB in isolation.
+The macOS arm64 client grew from 434360 to 472184 bytes across builds
+with different deployment targets. Review administrator exposure before
+release. The seed and recorded rosters allow reconstruction of earlier
+pair secrets. Rewrapping costs quadratic work. Old plaintext keys remain
+sensitive. Offline groups can miss withdrawals and concurrent writers
+can fork. No independent review of the new exchanges.
+
+### Evidence
+
+- Core tests and vectors passed. Built clients for macOS, Windows and
+  Linux on arm64 and amd64. macOS native and translated legacy format 5
+  tests passed with 100 members. Native interop and vault checks passed.
+- Linux arm64 VM passed live membership regression and the managed
+  three-member namespace lab without an external route. TCP survived
+  admission, forced direct loss, volunteer relay, direct recovery and
+  creator shutdown. A remaining member recovered management with the
+  vault and current roster and withdrew the third member.
+- Separate Windows x64 hardware passed kernel traffic with macOS,
+  live add, LAN discovery and Wintun fallback after disabling the adapter
+  (five lost probes, then four replies). Address readiness took about
+  3.3 seconds. Explicit exit DNS queries passed and missing resolver
+  configuration was rejected. System-wide resolver preference remains
+  unverified. Routes, DNS, temporary trust and driver were cleaned up.
+  The original E054 one-way WAN failure remains unexplained.
+- Field sample covered one pair of networks. Three Windows machines
+  behind one restricted IPv4 exit reached one OpenWrt arm64 router
+  behind carrier NAT via authenticated IPv6. Android enrollment worked
+  but the shell lacked tunnel access. No firewall changes or external
+  path service. Management tooling distributed initial signed rosters
+  and collected results. Interactive invitations were tested on LAN.
+  All five test directories were removed.
+- Initial ICMP replies covered 5 of 12 directions. Bidirectional 1024-byte
+  UDP over the tunnels covered all six cross-site directions (295/300).
+  A later pair saw 36/50 each way. Startup probe backoff was shortened
+  for signed hints while retaining authenticated path validation. Two
+  Windows peers and the router then received 189/200 cold and 197/200
+  warm. These are packet counts. One network pair cannot establish a
+  traversal rate. A withdrawal supplied only to the router propagated
+  to both remaining Windows peers. The withdrawn peer using stale state
+  received 0/4 replies after restart. Final recovery and initialization
+  edits were checked locally and in the VM without a further field run.
+
+### Open acceptance
+
+Repeat cold cross-site invitation without manual roster distribution.
+Admission still needs TCP reachability to the inviter. Test isolated
+IPv4 double NAT, real relay transitions and Linux hardware. Integrate
+remaining runtime paths and measure independent network pairs by type.
+Keep relay consent explicit. Never assume a reachable outside service.
+
 ## One C Mesh client · codex/native-c-client
 
 Linux (including OpenWrt), macOS and Windows build the same Mesh sources.

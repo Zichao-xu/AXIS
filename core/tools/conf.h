@@ -36,7 +36,7 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
 }
 
 #ifdef AXIS_MESH_ENGINE
-enum { TUN_PEERS = 99 }; // direct roster minus self
+enum { TUN_PEERS = AXIS_KIF_PEERS }; // managed service capacity
 #else
 enum { TUN_PEERS = 16 }; // standalone profiles
 #endif

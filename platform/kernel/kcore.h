@@ -53,6 +53,7 @@ typedef struct {
 
 typedef struct kc {
     kc_peer peer[KC_PEERS];
+    volatile uint32_t last_peer; /* inclusive high water mark, reset with the table */
     volatile uint64_t rx_other, rx_frames, rx_auth, rx_bad;
 } kc;
 

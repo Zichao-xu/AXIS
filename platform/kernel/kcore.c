@@ -50,8 +50,9 @@ static kc_kp *find_key(kc_peer *p, uint32_t lidx) {
 }
 
 void kc_reset(kc *k) {
-    kc_kp *gone[KC_PEERS * KC_KEYS];
-    int n = 0;
+    // Chain detached keys on the unused retirement link before handing
+    // them to the OS. Kernel stack consumption stays independent of capacity.
+    kc_kp *gone = NULL;
     kc_wtok t = kc_os_wlock(k);
     for (int i = 0; i < KC_PEERS; i++) {
         kc_peer *p = &k->peer[i];
@@ -59,14 +60,19 @@ void kc_reset(kc *k) {
         kc_stp(&p->tx, NULL);
         for (int j = 0; j < KC_KEYS; j++) {
             kc_kp *kp = kc_ldp(&p->key[j]);
-            if (kp) gone[n++] = kp;
+            if (kp) { kp->os_link[0] = gone; gone = kp; }
             kc_stp(&p->key[j], NULL);
         }
         kc_st64(&p->ep, 0);
         p->tx_packets = p->tx_bytes = p->rx_packets = p->rx_bytes = p->tx_nokey = p->rx_data = 0;
     }
+    kc_st32(&k->last_peer, 0);
     kc_os_wunlock(k, t);
-    while (n) kc_os_retire(k, gone[--n]);
+    while (gone) {
+        kc_kp *next = gone->os_link[0];
+        kc_os_retire(k, gone);
+        gone = next;
+    }
 }
 
 static int set_peer(kc *k, const axis_kif_peer *m) {
@@ -87,6 +93,7 @@ static int set_peer(kc *k, const axis_kif_peer *m) {
         n++;
     }
     kc_st32(&p->naip, n);
+    if (n && m->peer > k->last_peer) kc_st32(&k->last_peer, m->peer);
     if (m->ep[0].family == 4) {
         a = rd32(m->ep[0].addr);
         kc_st64(&p->ep, kc_ep(a, m->ep[0].port));
@@ -114,6 +121,7 @@ static int add_key(kc *k, axis_kif_key *m) {
         if (kc_ldp(&p->key[j]) != kc_ldp(&p->tx)) slot = j;
     old = kc_ldp(&p->key[slot]);
     kc_stp(&p->key[slot], kp);
+    if (m->peer > k->last_peer) kc_st32(&k->last_peer, m->peer);
     kc_os_wunlock(k, t);
     if (old) kc_os_retire(k, old);
     return 0;
@@ -209,7 +217,7 @@ int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen
 int kc_peer_of(kc *k, uint32_t dst) {
     uint32_t h = kc_bswap32(dst), best = 0;
     int pi = -1;
-    for (int i = 0; i < KC_PEERS; i++) {
+    for (uint32_t i = 0, last = kc_ld32(&k->last_peer); i <= last; i++) {
         const kc_peer *p = &k->peer[i];
         uint32_t n = kc_ld32(&p->naip);
         for (uint32_t j = 0; j < n; j++)
@@ -271,7 +279,7 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         return;
     }
     lidx = le32(w + 4);
-    for (int i = 0; i < KC_PEERS && !kp; i++)
+    for (uint32_t i = 0, last = kc_ld32(&k->last_peer); i <= last && !kp; i++)
         if ((kp = find_key(&k->peer[i], lidx))) p = &k->peer[i];
     if (!kp) { // an index we do not hold: maybe a RESET's trigger (the service reads the header)
         kc_add64(&k->rx_other, 1);

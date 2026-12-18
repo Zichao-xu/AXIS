@@ -14,7 +14,7 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 #endif
 
 #define AXIS_KIF_VERSION 247 /* E047 service and driver */
-#define AXIS_KIF_PEERS 16
+#define AXIS_KIF_PEERS 100 /* measured peer-scale boundary, independent of KIF message size */
 #define AXIS_KIF_AIPS 16
 #define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1232 bytes at most */
 
@@ -40,7 +40,7 @@ typedef struct { /* an IPv4 or IPv6 address and port, network order */
 typedef struct { axis_u16 port; axis_u16 pad; axis_u32 version; } axis_kif_dev;
 
 typedef struct {
-    axis_u32 peer; /* slot, 0 .. 15 */
+    axis_u32 peer; /* slot below AXIS_KIF_PEERS */
     axis_u32 naip;
     struct { axis_u8 addr[16]; axis_u32 cidr; axis_u16 family; axis_u16 pad; } aip[AXIS_KIF_AIPS];
     axis_kif_ep ep[2]; /* data endpoints: primary, secondary (duplicated small packets) */

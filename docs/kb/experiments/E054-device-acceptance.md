@@ -33,6 +33,26 @@ Both temporary endpoints were removed. This result covers bidirectional
 initiation across this path only. It does not establish general NAT
 reachability or long-duration reliability.
 
+### Follow-up on a different field pair · 2026-12-19
+
+Mac initiated IPv4-only admission toward Linux. No forwarding changes.
+With no return channel, the two-observer control failed once and the
+four-observer control failed twice. The Linux interface saw observer
+responses and zero 99-byte admission probes in each capture. In the
+paired four-observer trial, the Mac interface saw 14 outgoing probes
+to the actual public tuple in the invitation. This places the failure
+before application authentication. Observer agreement alone did not
+prove that a fresh source could reach the mapped endpoint.
+
+With the same discovery policy and encrypted address exchange enabled,
+the Mac interface recorded 736 outbound 99-byte packets to the ticket
+tuple and Linux recorded 731 inbound packets of that size. These counts
+include roster block requests. Capture windows and filters differ.
+Admission succeeded once. Do not infer packet loss from these counts.
+The diagnostic did not test a tunnel payload. The [field pass](../../HANDOFF.md)
+records separate application checks. The original failure lacks matching
+captures. The filtering hop and historical root cause remain unknown.
+
 ## Windows x64
 
 Verified the package and service file hashes before installation.
