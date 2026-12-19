@@ -292,6 +292,17 @@ with socket.socket(socket.AF_INET6 if ':' in sys.argv[2] else socket.AF_INET, so
     print("Online recovery, withdrawal and fresh enrollment without A", flush=True)
 
 
+def udp_overflows(net):
+    """Namespace totals survive socket replacement during roster changes."""
+    rows = (net/"snmp").read_text().splitlines()
+    fields, values = [row.split() for row in rows if row.startswith("Udp:")]
+    total = int(values[fields.index("RcvbufErrors")])
+    if (net/"snmp6").exists():
+        rows = (net/"snmp6").read_text().splitlines()
+        total += int(dict(row.split() for row in rows)["Udp6RcvbufErrors"])
+    return total
+
+
 def scale_test(binary, root, ns, inside, launch, ping):
     from concurrent.futures import ThreadPoolExecutor
     from itertools import permutations
@@ -350,6 +361,8 @@ def scale_test(binary, root, ns, inside, launch, ping):
 
     pairs = list(permutations(ns, 2))
     failed = pairs
+    nets = [Path("/proc") / str(p.pid) / "net" for p in procs.values()]
+    before = [udp_overflows(net) for net in nets]
     # Preserve the former scale lab's three attempts per direction. Keep
     # first-pass loss visible and never count retries as new directions.
     with ThreadPoolExecutor(max_workers=len(os.sched_getaffinity(0))) as pool:
@@ -358,8 +371,13 @@ def scale_test(binary, root, ns, inside, launch, ping):
             print("Attempt", attempt, "unanswered:", len(failed), failed, flush=True)
             if not failed:
                 break
+    after = [udp_overflows(net) for net in nets]
+    for phase, counts in (("setup", before), ("probes", [b - a for a, b in zip(before, after)])):
+        affected = {i: n for i, n in enumerate(counts, 1) if n}
+        print("UDP receive overflows during", phase, sum(counts), "across", len(affected), "members", affected)
     print("Directed pings:", len(pairs), "total,", len(pairs)-len(failed), "passed,", len(failed), "failed")
     rss = [memory(proc) for proc in procs.values()]
     print("RSS KiB in admission order:", *rss)
     print("Mesh + engine RSS KiB/member: mean %.1f min %d max %d" % (sum(rss)/len(rss), min(rss), max(rss)))
     assert not failed, failed
+    assert not any(after), "UDP receive queue overflow"

@@ -68,7 +68,7 @@ homes. For path changes the same TCP connection must keep returning
 the original payload, and both engine handshake timestamps must stay
 unchanged except during intentional rekey.
 
-All 28 [WAN cases](lab/wan.py) passed in the specified topologies:
+On `92bb931`, all 28 [WAN cases](lab/wan.py) passed in the specified topologies:
 three invitation cases plus the default and 24 path options. The default
 kept 10 of 10 ping replies and measured a 25.39 ms maximum echo gap
 during the relay-to-direct switch. The restricted and extra-mapping relay
@@ -77,7 +77,7 @@ path loss at the volunteer and renewed endpoint sessions.
 The offline interop, managed IPv4, managed IPv6, offline redemption and
 exit cases also passed. These are container results only.
 
-The earlier [101-member run](lab/README.md#managed-scale) uses 100 one-use
+The [101-member run](lab/README.md#managed-scale) uses 100 one-use
 invitations with all joined members online. The full-network time includes
 creation, admission, signed roster propagation and all 100 handshakes per
 engine. It excludes namespace setup and the subsequent ping sweep.
@@ -86,12 +86,50 @@ engine. It excludes namespace setup and the subsequent ping sweep.
 |---|---:|---:|---:|---:|---:|---:|
 | Single probe | 230.91 s | 255.88 s | 10,096/10,100 | No retries | 4 | 7,584.6 (6,684–8,248) |
 | Fresh run with retries | 225.43 s | 252.81 s | 10,098/10,100 | 2/2 | 0 | 7,558.1 (6,608–8,232) |
+| Relay fix (`92bb931`) | 233.76 s | 259.88 s | 10,099/10,100 | 1/1 | 0 | 7,557.8 (6,592–8,016) |
+| Shared UDP buffers | 241.47 s | 267.88 s | 10,100/10,100 | None needed | 0 | 7,668.7 (6,628–9,892) |
 
-The second run used the former scale lab's limit of three attempts per
-direction. Both misses recovered on the second attempt. All 10,100
-directions passed with 10,102 probes. The 0.4 s first-probe misses remain
-unexplained. RSS sums Mesh and its engine after probing, counting shared
-pages in each process. Timings are single runs on a shared four-core host.
+The retry limit is three probes per direction. First-pass results use
+the exit status of a single ping with a 0.4 s wait. On `92bb931` the one
+miss had a matching reply at 474.94 ms, before its retry. Both members
+had zero receive overflows. Earlier runs lack packet timing. RSS sums
+Mesh and its engine after probing, counting shared pages in each process.
+It excludes socket buffers. These are single runs on a shared four-core
+host with different monitoring overhead.
+
+**UDP receive queues.** On `92bb931` the namespace counters recorded
+7,065 receive overflows across 20 members through setup. During the
+sweep, 14 members added 499. Matching the per-socket deltas to the sweep
+isolated all 499 to the shared IPv4 Mesh socket. For one member the
+socket delta of 66 included 38 before the sweep. All 14 had hundreds of
+milliseconds of runnable time waiting for CPU near the drops. The
+counters do not identify the payloads. The roster socket also overflowed
+during setup and gets replaced on roster changes.
+
+Linux charged 960 bytes for a small virtual Ethernet datagram and
+2,304 for a full HELLO. The default 212,992-byte queue held only 92 of
+100 HELLO-sized packets without a read. With the receiver paused, a lab
+sender delivered 100 sets of four synthetic datagrams (36, 68, 119 and
+1,232 bytes) over the isolated link. The old client dropped 236 of 400.
+The new client queued all 400 in 518,400 bytes.
+
+Both [shared receivers](native/transport.c) request one existing roster
+window of maximum wire payloads per remote slot, including future joins.
+The lab kernel reported a 985,600-byte limit for a 492,800-byte request.
+Larger defaults are retained. Host limits and per-peer sockets are
+unchanged. Other operating systems can cap the request. These limits
+bound queue memory. Sustained throughput was not measured.
+
+The [scale regression](lab/managed.py) recorded zero receive overflows
+in all 101 namespaces during both setup and probing. Sampled queues
+reached 281,280 bytes on the outer socket and 536,640 on roster sync
+during setup. All 10,100 first probes returned, the slowest in 370.40 ms.
+The ICMP observer saw all four events per direction with no capture drops.
+The run took 8.00 s longer and averaged 110.9 KiB more RSS per member
+than `92bb931`. Monitoring differed between runs, so the comparison
+cannot isolate a setup-time or memory cost of the change. The same
+binary also passed offline interop, all three managed cases, exit and
+the default, reverse and idle WAN cases.
 
 A dynamic bridge exhausted the shared neighbor cache during earlier trials.
 Even a ping between virtual Ethernet interfaces returned ENOBUFS. The

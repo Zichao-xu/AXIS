@@ -135,9 +135,18 @@ each engine reports 100 handshakes for the expected peers. The harness
 then sends one source-bound ping per ordered pair with the existing
 0.4 s reply window. It reports every miss and retries only unanswered
 directions, up to three attempts as in the former scale lab. Any direction
-still unanswered fails the run. The final sample reads each Mesh process
-and its engine child from `smaps_rollup`.
-Summed RSS includes shared pages in each process and excludes kernel memory.
+still unanswered fails the run.
+
+The harness also reads UDP `RcvbufErrors` in every fresh network namespace
+before and after probing, including IPv6 where available. The first sample
+covers setup, including sockets closed by roster changes. The difference
+covers the sweep and its retries. Either phase fails on any receive buffer
+overflow even when every direction eventually responds. Counts cover all
+UDP traffic in the namespace. They cannot identify which packet was lost.
+
+The final sample reads each Mesh process and its engine child from
+`smaps_rollup`. Summed RSS includes shared pages in each process and excludes
+kernel memory, including the UDP queues. See the [queue experiment](../AUDIT.md#format-7-lab).
 
 ## Field and allocation checks
 
