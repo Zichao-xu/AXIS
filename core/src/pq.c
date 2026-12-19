@@ -13,7 +13,12 @@ static int getentropy(void *out, size_t n) { // BCryptGenRandom: the system's pr
 }
 #else
 #if defined(__APPLE__)
+#if __has_include(<sys/random.h>)
 #include <sys/random.h>
+#else
+#include <Security/SecRandom.h>
+static int getentropy(void *out, size_t n) { return SecRandomCopyBytes(kSecRandomDefault, n, out); }
+#endif
 #endif
 #include <unistd.h>
 #endif

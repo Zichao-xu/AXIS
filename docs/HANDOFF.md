@@ -1,5 +1,186 @@
 # AXIS handoff
 
+## Automatic hostnames · codex/native-c-client · 2026-12-19
+
+Removed the manual name command. Format 7 now negotiates live hostname
+labels on authenticated Mesh heartbeats without changing AXIS framing,
+identity or permissions. Existing signed labels remain the fallback.
+No additional packets or iOS lines. Verified initial naming and live
+rename with an isolated Linux UTS namespace, exit recovery, withdrawal
+and revocation, nine Flutter tests and the size check.
+
+Updated macOS and OpenWrt peers on their kernel paths and installed
+Xtrim 0.1.9 build 10 on iPhone. Verified both outbound heartbeat names
+and both live devices plus the exit footer on the phone. No production
+host was renamed. Windows and legacy interoperability remain untested.
+
+## Exit controls · codex/native-c-client · 2026-12-19
+
+Xtrim 0.1.8 build 9 shares one beveled exit action across the network
+and device sheets. No change to routing or reconnection. Flutter analysis,
+nine widget tests and light/dark previews passed. Exported a single-IPA
+ZIP. Device installation and on-device visual checks remain pending.
+
+## Cellular exit · codex/native-c-client · 2026-12-19
+
+The managed OpenWrt gateway now reconciles its own IPv4 UDP listener
+rule at startup. Verified the live kernel path, TCP and UDP DNS, and
+authenticated WAN traffic with iPhone 0.1.6 build 7. The user reported
+slow connection and browsing. Observed a 13 s gap and a real download
+burst. Removed temporary counters. No carrier usage measurement.
+
+Format 7 now probes signed endpoints instead of blindly forwarding to
+the static port. Count uploads at Mesh submission, not local enqueue.
+0.1.7 build 8 also retries signed hints when a private link disappears,
+rejects re-entering Mesh UDP packets and sizes the local queues for
+one burst in each direction. iOS +7 lines to 761, base 9783, protocol
+1687 unchanged. No new wire messages. The live router retains the
+0.1.6-era gateway build.
+
+In isolated Linux namespaces, removing a private link with the default
+route through the exit reproduced feedback and a 26 s interruption.
+The new run recovered in 2 s. Four outer packets reached the virtual
+interface without amplification. Offline static-port sends fell from
+33 to zero in the outage fixture. Verified paused upload accounting,
+recovery, role withdrawal and revocation. Darwin duplex burst, status,
+roster, gateway script, Flutter analysis and nine widget tests passed.
+Exported the single-IPA ZIP. Pending physical 0.1.7 installation,
+cellular handover, browsing latency and sustained throughput.
+
+## OpenWrt kernel exit · codex/native-c-client · 2026-12-19
+
+Replaced one legacy pair with a format 7 member on an arm64 OpenWrt
+gateway. No parallel service. Verified the signed exit role, procd
+startup configuration and scoped TCP/UDP DNS redirect in the existing
+firewall zone. The existing resolver alone timed out for member queries.
+Built the current driver against the matching firmware tree. Regenerated
+the UDP tunnel export list from the same kernel sources in a separate
+build directory for KBUILD_EXTRA_SYMBOLS. Omitted module BTF because
+pahole rejected DW_TAG_atomic_type. No kernel configuration change.
+
+Driver self-test, native interface type and D011 startup log confirmed
+the kernel data path. Full-MTU probes passed 12/12 from macOS and 10/10
+from OpenWrt to iPhone. The phone showed both peers online and selected
+the router. Observed bidirectional forwarding and DNS traffic while the
+user opened a page. One TX drop preceded the measured phone burst.
+Removed test counters. No reboot, cellular or long-duration acceptance.
+The locally installed module is kernel-specific and separate from the APK.
+
+## Xtrim signed exits · codex/native-c-client · 2026-12-19
+
+0.1.5 build 6, local. Reuse the AXIS exit selector, signed roster,
+pairing, address lookup and status channel. Format 7 administrators can
+update exit roles through the existing proposal and sync path. A live
+endpoint change originally discarded the pair and tried to install the
+same peer twice. Keep paired identities and refresh only the fallback.
+No wire changes. The iOS increment is 39 physical lines, 715 to 754.
+Mesh integration is outside that adapter count.
+
+Verified in-place re-signing and installation on an iPhone, retained
+membership, role propagation, manual selection, IPv4 NAT and DNS counters
+during web browsing, then return to member-only mode. Full-MTU probes
+passed 10/10 both during exit use and after restoration. Removed the
+temporary gateway rules, restored the original peer role, fallback and
+daemon. The restored installed CLI predates set-exit. Use the matching
+workspace build for further tests. The isolated Linux harness tested
+live withdrawal while selected. macOS roster checks passed with 101
+members. Flutter analysis, nine widget tests, status and encoder checks
+passed. The desktop automatic-path consumer still needs independent
+outer routing. IPv6 stays local. No always-on protection during reconnect.
+
+The existing release workflow now builds the iPhone ZIP from the same
+revision. A separate clean local build verified the version override
+and matching build numbers. No remote run or publication. Signed role
+updates are live. Replacing native code requires a signed installation.
+
+## Xtrim packet tunnel · codex/native-c-client · 2026-12-19
+
+0.1.4 build 5 (local). Verified the re-signed install, host and extension
+on a physical iPhone. The 0.1.3 transport restored the address, roster
+and rates, but Objective-C boxed the online flag as a JSON number.
+The actual provider encoder failed the regression before the fix and now
+emits booleans for direct, authenticated and inactive peers. The dashboard
+showed one direct online peer and both rates changed with traffic.
+The updated macOS node and 0.1.4 phone returned 60/60 ordinary and
+60/60 full-MTU tunnel probes, with 120/120 simultaneous LAN controls.
+No interface errors accrued during those two bursts. Counters did rise
+outside them, including unrelated multicast traffic. A separate earlier
+test spanning a manual reconnect returned 31/34. Sleep, cellular handoff
+and sustained lossy Wi-Fi remain open. No release.
+
+0.1.3 build 4 (local). The 0.1.2 phone showed no address or roster
+despite a running extension and successful traffic. The exact failure
+inside system message delivery remains unknown. Replaced that status
+transport with authenticated IPv4 loopback snapshots. No changes to the
+AXIS wire protocol. The status channel has a fresh configuration key,
+binds the query to its source port and checks a per-poll random challenge.
+The iOS count is 715 (+112 from 603), protocol 1,687, base 9,783. Native
+Mesh path changes add 18 net lines relative to 0.1.2.
+
+The old path replaced an outstanding challenge every 350 ms. Keep the
+three challenges that fit in the existing 1,050 ms deadline, reject
+expired replies and consume matching and older challenges after
+authentication. The isolated 500 ms one-way delay test went from
+11/32 to 32/32 replies. Restart, process recovery and bidirectional MTU
+checks passed (30/30 probes), then revocation blocked all three probes.
+macOS roster, cross-process status transport (100/100 plus wrong-key,
+tampered-frame, large snapshot and port-conflict cases), Dart analysis,
+eight widget tests, arm64 release, export and ZIP verification passed.
+The updated Mac node and 0.1.2 iPhone returned 120/120 LAN and 120/120
+overlay replies after Wi-Fi recovered, including 60 full-MTU probes. Earlier LAN loss reached 45%. The 0.1.3 phone later returned 60/60 ordinary tunnel probes.
+
+0.1.2 build 3: a physical iPhone running 0.1.1 displayed the waiting
+label, no address and zero members while replying to both LAN pings.
+The bridge previously collapsed missing provider reports into empty
+membership. Reload the manager after a missing response, remember the
+successful VPN startup and distinguish unavailable reports from inactive
+peers. The precise IPC failure and device behavior of 0.1.2 remain open.
+Eight widget tests, Dart analysis, iOS release build, export checks and
+ZIP verification passed. The adapter now measures 603 lines.
+
+Device installation of the re-signed 0.1.0 failed with MIInstallerErrorDomain
+52 (MissingBundleNameString). The extension lacked CFBundleName. In 0.1.1
+build 2 the extension uses PRODUCT_NAME. The export check rejected the
+old extension and passed on the rebuilt host and provider. Verified the
+single IPA in the versioned ZIP, both bundle versions and nested local
+signatures. Confirmed installation of re-signed 0.1.1 build 2 on iPhone.
+A fresh format 7 invitation was consumed. The macOS kernel tunnel installed
+the signed peer route. The iPhone answered 5/5 standard and 5/5 full-MTU
+(1,420 bytes, DF) ICMP probes on the LAN. The interface also recorded
+outbound errors outside the probe bursts. Cause unknown. The user saw
+the waiting state. The subsequent dashboard transition is unconfirmed.
+
+AirDrop delivery uses a ZIP with one IPA at its root. The export script
+passed nested signing checks. The initial 0.1.0 ZIP passed extraction and byte
+comparison against its original IPA.
+
+
+[Build and device procedure](../app/gui/README.md). Local changes on
+765d37c, no release. Replaced the Flutter fixtures with provider state.
+The extension embeds AXIS and native Mesh. It accepts a private invitation,
+persists one verified format 7 membership and routes only signed IPv4
+member addresses. The portal distinguishes VPN startup from receipt of
+authenticated peer traffic. Public discovery remains off by default.
+
+Principle 11 measured 1,687 protocol, 9,783 base and 604 separate iOS
+lines (311 C, headers and build script, 254 host and provider lines,
+34 export lines and five entropy lines). Native Mesh integration changed
++114/-7 outside that count. No protocol or vector changes.
+
+Core tests and E047 vectors passed. Linux arm64 and macOS arm64 CLI builds
+passed. In isolated Linux namespaces the provider harness rejected malformed
+input, joined a CLI network, and delivered 30/30 pings across initial join,
+same-process restart and process replacement. All three probes after
+administrator revocation failed. This verifies the administrator blocking
+the peer, not delivery of a withdrawal to a detached member.
+
+Dart analysis and seven widget tests passed with a mocked platform channel.
+Inspected first launch, invite, peer list and details in Flutter renders.
+The iOS arm64 release built. The exported IPA passed ZIP, nested local
+signature and dual entitlement checks before device signing.
+RunnerTests, background operation, network handoff and WAN paths remain
+unverified.
+
 ## Interactive signing · codex/native-c-client · 2026-12-19
 
 The Linux menu test reproduced the release timeout after 12 bytes.

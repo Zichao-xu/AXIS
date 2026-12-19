@@ -4,6 +4,8 @@
 
 New format 7 networks use on-demand pairing and support up to 101 members. Upgrade all clients and drivers together. Existing networks keep their format. The 100-remote kernel test used isolated clients on Linux. Other platforms have no equivalent scale verification yet. Delegated admission remains experimental and has not had an independent security audit.
 
+**[Xtrim for iPhone](https://github.com/Zichao-xu/AXIS/blob/@TAG@/app/gui/README.md)** uses the same AXIS sources. Extract the IPA from the Xtrim ZIP and sign both the app and tunnel extension with matching Network Extension profiles. Managed networks support optional signed IPv4 exits with system DNS. IPv6 stays local.
+
 Linux, macOS and Windows share one native C Mesh client. All six ZIPs include signed enrollment, direct and LAN connections, member relays, exit selection and the terminal menu. Linux packages for OpenWrt use the same binaries with procd and gateway integration.
 
 [Connect members](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) with `axis connect`. A consenting member can offer `--share-relay`. Use `--via-member MEMBER_IP` to select it. No public relay is selected automatically. Direct groups can reload a signed roster with `--watch` and SIGHUP or Windows Ctrl+Break.

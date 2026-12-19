@@ -64,6 +64,38 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: darwin-arm64, path: "mesh-darwin-arm64\naxis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
 
+  iphone:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v5
+        with:
+          repository: flutter/flutter
+          ref: 00b0c91f06209d9e4a41f71b7a512d6eb3b9c694 # 3.41.9
+          path: flutter-sdk
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build Xtrim from this AXIS revision
+        working-directory: app/gui
+        env:
+          FLUTTER_SUPPRESS_ANALYTICS: 'true'
+          AXIS_VERSION: ${{ needs.plan.outputs.tag || github.sha }}
+        run: |
+          export PATH="$GITHUB_WORKSPACE/flutter-sdk/bin:$PATH"
+          flutter pub get --enforce-lockfile
+          dart analyze
+          flutter test --no-pub
+          flutter build ios --release --no-codesign --no-pub --build-number="$GITHUB_RUN_NUMBER"
+          sh ios/export.sh
+      - uses: actions/upload-artifact@v5
+        with:
+          name: iphone
+          path: app/gui/build/Xtrim-Mesh-*.zip
+          if-no-files-found: error
+
   darwin-amd64: # Intel Macs: the x86-64 AEAD tiers in Mach-O form (D012)
     needs: plan
     if: needs.plan.outputs.build == 'yes'
@@ -177,7 +209,7 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.tag }}
       BACKFILL: ${{ inputs.tag }}
-    needs: [plan, darwin-arm64, darwin-amd64, macos-kext, linux-arm64, linux-amd64, windows-driver, windows-amd64, windows-arm64]
+    needs: [plan, iphone, darwin-arm64, darwin-amd64, macos-kext, linux-arm64, linux-amd64, windows-driver, windows-amd64, windows-arm64]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
@@ -204,7 +236,7 @@ jobs:
         run: |
           bash src/app/package.sh "${VERSION:-dev}"
           cp src/mesh/native/build/pq/packages/axis-mesh-linux-*.tar.gz .
-          sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
+          sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip Xtrim-Mesh-*.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Check the actual Linux release bundle
         run: |
