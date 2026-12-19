@@ -7,7 +7,7 @@ The Flutter app existed twice, in AXIS `app/gui` and Xtrim
 bridge, signing, export and iPhone CI. AXIS keeps the provider
 (`AxisTunnel.m`), status transport (`AxisStatus.h`) and their tests in
 [`platform/ios`](../platform/ios/README.md). The AXIS release no longer
-builds an IPA. No published release contained one.
+builds an IPA. Prerelease v19 (d3b2b8a) was the only one with Xtrim-Mesh-0.1.9.zip.
 
 Principle 11: iOS 615, down from 761. The 146 lines that moved to Xtrim
 are App code; the cap drops with them and nothing transfers. Protocol 1687
