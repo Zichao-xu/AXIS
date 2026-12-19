@@ -71,7 +71,7 @@ static int prefix_overlap(const axis_aip_entry *a, const axis_aip_entry *b) {
            (!bits || !((a->addr[bytes] ^ b->addr[bytes]) >> (8 - bits)));
 }
 
-// The kernel owns prefixes by longest match across peers, as userspace does (spec 8); on an exact
+// The kernel owns prefixes by longest match across peers, as userspace does (spec §7.6); on an exact
 // duplicate it keeps the first owner where userspace keeps the last.
 static void select_path_mode(conf *cf) {
     if (cf->kernel != PATH_AUTO) return;
