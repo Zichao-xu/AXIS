@@ -26,6 +26,7 @@ jobs:
     runs-on: windows-2025
     outputs:
       tag: ${{ steps.pick.outputs.tag }}
+      digest: ${{ steps.pick.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,7 +42,8 @@ jobs:
             TAG=$(gh api repos/Zichao-xu/AXIS/releases --jq '[.[] | select(.draft == false)][0].tag_name')
           fi
           [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+){0,2}$ ]]
-          python packages/scripts/winget.py "$TAG"
+          digest=$(python packages/scripts/winget.py "$TAG")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Install the portable client and exercise its companion executable
         shell: pwsh
@@ -67,6 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
           TAG: ${{ needs.validate.outputs.tag }}
+          DIGEST: ${{ needs.validate.outputs.digest }}
         run: |
           : "${GH_TOKEN:?Missing WINGET_TOKEN}"
-          python3 packages/scripts/winget.py "$TAG" --submit
+          python3 packages/scripts/winget.py "$TAG" --submit "${DIGEST:?Missing validated digest}"
