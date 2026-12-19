@@ -68,15 +68,16 @@ homes. For path changes the same TCP connection must keep returning
 the original payload, and both engine handshake timestamps must stay
 unchanged except during intentional rekey.
 
-All 27 [WAN cases](lab/wan.py) passed in the specified topologies:
-three invitation cases plus the default and 23 path options. The default
-kept 10 of 10 ping replies and measured a 32.08 ms maximum echo gap
-during the relay-to-direct switch. The restricted relay kept both member
-streams through 185 s of traffic and renewed the endpoint sessions.
+All 28 [WAN cases](lab/wan.py) passed in the specified topologies:
+three invitation cases plus the default and 24 path options. The default
+kept 10 of 10 ping replies and measured a 25.39 ms maximum echo gap
+during the relay-to-direct switch. The restricted and extra-mapping relay
+cases each kept both member streams through 185 s of traffic, with no
+path loss at the volunteer and renewed endpoint sessions.
 The offline interop, managed IPv4, managed IPv6, offline redemption and
 exit cases also passed. These are container results only.
 
-The [101-member run](lab/README.md#managed-scale) uses 100 one-use
+The earlier [101-member run](lab/README.md#managed-scale) uses 100 one-use
 invitations with all joined members online. The full-network time includes
 creation, admission, signed roster propagation and all 100 handshakes per
 engine. It excludes namespace setup and the subsequent ping sweep.
@@ -97,13 +98,23 @@ Even a ping between virtual Ethernet interfaces returned ENOBUFS. The
 fixture now pins virtual Ethernet neighbors in its namespaces. It leaves
 host limits unchanged and supplies no Mesh endpoints or signed records.
 
-**Open observation outside the restricted relay case.** With additional
-outbound UDP mappings allowed, the idle sampler reported a 15 s return
-and a 7.5 s keepalive. The volunteer later logged path loss, the endpoints
-reconnected to it and the TCP echo timed out before the first scheduled
-rekey. The exact cause is unconfirmed. To reproduce, omit the gateway
-rule blocking extra UDP source ports for `--rekey`. Passing the restricted
-case does not establish long-lived relay stability under ordinary NAT.
+**Member relay regression.** On `9a77f25`, allowing the idle sampler its
+own UDP mapping let each endpoint slow its probes to 2.5 s and then 7.5 s.
+Only sending a probe reset its three-reply budget. The volunteer still
+probed every 350 ms. When a volunteer probe arrived just before the
+endpoint verified its own challenge, the next send moved out but the
+first reply had already used part of the budget. A timed trace showed
+the next two replies, then two suppressed replies and expiry of the
+volunteer's 1,050 ms deadline. With no added delay, the original TCP
+stream stopped after 2,304 echoes in 50.05 s, before scheduled rekey.
+
+The [path handler](native/node.c) now allows three replies per normal
+350 ms interval independently of outbound probes. An incoming probe can
+still wake a backed-off path. Only verified replies renew reachability.
+The new `--rekey-nat` test caught path loss on the old binary with the
+same 60 ms delay used for the simultaneous-open test. Without added
+delay, the corrected binary returned 8,582 matching echoes over 186.19 s.
+Both endpoint handshakes advanced and neither member stream reconnected.
 
 Differences from the historical checklist:
 

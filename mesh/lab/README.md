@@ -83,7 +83,7 @@ harness runs the Mesh commands behind `axis create`, `invite` and `join`
 
 ```sh
 python3 lab/wan.py "$app"
-for mode in v6 dual routed tcp reflexive remap member reverse rekey diagnostics idle roam hairpin ice multi turn; do
+for mode in v6 dual routed tcp reflexive remap member reverse rekey rekey-nat diagnostics idle roam hairpin ice multi turn; do
     python3 lab/wan.py "$app" "--$mode" || exit 1
 done
 ```
@@ -92,17 +92,24 @@ A reachable member invites the two endpoints. The default moves one TCP
 echo stream from member relay to direct UDP, blocks and restores the direct
 path, then stops and restarts the volunteer. The harness reads the live
 handshake times for the two endpoints by their assigned addresses.
-`--rekey` requires both to advance past the original key lifetime.
 `--member` keeps a separate volunteer running after the creator stops.
 `--reverse` checks outbound TCP **inside** the member tunnels. The outer
 transport still needs UDP. In both `--reverse` and `--rekey` the gateways
 allow only the tunnel socket to reach the volunteer's transport listener.
-For results with additional mappings allowed, see the [audit](../AUDIT.md#format-7-lab).
+
+`--rekey-nat` allows extra UDP mappings. After relay setup it adds 60 ms
+of delay from the volunteer so that path probes can cross in flight.
+Both clients must observe the 15 s idle return and select a 7.5 s probe
+interval. The volunteer continues to probe every 350 ms. Both rekey cases
+require 185 s on the original TCP connection, no path loss at the volunteer,
+one relay login per endpoint and newer handshakes at both endpoints.
+See the [regression evidence](../AUDIT.md#format-7-lab).
+
 `--dual` tests family loss and recovery, and
 `--diagnostics` checks return traffic and alternate source ports.
 
-`--tcp` needs tc netem. `--turn` needs coturn. The lease cases below use
-miniupnpd with the nftables backend and conntrack for recovery. Set
+`--tcp` and `--rekey-nat` need tc netem. `--turn` needs coturn.
+The lease cases below use miniupnpd with the nftables backend and conntrack for recovery. Set
 `LAB_WAN_PREFIX` to the first three octets of a synthetic isolated /24
 accepted by miniupnpd. It rejects private, documentation and benchmark
 prefixes. The transit link exists only in the guest.

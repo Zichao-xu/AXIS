@@ -11,13 +11,14 @@ from pathlib import Path
 invitations = ("invite-nat", "invite-remap", "invite-hints")
 leases = ("pcp", "pmp", "upnp", "igd1", "auto", "nested", "recovery")
 modes = invitations + leases + (
-    "v6", "dual", "routed", "tcp", "reflexive", "remap", "member", "reverse", "rekey",
+    "v6", "dual", "routed", "tcp", "reflexive", "remap", "member", "reverse", "rekey", "rekey-nat",
     "diagnostics", "idle", "roam", "hairpin", "ice", "multi", "turn",
 )
 if not __debug__ or not (len(sys.argv) == 2 or
                          len(sys.argv) == 3 and sys.argv[2] in ["--"+m for m in modes]):
     raise SystemExit("Run as root: wan.py PATH_TO_AXIS_MESH [--" + "|--".join(modes) + "]")
 mode = sys.argv[2][2:] if len(sys.argv) == 3 else "default"
+rekey = mode in ("rekey", "rekey-nat")
 mapping = mode if mode in leases else None
 if mapping in ("nested", "recovery"):
     mapping = "pcp"
@@ -225,10 +226,14 @@ with ExitStack() as stack:
         options["a"].extend(("--stun", "192.0.2.1:3479"))
         rule("udp", "sport", "3478", "accept")
         rule("udp", "dport", "3478", "accept")
-    if mode == "tcp":
-        rule("tcp", "flags", "syn", "counter")
+
+    def delay_from_relay():
         for dev in ("hr", "hs"):
             cmd(*inside("h", "tc", "qdisc", "add", "dev", dev, "root", "netem", "delay", "60ms"))
+
+    if mode == "tcp":
+        rule("tcp", "flags", "syn", "counter")
+        delay_from_relay()
     else:
         rule("meta", "l4proto", "tcp", "drop")
     # Only inter-peer traffic crosses this hook. The member relay itself
@@ -299,7 +304,7 @@ with ExitStack() as stack:
     wait(lambda: "Signed peer routes ready" in log("h"))
     if mode == "member":
         mesh.enroll("c", "h", "--share-relay")
-    if mode in ("reverse", "rekey"):
+    if mode == "reverse" or rekey:
         # The volunteer listens only inside its signed tunnel. Verify both
         # outbound TCP streams there, with no A-B transit.
         chain("ip", "inbound", "input")
@@ -336,7 +341,7 @@ with ExitStack() as stack:
     server = launch("b", "server.log", sys.executable, traffic, "server", ips["a"], ips["b"])
     wait(lambda: "ready" in log("server"))
     client = launch("a", "stream.log", sys.executable, traffic, "client", ips["a"], ips["b"],
-                    *(("--rekey",) if mode == "rekey" else ()))
+                    *(("--rekey",) if rekey else ()))
     progress("Joined by invitation")
     stamps = sessions()
     if mode == "tcp":
@@ -347,7 +352,7 @@ with ExitStack() as stack:
         time.sleep(3)
         progress("Simultaneous open without relay")
         sys.exit(0)
-    if mode in ("reverse", "rekey", "member", "remap"):
+    if rekey or mode in ("reverse", "member", "remap"):
         wait(lambda: both("member relay received ciphertext"))
         assert not any("direct" in latest(n) for n in "ab")
         progress("Member relay")
@@ -356,16 +361,26 @@ with ExitStack() as stack:
             stop(relay)
             time.sleep(2)
             progress("Volunteer relay after creator shutdown")
-        if mode in ("reverse", "rekey"):
+        if mode == "reverse" or rekey:
             assert int(counters(name="inbound").split("packets ")[1].split()[0]) >= 2
             progress("Outbound TCP inside member tunnels")
-        if mode == "rekey":
+        if rekey:
+            if mode == "rekey-nat":
+                # Let the two probes cross in flight before the idle samples
+                # slow down the clients. The volunteer keeps probing normally.
+                delay_from_relay()
             # Span both E047 rekey (120 s) and key expiration (180 s).
-            time.sleep(185)
+            until = time.monotonic() + 185
+            while time.monotonic() < until:
+                time.sleep(1)
+                assert client.poll() is None, log("stream")[-300:]
+                assert not any(row.endswith((" waiting", " relay")) for row in log("h").splitlines()), log("h")
+                assert all(log(n).count("Member seed connected") == 1 for n in "ab")
+            if mode == "rekey-nat":
+                assert both("Idle UDP survived 15 s, keepalive 7500 ms")
             renewed = sessions()
             assert all(new > old for old, new in zip(stamps, renewed))
             stamps = renewed
-            assert all(log(n).count("Member seed connected") == 1 for n in "ab")
             progress("Relay past key expiry")
         if mode == "remap":
             wait(lambda: both("outbound and return confirmed"))
