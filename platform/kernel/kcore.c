@@ -227,11 +227,13 @@ int kc_peer_of(kc *k, uint32_t dst) {
     return pi;
 }
 
-static int aip_allows(const kc_peer *p, uint32_t src) {
+// Spec 8: the inner source's longest prefix, across every peer, must belong to this one.
+// Its own /32 is final: nothing is longer.
+static int owns_source(kc *k, const kc_peer *p, uint32_t src) {
     uint32_t h = kc_bswap32(src), n = kc_ld32(&p->naip);
     for (uint32_t j = 0; j < n; j++)
-        if (((h ^ p->aip[j].addr) & p->aip[j].mask) == 0) return 1;
-    return 0;
+        if (p->aip[j].mask == ~0u && p->aip[j].addr == h) return 1;
+    return kc_peer_of(k, src) == p - k->peer;
 }
 
 int kc_peer_ready(kc *k, int pi) {
@@ -311,8 +313,8 @@ static void open_one(kc *k, unsigned slot, kc_rx *x) {
         return;
     }
     kc_add64(&p->rx_data, 1);
-    if (b.len < 20 || (w[AXIS_HDR_LEN] >> 4) != 4 || !aip_allows(p, rd32(w + AXIS_HDR_LEN + 12))) {
-        kc_add64(&k->rx_bad, 1); // not IPv4, or a source the peer may not use
+    if (b.len < 20 || (w[AXIS_HDR_LEN] >> 4) != 4 || !owns_source(k, p, rd32(w + AXIS_HDR_LEN + 12))) {
+        kc_add64(&k->rx_bad, 1); // not IPv4, or a source another peer owns
         return;
     }
     memcpy(&x->pl, w + AXIS_HDR_LEN + 2, 2); // pl is 0 above: the low half on little-endian hosts

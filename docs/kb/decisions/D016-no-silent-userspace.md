@@ -14,8 +14,9 @@ Status: accepted by the owner (2026-12-20), with its size allowance ([D014](D014
 
 | Reason | Where | Cause |
 |---|---|---|
-| `prefix-overlap` | core | KIF 247 checks a packet's source against its own peer only. Overlapping prefixes across peers need longest-prefix ownership. |
-| `exit-gateway` | Mesh | An exit in a network of three or more members: the same overlap. |
+| `prefix-duplicate` | core | The same prefix on two peers: the kernel keeps the first owner, the specification the last. |
 | `ipv6-prefix`, `ipv6-endpoint` | core | KIF 247 carries IPv4 only. |
 | `prefix-limit`, `peer-limit` | core, Mesh | Above `AXIS_KIF_AIPS` prefixes per peer or `AXIS_KIF_PEERS` members. |
 | `no-driver` | core, Mesh | The kernel path did not open. A missing or unsigned driver is a distribution gap. |
+
+Closed: overlapping prefixes and an exit in a network of three or more (`prefix-overlap`, `exit-gateway`, 2026-12-20). `kcore` now checks an inner source by longest match across every peer, as spec §8 requires; a peer's own /32 needs no scan. Host cost per 64-byte packet with all traffic from the exit: 80 → 95 ns at 3 peers, 245 → 404 ns at 100; at 1,400 bytes 446 → 449 ns and 581 → 769 ns. Member traffic is unchanged (about 320 ns at 100 peers).

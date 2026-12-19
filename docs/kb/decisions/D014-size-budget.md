@@ -15,6 +15,7 @@ Count physical lines, comments and blank lines included. Run `sh lab/privacy/e04
 | 2026-12-18 | E047 alone, up to +145 in each count | 1,687 | 9,464 | — |
 | 2026-12-18 | AXIS Core hybrid release: SDK, driver failure handling, Windows user I/O (+322, total only) | 1,687 | 9,786 | — |
 | 2026-12-20 | No silent userspace ([D016](D016-no-silent-userspace.md)): one exit from the kernel path with a reason (+11 measured; limit set to the measured total) | 1,687 | 9,794 | — |
+| 2026-12-20 | Kernel source ownership across peers closes the exit gap; the userspace overlap scan goes (−3) | 1,687 | 9,791 | — |
 | 2026-12-19 | iOS adapter, first increment (includes five-line entropy fallback in core) | — | — | 604 |
 | 2026-12-19 | iOS status transport (+111) | — | — | 715 |
 | 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |

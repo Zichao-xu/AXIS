@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../tools/kmode_core.h"
+#include "axis/crypto.h"
 #include "../../platform/kernel/kcore.c"
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "roam failed at %d\n", __LINE__); exit(1); } } while (0)
@@ -72,10 +73,49 @@ static void check(unsigned lane, int kind) {
     axis_device_free(&a);
     axis_device_free(&d);
 }
+// Spec 8 on the kernel path: an inner source belongs to the peer with its longest prefix,
+// so an exit cannot use a member's address and a member cannot use the exit's.
+static void source(kc *k, axis_keypair *from, unsigned owner, uint32_t host, int deliver) {
+    uint8_t buf[AXIS_OVERHEAD + 20] = {0};
+    uint32_t addr = htonl(host);
+    buf[AXIS_HDR_LEN] = 0x45, buf[AXIS_HDR_LEN + 3] = 20;
+    memcpy(buf + AXIS_HDR_LEN + 12, &addr, 4);
+    axis_buf b = {buf, 20, sizeof buf};
+    CHECK(axis_seal_batch(from, &b, 1) == 1);
+    kc_rx r = {.w = buf, .len = b.len};
+    kc_open(k, 0, &r, 1);
+    CHECK((r.verdict == KC_RX_DELIVER) == deliver && k->peer[owner].rx_data);
+}
+static void ownership(void) {
+    static kc k;
+    static axis_keypair remote[2];
+    const char *aips[2][3] = {{"0.0.0.0/1", "128.0.0.0/1", "10.0.0.4/32"}, {"10.0.0.2/32"}};
+    for (unsigned i = 0; i < 2; i++) {
+        axis_kif_peer p = {.peer = i, .naip = i ? 1 : 3};
+        for (unsigned j = 0; j < p.naip; j++) {
+            unsigned a, b, c, d, n;
+            CHECK(sscanf(aips[i][j], "%u.%u.%u.%u/%u", &a, &b, &c, &d, &n) == 5);
+            p.aip[j].family = 4, p.aip[j].cidr = n;
+            p.aip[j].addr[0] = a, p.aip[j].addr[1] = b, p.aip[j].addr[2] = c, p.aip[j].addr[3] = d;
+        }
+        CHECK(!set_peer(&k, &p));
+        axis_kif_key key = {.peer = i, .local_index = i + 1, .remote_index = i + 1};
+        CHECK(!axis_randombytes(key.tx, 32) && !axis_randombytes(key.rx, 32));
+        CHECK(!axis_keypair_init(remote + i, key.rx, key.tx, i + 1, i + 1, 0) && !add_key(&k, &key));
+    }
+    source(&k, remote + 0, 0, 0x08080808, 1); // the exit forwards the Internet
+    source(&k, remote + 0, 0, 0x0a000004, 1); // and its own address
+    source(&k, remote + 0, 0, 0x0a000002, 0); // never a member's
+    source(&k, remote + 1, 1, 0x0a000002, 1); // a member sends as itself
+    source(&k, remote + 1, 1, 0x08080808, 0); // never as the exit
+    for (int i = 0; i < 2; i++) axis_keypair_wipe(remote + i);
+    kc_reset(&k);
+}
 int main(void) {
+    ownership();
     (void)km_start;
     (void)km_tick;
     for (int i = 0; i <= 3; i++) check(0, i);
     check(1, 0);
-    puts("roaming: all passed");
+    puts("roaming and source ownership: all passed");
 }
