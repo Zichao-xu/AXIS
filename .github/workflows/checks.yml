@@ -1,0 +1,19 @@
+name: Documentation and size
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Handoff, links and spec constants
+        run: python3 docs/check.py
+      - name: Principle 11 size limits from the D014 ledger
+        run: sh lab/privacy/e047-size.sh
