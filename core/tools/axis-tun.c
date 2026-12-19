@@ -70,7 +70,7 @@ static void die(const char *m) { perror(m); exit(1); }
 
 typedef struct {
     axis_device dev;
-    int listener, stop_status;
+    int listener, stop_status[2];
     pthread_t status_thread;
 #ifdef AXIS_MESH_ENGINE
     struct km *driver;
@@ -494,7 +494,7 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
 }
 
 // Configuration file and the status socket (WireGuard UAPI get).
-enum { STATUS_CLIENTS = 4 }; // existing listen backlog
+enum { STATUS_CLIENTS = 4, STATUS_STOP = 1 + STATUS_CLIENTS }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
 #include "status.h"
 #ifdef AXIS_MESH_ENGINE
@@ -529,7 +529,7 @@ static void *uapi_serve(void *arg) {
     tun_ctx *c = arg;
     pipe_setname("uapi");
     static status_reply reply;
-    struct pollfd fds[1 + STATUS_CLIENTS] = {{.fd = c->listener, .events = POLLIN}};
+    struct pollfd fds[STATUS_STOP + 1] = {{.fd = c->listener, .events = POLLIN}};
 #ifdef AXIS_MESH_ENGINE
     char op[1 + STATUS_CLIENTS][256];
 #else
@@ -537,18 +537,20 @@ static void *uapi_serve(void *arg) {
 #endif
     size_t used[1 + STATUS_CLIENTS] = {0};
     for (int i = 1; i <= STATUS_CLIENTS; i++) fds[i].fd = -1;
+    fds[STATUS_STOP] = (struct pollfd){.fd = c->stop_status[0], .events = POLLIN};
     int next = 1;
-    while (!g_stop && !__atomic_load_n(&c->stop_status, __ATOMIC_RELAXED)) {
-        if (poll(fds, 1 + STATUS_CLIENTS, 500) <= 0) continue;
+    while (!g_stop) {
+        if (poll(fds, STATUS_STOP + 1, 500) <= 0) continue;
+        if (fds[STATUS_STOP].revents) break;
         for (int i = 1; i <= STATUS_CLIENTS; i++) {
             if (!fds[i].revents) continue;
             int fd = fds[i].fd;
             ssize_t n = recv(fd, op[i] + used[i], sizeof op[i] - used[i], MSG_DONTWAIT);
             if (n > 0) {
                 used[i] += (size_t)n;
-#ifdef AXIS_MESH_ENGINE
                 size_t len = used[i];
                 if (len < 7) continue;
+#ifdef AXIS_MESH_ENGINE
                 if (!memcmp(op[i], "peer=2\n", 7)) {
                     int complete = !memcmp(op[i] + len - 2, "\n\n", 2);
                     if (!complete && len < sizeof op[i]) continue;
@@ -563,10 +565,8 @@ static void *uapi_serve(void *arg) {
                     fds[i].fd = -1;
                     continue;
                 }
-#else
-                if (used[i] < sizeof op[i]) continue;
 #endif
-                int get = status_request(&reply, op[i], used[i]);
+                int get = status_request(&reply, op[i], len);
                 used[i] = 0;
                 if (get) {
                     pthread_mutex_lock(&c->smu);
@@ -600,13 +600,15 @@ static void interface_ready(tun_ctx *c, conf *cf, char **routes, int nr) {
     link_up(c->ifn);
     for (int i = 0; i < nr; i++) route_add(c->ifn, routes[i]);
     c->listener = uapi_open(c->ifn);
+    if (c->listener >= 0 && pipe(c->stop_status)) die("pipe");
     if (c->listener >= 0 && pthread_create(&c->status_thread, NULL, uapi_serve, c)) die("pthread_create");
 }
 
 static void uapi_stop(tun_ctx *c) {
     if (c->listener < 0) return;
-    __atomic_store_n(&c->stop_status, 1, __ATOMIC_RELAXED);
+    close(c->stop_status[1]); // POLLHUP wakes the listener even if it has yet to poll.
     pthread_join(c->status_thread, NULL);
+    close(c->stop_status[0]);
     struct sockaddr_un a;
     uapi_path(c->ifn, &a);
     unlink(a.sun_path), close(c->listener);

@@ -45,13 +45,13 @@ inside the main budget and the iOS adapter separately.
 | Physical lines | Base | Added | Removed | Net | Prototype | Limit |
 |---|---:|---:|---:|---:|---:|---:|
 | Protocol | 1,687 | 0 | 0 | 0 | 1,687 | 1,687 |
-| Main budget | 9,791 | 55 | 57 | −2 | 9,789 | 9,791 |
+| Main budget | 9,791 | 67 | 67 | 0 | 9,791 | 9,791 |
 | iOS | 615 | 8 | 12 | −4 | 611 | 615 |
-| Main plus iOS | 10,406 | 63 | 69 | −6 | 10,400 | separate limits |
+| Main plus iOS | 10,406 | 75 | 79 | −4 | 10,402 | separate limits |
 
 Mesh adds 5 and removes 5 lines. Production code across all three groups
-adds 68 and removes 74. Outside the budget, the host regression adds 75
-and removes 2 lines. The Linux switch test, probe and optional tracing add 207 and
+adds 80 and removes 84. Outside the budget, the host regression adds 75
+and removes 2 lines. The Linux switch test, probe and optional tracing add 213 and
 remove 7. No allowance changed.
 
 ## Host and build checks
@@ -108,6 +108,10 @@ limit set to zero ran the member-seed relay case. The seed issued two
 challenges, both members logged in and relayed traffic passed.
 
 ## Linux path switch
+
+The following measurements through `c848742` used the original shutdown
+sequence. The [wake-up experiment](#active-wakeup-on-exit) below compares
+it with the revised service.
 
 On the same Linux arm64 kernel, the original test exited at the
 `reconnecting` check after removing one kernel interface. Mesh emits that
@@ -202,10 +206,10 @@ mechanism. Other delays can also produce a half-second gap.
    After removal, [km_tick](../../../core/tools/kmode_core.h) sees a failed
    GET_PEER on its next check. The query itself can block in Linux.
 2. Before closing the kernel path, the main thread calls
-   [uapi_stop](../../../core/tools/axis-tun.c). It sets a flag and joins
-   the status thread. Nothing wakes the listener, which checks the flag
-   between polls with a 500 ms timeout. Detection and polling overlap.
-   Only the remaining poll time delays the restart.
+   [uapi_stop](../../../core/tools/axis-tun.c). At `c848742` it set a flag
+   and joined the status thread. The listener checked that flag only
+   between polls with a 500 ms timeout. Detection and polling overlapped.
+   Only the remaining poll time delayed the restart.
 3. The service then closes the old path, reloads the profile, binds UDP,
    creates and configures TUN and initiates a new handshake.
 
@@ -283,7 +287,7 @@ made for timing. These measurements set no upper bound.
 
 ### Reproducing the trace
 
-Use an idle Linux arm64 guest with tracefs. The optional
+For the original runs use `c848742` in an idle Linux arm64 guest with tracefs. The optional
 [trace wrapper](../../../core/tests/switch-trace.sh) uses a private
 instance. Keep raw traces private. Save the test output with each trace.
 
@@ -318,3 +322,97 @@ monotonic clock. Times are offsets from `cut_ns` just before fork.
   between consecutive sequence numbers. Its loss edges and queue totals
   are unavailable and left blank. The probe now prints `first_loss`
   separately so a later stall cannot hide the gap around the first loss.
+
+## Active wakeup on exit
+
+The Unix service now polls the read end of a pipe alongside the existing
+status sockets. Closing the write end replaces setting the stop flag.
+The hangup stays visible even if shutdown starts just before the next
+poll. The thread leaves before processing more clients. The caller joins
+it and closes the read end. Both the 500 ms poll timeout and the 100 ms
+peer check remain unchanged. No new thread, timer or wire message.
+
+A listening Unix socket alone did not suffice on macOS. In a local test
+`shutdown` returned ENOTCONN and the poll timed out. The pipe uses two
+descriptors per active listener. Pipe creation failure is fatal, as is
+thread creation failure. Standalone and Mesh now share the seven-byte
+minimum request check. Longer Mesh operations still wait for completion.
+
+| D014 physical lines | Before (`c848742`) | After | Limit |
+|---|---:|---:|---:|
+| Protocol | 1,687 | 1,687 | 1,687 |
+| Main | 9,789 | 9,791 | 9,791 |
+| iOS | 611 | 611 | 615 |
+
+Only `core/tools/axis-tun.c` changed in production (+12/−10). The main
+budget is full. No change to the driver, load gate or exit reason.
+
+### Paired Linux measurements
+
+Rebuild the two services with the same compiler and use one matching
+module on the same arm64 guest. Run before then after for each pair.
+Use the trace command above for normal pairs. Add `AXIS_SWITCH_READ=.010`
+for phase pairs to move the listener's poll cycle. No second read in
+either group. Use the ordinary command without tracing for the plain
+pair. Each direction has 1,800 attempts per run. Measure the receive
+gap around the first loss. Do not substitute the longest gap elsewhere.
+
+The trace now records close calls. `status_stop_ms` spans the failed
+Netlink reply through entry to the first kernel control socket close.
+It includes waking and joining the listener, removing its socket and
+closing its descriptors. `join_ms` measures just the futex wait inside
+that stage. `close_ms` now starts at the control socket close and ends
+at profile open. The remaining columns use the earlier clock and stage
+definitions. Rejected sends are included in missing totals.
+
+The wrapper checks the last poll result on runs without a late reader.
+It must report one ready descriptor. For the before runs collect the
+trace without this final assertion. Replay the assertion on both sets
+afterwards. This tests wakeup without imposing a timing threshold.
+
+**In the eight traced pairs, every old listener timed out and every
+revised listener woke on an event.** Every traced pair reduced loss and interruption in each
+direction. The five normal pairs lost 120 → 49 packets per direction
+out of 9,000 attempts per version (59% fewer). The three phase pairs
+lost 325 → 22 A → B and 325 → 21 B → A out of 5,400 each.
+
+| Median per switch | Normal before | Normal after | Phase before | Phase after |
+|---|---:|---:|---:|---:|
+| Missing A → B | 23 | 8 | 105 | 7 |
+| Missing B → A | 23 | 8 | 105 | 6 |
+| **Gap A → B (ms)** | **128.435** | **44.308** | **529.578** | **40.331** |
+| **Gap B → A (ms)** | **128.457** | **44.312** | **529.625** | **36.126** |
+| Detect failure (ms) | 21.942 | 30.675 | 29.793 | 18.100 |
+| Stop status service (ms) | 86.162 | 0.231 | 488.489 | 0.188 |
+| ↳ Of which waiting in join (ms) | 86.106 | 0.133 | 488.367 | 0.112 |
+| Close kernel path (ms) | 4.063 | 3.802 | 4.525 | 5.062 |
+| Reload through bind (ms) | 1.420 | 1.474 | 1.191 | 2.068 |
+| Create TUN (ms) | 0.340 | 0.280 | 0.467 | 0.470 |
+| Configure through HELLO (ms) | 6.080 | 4.888 | 5.450 | 7.234 |
+| Handshake (ms) | 0.566 | 0.965 | 0.684 | 0.783 |
+| Confirmation to A → B receive (ms) | 0.971 | 3.021 | 4.026 | 4.400 |
+
+Medians are independent. The baseline for this comparison is the new
+paired sample, distinct from the historical 159 ms median. In the
+slowest revised normal run, detection took 78.4 ms of a 96.0 ms gap.
+The status stop took 0.206 ms. The 671 ms old phase run included
+520 ms stopping the listener and another 96 ms closing and reloading.
+Guest timing varies. This change removes the wait for a poll timeout
+and leaves detection, kernel delays and tunnel rebuild costs in place.
+
+The untraced pair also improved in both directions. A → B went from
+184.889 to 94.097 ms and B → A from 184.894 to 94.110 ms. Each direction
+lost 36 then 18 probes. [All nine pairs](data/E056-wakeup.csv) passed
+the steady traffic and path checks and returned 540/540 measured pings.
+Blank stage fields indicate tracing was off. One extra after-only run
+with the final assertion enabled passed with 30/30 pings, 11 missing
+each way, gaps of 58.488 and 58.621 ms and a 0.106 ms join. It is
+excluded from the paired statistics.
+
+Linux [status tests](../../../core/tests/status.py) passed for kernel and
+userspace listeners, including idle clients at exit. On macOS arm64 both
+the standalone and Mesh engines built. A temporary local socket harness
+exercised each listener 100 times each at immediate shutdown, idle poll
+and partial request. All 600 woke without a timeout and released the
+listener and both pipe descriptors. No macOS driver switch or live Mesh
+transition was tested. Windows and iOS use separate status code.

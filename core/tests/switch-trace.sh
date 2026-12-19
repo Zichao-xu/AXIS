@@ -15,7 +15,7 @@ event() {
     echo "$2" >"$t/events/$1/filter"
     echo 1 >"$t/events/$1/enable"
 }
-for sys in enter_sendto exit_sendto exit_recvfrom enter_futex exit_futex enter_openat \
+for sys in enter_sendto exit_sendto exit_recvfrom enter_close exit_close enter_futex exit_futex enter_openat \
            enter_ioctl exit_ioctl enter_bind exit_bind enter_clone3 enter_wait4 exit_wait4; do
     event syscalls/sys_"$sys" "common_pid == $pid"
 done
@@ -43,3 +43,9 @@ if [[ -n ${early:-} ]]; then wait "$early"; fi
 if [[ -n ${late:-} ]]; then wait "$late" || echo "Status client exited during shutdown"; fi
 echo 0 >"$t/tracing_on"
 cat "$t/trace" >"$AXIS_SWITCH_TRACE"
+# Only the original listener's polls are traced. With no late reader the
+# stop pipe must wake its final poll, regardless of guest scheduling delay.
+if [[ -z ${AXIS_SWITCH_WAKE:-} ]]; then
+    awk '/sys_ppoll ->/ { result = $NF } END { exit result != "0x1" }' "$AXIS_SWITCH_TRACE" ||
+        { echo "Final status poll did not report one ready descriptor" >&2; exit 1; }
+fi
