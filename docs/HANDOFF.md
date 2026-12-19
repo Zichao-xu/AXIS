@@ -13,7 +13,7 @@ Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** measured 1,687 protocol / 9,791 total / 615 iOS against limits 1,687 / 9,791 / 615 ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** measured 1,687 protocol / 9,860 total / 615 iOS against limits 1,687 / 9,860 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
 ## Accepted on real devices
 
@@ -33,8 +33,8 @@ Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 5. **E054 one-sided WAN setup failure:** still unexplained.
 6. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
 7. **Stable release:** promotion stays manual; none yet.
-8. **One way to form a network ([D017](kb/decisions/D017-one-way-to-form-a-network.md)):** `axis create`, `invite`, `join` on managed format 7, unattended at boot. Not started. First steps: replace the Linux `ip` shell-outs with netlink to drop `ip-full`/`iproute2`, one service registration per OS, retry discovery resolution after boot.
+8. **One way to form a network ([D017](kb/decisions/D017-one-way-to-form-a-network.md)):** `axis create`, `invite`, `join` on managed format 7, unattended at boot. Done on branch `d017-one-way`: Linux host state through netlink (`core/tools/rtnl.h`), no `ip` command and no iproute2/ip-full package dependency; verified on a lab host with the `ip` command removed (userspace, IPv4 traffic), both ends on the kernel path (module built for the host kernel) and Mesh endpoint pins. Dependency-free packages are valid only for releases built from this change. Next: one service registration per OS, the three commands, discovery resolution retried after boot. Not yet on OpenWrt hardware.
 
 ## Branches and worktrees
 
-All feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.
+`d017-one-way` holds D017 and the netlink change, not yet merged. Other feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.

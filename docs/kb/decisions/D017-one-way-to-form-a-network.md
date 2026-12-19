@@ -1,6 +1,6 @@
 # D017 — One way to form a network
 
-Status: accepted by the owner (2026-12-20). Direction only; no code has changed yet.
+Status: accepted by the owner (2026-12-20). First step done: Linux host state through netlink, no iproute2 (size allowance in [D014](D014-size-budget.md)).
 
 ## Decision
 
@@ -17,7 +17,7 @@ There are about six ways to form a network today, each with its own steps and li
 - Runs unattended: installed as a system service that starts at boot and returns the terminal. Logs go to the system log; live state is read on demand (`axis status`, the dashboard).
 - Recovers on its own: path recovery stays in Mesh; the system supervisor restarts the process. No separate watchdog.
 - Stays on the kernel path; any userspace start goes through [D016](D016-no-silent-userspace.md) with its reason.
-- Adds no runtime dependency. The Linux `ip-full`/`iproute2` dependency comes from shelling out to `ip` (`ip link add … type axis` in `core/tools/kmode.h`, addresses and routes in `core/tools/axis-tun.c`, exit routes in `mesh/native/linux_exit.h`) and is to be removed at the Linux I/O boundary.
+- Adds no runtime dependency. The Linux `ip-full`/`iproute2` dependency comes from shelling out to `ip` (`ip link add … type axis` in `core/tools/kmode.h`, addresses and routes in `core/tools/axis-tun.c`, exit routes in `mesh/native/linux_exit.h`) and is removed: `core/tools/rtnl.h` sets them through netlink.
 - Platform code is limited to registering the service and host network I/O, within the size limits of [D014](D014-size-budget.md).
 
 ## Open, for later owner decisions
