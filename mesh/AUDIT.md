@@ -6,15 +6,12 @@ Native Mesh has **39 of 39 native implementation checks**
 and **4 of 4 defensive reviews** complete. The [milestones](#project-milestones)
 are counted separately. The [Python results](https://github.com/Zichao-xu/AXIS-mesh/blob/2e8cfc9/AUDIT.md#historical-python-results) are retained for comparison.
 
-This evidence predates the single format ([D017](../docs/kb/decisions/D017-one-way-to-form-a-network.md)).
-The rows that cite a WAN mode (`--v6`, `--multi`, `--pcp` and the rest) and the LAN
-rows were measured with the dedicated hub, seeds and LAN beacons, which are
-removed; their lab modes are in git history at commit 2843a71 (`mesh/lab/wan.py`,
-`mesh/lab/mvp.py`). The path mechanisms remain in format 7, but those rows
-are not re-verified on it. Format 7 lab coverage today: [three.py](lab/three.py)
-`--managed`, `--managed-v6`, `--managed-offline`, `--exit` and [wan.py](lab/wan.py)
-`--invite-nat`, `--invite-remap`, `--invite-hints`. Measurements include
-[field and controlled trials](research/README.md#native-measurements). The fleet-wide success target remains unverified.
+The checklist below records historical results. The [format 7 lab](#format-7-lab)
+covers the current [D017](../docs/kb/decisions/D017-one-way-to-form-a-network.md)
+admission and paths. Earlier WAN and LAN results used the retired hub,
+seeds and beacons (commit 2843a71). See also the [field and controlled
+trials](research/README.md#native-measurements). The fleet-wide success target
+remains unverified.
 
 | Item | Mesh status | Native evidence or remaining check |
 |---|---|---|
@@ -61,6 +58,64 @@ are not re-verified on it. Format 7 lab coverage today: [three.py](lab/three.py)
 | Trusted member relay | implemented | WAN `--member` blocked A–B UDP and stopped the hub. Both ends received ciphertext via C, listening only on its signed tunnel address. |
 | Reverse tunnel | implemented | WAN `--reverse` carried the bidirectional stream using outbound TCP only. |
 | Temporary relay and automatic release | implemented | WAN `--turn` checked no allocation before demand, then confirmed two zero-lifetime refreshes at coturn after native direct recovery. |
+
+## Format 7 lab
+
+The [Linux harness](lab/README.md#managed-wan-paths) uses isolated network
+namespaces in privileged x86-64 containers with the userspace engine.
+Each recipient redeems a fresh invitation. No roster is copied between
+homes. For path changes the same TCP connection must keep returning
+the original payload, and both engine handshake timestamps must stay
+unchanged except during intentional rekey.
+
+All 27 [WAN cases](lab/wan.py) passed in the specified topologies:
+three invitation cases plus the default and 23 path options. The default
+kept 10 of 10 ping replies and measured a 32.08 ms maximum echo gap
+during the relay-to-direct switch. The restricted relay kept both member
+streams through 185 s of traffic and renewed the endpoint sessions.
+The offline interop, managed IPv4, managed IPv6, offline redemption and
+exit cases also passed. These are container results only.
+
+The [101-member run](lab/README.md#managed-scale) uses 100 one-use
+invitations with all joined members online. The full-network time includes
+creation, admission, signed roster propagation and all 100 handshakes per
+engine. It excludes namespace setup and the subsequent ping sweep.
+
+| Run | Last admission | Full network | First replies | Recovered on retry | Unanswered | Mean RSS per member (range), KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Single probe | 230.91 s | 255.88 s | 10,096/10,100 | No retries | 4 | 7,584.6 (6,684–8,248) |
+| Fresh run with retries | 225.43 s | 252.81 s | 10,098/10,100 | 2/2 | 0 | 7,558.1 (6,608–8,232) |
+
+The second run used the former scale lab's limit of three attempts per
+direction. Both misses recovered on the second attempt. All 10,100
+directions passed with 10,102 probes. The 0.4 s first-probe misses remain
+unexplained. RSS sums Mesh and its engine after probing, counting shared
+pages in each process. Timings are single runs on a shared four-core host.
+
+A dynamic bridge exhausted the shared neighbor cache during earlier trials.
+Even a ping between virtual Ethernet interfaces returned ENOBUFS. The
+fixture now pins virtual Ethernet neighbors in its namespaces. It leaves
+host limits unchanged and supplies no Mesh endpoints or signed records.
+
+**Open observation outside the restricted relay case.** With additional
+outbound UDP mappings allowed, the idle sampler reported a 15 s return
+and a 7.5 s keepalive. The volunteer later logged path loss, the endpoints
+reconnected to it and the TCP echo timed out before the first scheduled
+rekey. The exact cause is unconfirmed. To reproduce, omit the gateway
+rule blocking extra UDP source ports for `--rekey`. Passing the restricted
+case does not establish long-lived relay stability under ordinary NAT.
+
+Differences from the historical checklist:
+
+- The relay is a consenting member. `--reverse` checks outbound TCP to its
+  signed address over UDP tunnels. It cannot establish reachability on
+  a network that blocks all outer UDP.
+- `--dual` forces IPv4 loss and recovery. The current client prefers live
+  IPv4, so the former delay-based IPv6 win is historical.
+- `--diagnostics` checks blocked outbound observation, blocked return,
+  confirmed return and an alternate source port. The member observer
+  has no alternate source IP control. `--dual` separately varies the
+  destination IP and port for STUN.
 
 ## Project milestones
 
