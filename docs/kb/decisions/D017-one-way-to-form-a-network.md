@@ -8,6 +8,8 @@ Status: accepted by the owner (2026-12-20). Implemented on branch `d017-one-way`
 - **The other entry points stop forming new networks:** `axis link` (SSH to OpenWrt), direct maps signed by hand, LAN groups, and the `internet on|off` subcommand. Existing format 4 and 5 networks keep working for compatibility only; no new work goes into them.
 - **Nothing in the core changes.** E047, its handshake, authentication, replay protection and denial-of-service defenses stay as they are. The flow lives in Mesh and the client.
 
+- **No compatibility layers (owner, 2026-12-20).** AXIS has no deployments to protect: where old and new conflict, the old goes. Removed with this change: the `axis mesh up` and `axis mesh join` aliases (`axis join` now means enrollment) and the per-user Windows home. Formats 4, 5 and 6, the hub, LAN groups, direct maps and `link` go once format 7 carries what only they provide today: desktop exits and routes to a gateway's subnet.
+
 ## Why
 
 There are about six ways to form a network today, each with its own steps and limits. The managed path already covers admission, one-use invitations, delegated redemption with the administrator offline and signed roster updates. Removing the alternatives makes the system smaller instead of adding a wrapper on top of all of them.
