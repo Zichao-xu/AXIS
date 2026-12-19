@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - packages/scripts/winget.py
+      - packages/scripts/test_winget.py
       - .github/workflows/winget.yml
   workflow_call:
     inputs:
@@ -29,6 +30,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - run: python -m unittest discover -s packages/scripts -p test_winget.py
       - id: pick
         shell: bash
         env:
@@ -49,7 +51,7 @@ jobs:
           winget validate --manifest winget
           winget settings --enable LocalManifestFiles
           winget install --manifest winget --scope user --disable-interactivity --accept-source-agreements
-          $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;" + [Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
+          $env:Path = [Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
           axis version
           if ((axis mesh | Out-String) -notmatch 'AXIS Mesh') { throw 'Missing Mesh companion' }
   submit:
