@@ -4,7 +4,7 @@ AXIS Platform integrates the AXIS tunnel with host operating systems and package
 
 AXIS and [AXIS Core](../packages/axiscore/README.md) prefer the kernel and reconnect in userspace on detected driver failure. A Linux module, a Windows NDIS driver and a macOS kext share one kernel core ([`kernel/kcore.c`](kernel/kcore.c), D012) and one control interface (D011); the handshake stays in userspace, in `axis-tun` (`DataPath = kernel`). The userspace data path in `axis-tun` (TUN or utun) is the reference implementation and the fallback where the kernel path is not available yet.
 
-Upgrade drivers with the engine. AXIS E047 requires control version 247 and rejects older drivers.
+Upgrade drivers with the engine. The engine rejects a driver with a different control version.
 
 ## System integrations
 
@@ -14,7 +14,7 @@ AXIS Platform targets four kernels. Hosts that share a kernel can still require 
 | --- | --- | --- |
 | Linux | Linux distributions, OpenWrt, Android | Kernel module [`linux/kmod`](linux/kmod/README.md) (D009), driven by `axis-tun`. Fallback: TUN. Standard Android apps use `VpnService`. |
 | NT | Windows | NDIS driver [`windows/kmod`](windows/kmod) (D010) and the `axis-tun` Windows service. Both packages use Wintun for fallback. |
-| XNU | macOS, iOS, iPadOS | kext [`macos/kext`](macos/kext) (D012), driven by `axis-tun`. Fallback: utun. Network Extension for app deployments on iOS and iPadOS. |
+| XNU | macOS, iOS, iPadOS | kext [`macos/kext`](macos/kext) (D012), driven by `axis-tun`. Fallback: utun. Network Extension for app deployments on iOS and iPadOS ([`ios`](ios/README.md)). |
 | FreeBSD | FreeBSD hosts and gateways such as OPNsense | Deferred. A userspace node using [`tun(4)`](https://man.freebsd.org/cgi/man.cgi?query=tun&sektion=4) when a deployment needs it. |
 
 Build for the host OS and CPU architecture. Each integration applies peer configuration and reports tunnel state through the same interface.
@@ -22,7 +22,7 @@ Build for the host OS and CPU architecture. Each integration applies peer config
 ## Rules
 
 - **Logic once.** Protocol logic exists once, in the AXIS core. The data path exists once in the kernel (`kcore`, shared by every driver) and once in userspace (the core's data plane, shared by every `axis-tun` build). A driver or an `axis-tun` port only supplies I/O: the interface, sockets, control channel, and offloads ([principle 9](../docs/PRINCIPLES.md)).
-- **Kernel first.** Each platform's main line is its kernel data path. The userspace path stays as the reference and fallback; it is not the target of new platform work. For scale, the fallback already reaches 22 Gb/s of AES-GCM on four BPI-R4 cores (against a 2.5 Gb/s port) and 26 Gb/s for one flow on a 7945HX.
+- **Kernel first.** Each platform's main line is its kernel data path. The userspace path stays as the reference and fallback; it is not the target of new platform work. Throughput measurements are in the [experiments](../docs/kb/README.md).
 - **Native acceleration everywhere.** Each target uses its CPU's AES instructions (AES-NI/VAES, ARMv8 Crypto). A software fallback is a measured exception, not a default.
 
 [AXIS](..) defines the tunnel protocol. [AXIS Mesh](../docs/mesh.md) supplies peer configuration and path selection. [AXIS App](../docs/app.md) presents network and device state.
@@ -40,7 +40,7 @@ The AXIS packages pair the [`axis` terminal client](../app/README.md) with the `
 | macOS | `arm64` | kext (`axis-kext-darwin-arm64.zip`) | handshake; userspace fallback |
 | macOS | `amd64` | — | handshake; userspace fallback |
 
-The AXIS core's `make op` builds the BPI-R4 executable today; macOS and Linux build natively. Each asset's verification status is in the release notes.
+The AXIS core's `make op` builds the BPI-R4 executable; macOS and Linux build natively. Each asset's verification status is in the release notes.
 
 ## Deployment files
 
@@ -71,4 +71,4 @@ Build the Windows binaries and driver-free tests with `make -C core win-status-t
 
 ## Order
 
-Kernel data paths on every platform, built first and accepted together on real devices (D009-D012). Existing WireGuard links on the owner's devices move to AXIS one at a time; a link may start on the userspace fallback and switches to the kernel path once that platform's path is accepted. iOS follows with a Packet Tunnel Provider. [Mesh](../docs/mesh.md) and [App](../docs/app.md) follow.
+Each platform's kernel data path is accepted on real devices before it carries production links (D009-D012). Links move to AXIS one at a time; a link may start on the userspace fallback and switches to the kernel path once that platform's path is accepted.

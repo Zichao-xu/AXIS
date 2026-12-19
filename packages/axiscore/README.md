@@ -1,9 +1,10 @@
 # AXIS Core
 
-Standalone preview for paired tunnels and C integrations. The version in
+Standalone SDK for paired tunnels and C integrations. The version in
 `VERSION` names the SDK and its `axiscore-v<version>` Git tag. AXIS application
 releases have a separate sequence. Both endpoints and any AXIS driver must
-support E047 (wire and driver interface 247).
+run matching protocol and driver interface versions. The release notes
+name them.
 
 ## Start a tunnel
 
@@ -67,7 +68,7 @@ consumers with ws2_32, iphlpapi, bcrypt and advapi32. See example.c.
 * For in-process integration, the C headers expose the device, handshake,
   allowed IP and packet APIs. The caller owns I/O, time, locking, key
   lifetime and driver selection. Rebuild against the matching headers for
-  each preview. Do not mix library versions.
+  each release. Do not mix library versions.
 
 Build from the repository on macOS with Xcode, Zig 0.15.2 and NASM using
 `packages/axiscore/build.sh linux arm64`. Supported target names are linux,

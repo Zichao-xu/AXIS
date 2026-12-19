@@ -1,6 +1,6 @@
 # AXIS
 
-AXIS is an experimental IP tunnel with fully post-quantum public-key cryptography. The standalone client and Mesh use the same AXIS E047 protocol (wire 247).
+AXIS is an experimental IP tunnel with fully post-quantum public-key cryptography. The standalone client and Mesh use the same [protocol](docs/spec/axis-e047.md).
 
 - **Identity** — ML-DSA-44 signs device cards and enrollment records.
 - **Pairing** — ML-KEM-768 protects the unique secret shared by each pair of devices.
@@ -12,13 +12,13 @@ AXIS is an experimental IP tunnel with fully post-quantum public-key cryptograph
 
 AXIS is a kernel-driven tunnel: on every platform the data path runs in the kernel (a Linux module, a Windows NDIS driver, a macOS kext), all built on one shared kernel core, while the handshake, rekeying and path selection stay in the userspace `axis-tun`. Protocol logic exists once. The userspace data path in `axis-tun` is the reference implementation and the fallback where a kernel path is not available yet. Platform-specific code handles only network interfaces, sockets and the control channel. See [platform integrations](platform/README.md).
 
-AXIS E047 is experimental. Upgrade all peers and kernel drivers together. Existing v3 signed pairs retain their identities. Earlier wire versions are rejected. It is being developed as the transport core for Xtrim and CustHub. NAT traversal, relays, and configuration distribution are outside the scope of the core; the core keeps a set of paths per peer and recovers from a peer restart (D008).
+Peers and kernel drivers must run matching versions. Upgrade them together and check the [release notes](https://github.com/Zichao-xu/AXIS/releases) for compatibility. AXIS is the transport core for Xtrim and CustHub. NAT traversal, relays and configuration distribution live outside the core; the core keeps a set of paths per peer and recovers from a peer restart.
 
 ## Run AXIS
 
-[Download the current preview](https://github.com/Zichao-xu/AXIS/releases) or [add a signed package repository](https://zichao-xu.github.io/AXIS/).
+[Download the latest release](https://github.com/Zichao-xu/AXIS/releases) or [add a signed package repository](https://zichao-xu.github.io/AXIS/).
 
-The main package is `axis-<os>-<arch>.zip` for macOS (`darwin`), Linux and Windows. Use `arm64` or `amd64` to match the host. Extract the entire directory. The `axis` command opens the terminal interface and `axis-tun` runs the tunnel. Older releases may only include the tunnel program. See the [build instructions](app/README.md) for unreleased versions.
+The main package is `axis-<os>-<arch>.zip` for macOS (`darwin`), Linux and Windows. Use `arm64` or `amd64` to match the host. Extract the entire directory. The `axis` command opens the terminal interface and `axis-tun` runs the tunnel. See the [build instructions](app/README.md) for unreleased versions.
 
 ```sh
 axis                  # Open the dashboard. Press m for actions.
@@ -26,7 +26,7 @@ axis status           # Print one snapshot.
 axis up -f FILE       # Start a foreground tunnel.
 ```
 
-[Linux packages](packages/README.md), including OpenWrt, are built automatically on main code changes and release tags. Add the [signed preview repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
+[Linux packages](packages/README.md), including OpenWrt, are built automatically on main code changes and release tags. Add the [signed package repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
 
 On Linux, macOS and Windows, use [axis connect](mesh/native/README.md#connect-members) for Mesh. Keep the full ZIP contents together. Run `axis mesh` for commands or press **m**
 then **M** in the dashboard. For a minimal Linux installation,
@@ -39,7 +39,7 @@ the native Mesh archive also works without the terminal application.
 | `make` | Local terminal client and engine under `core/build`, including Mesh on Linux |
 | `make test` | Core, terminal and Mesh unit checks |
 | `make mesh` | Static Linux arm64 and amd64 archives in `mesh/native/build/pq/packages` |
-| `make packages RELEASE_DIR=/input` | Twelve [Linux packages](packages/README.md) including OpenWrt |
+| `make packages RELEASE_DIR=/input` | [Linux packages](packages/README.md) including OpenWrt |
 
 The [client](app/README.md), [Mesh](mesh/native/README.md#build) and
 [distribution tools](packages/README.md) share this source tree. No sibling
