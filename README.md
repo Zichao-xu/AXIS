@@ -18,6 +18,8 @@ Peers and kernel drivers must run matching versions. Upgrade them together and c
 
 [Download the latest release](https://github.com/Zichao-xu/AXIS/releases) or [add a signed package repository](https://zichao-xu.github.io/AXIS/).
 
+For Windows, check [WinGet availability and installation](packages/README.md#windows).
+
 The main package is `axis-<os>-<arch>.zip` for macOS (`darwin`), Linux and Windows. Use `arm64` or `amd64` to match the host. Extract the entire directory. The `axis` command opens the terminal interface and `axis-tun` runs the tunnel. See the [build instructions](app/README.md) for unreleased versions.
 
 ```sh
