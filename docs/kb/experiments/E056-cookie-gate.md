@@ -53,7 +53,7 @@ inside the main budget and the iOS adapter separately.
 
 Mesh adds 5 and removes 5 lines. Production code across all three groups
 adds 91 and removes 96. Outside the budget, the host regression adds 75
-and removes 2 lines. The Linux switch test, probe and optional tracing add 222 and
+and removes 2 lines. The Linux switch test, probe and optional tracing add 241 and
 remove 7. No allowance changed.
 
 ## Host and build checks
@@ -553,3 +553,179 @@ and showed 14.064 / 14.076 ms gaps. [All 19 runs](data/E056-events.csv)
 recovered both directions and passed 570/570 measured pings. The two
 mixed builds and the final assertion run are excluded from paired
 statistics. Host `make test` and Linux arm64 `test_roam` passed.
+
+## Why three receive gaps grew
+
+The earlier results used different starting points. The deletion trigger
+precedes driver teardown, and traffic can continue after the trigger.
+To account for the actual silence, start at the last good receive and
+split at the failed GET_PEER reply, HELLO and confirmation. The last
+interval includes waiting for the next probe. Rebuild here includes
+stopping status, closing the old path, loading the profile and bringing
+up TUN through HELLO.
+
+### Replaying the six original traces
+
+Changes in milliseconds, event version minus previous version. Negative
+values shorten the gap. The four stage changes sum to the A → B change
+within rounding. B → A follows the same pattern.
+
+| Original pair | Last receive to failure | Rebuild | Handshake | Confirmation to receive | A → B gap | B → A gap | Missing each way |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| normal2 | +0.010 | +4.068 | +0.008 | +0.338 | +4.424 | +4.428 | 2 → 3 |
+| normal3 | −27.503 | +19.440 | +10.738 | +2.431 | +5.106 | +5.364 | 18 → 18 |
+| normal4 | −6.994 | +2.854 | +0.853 | +3.577 | +0.291 | +0.313 | 4 → 4 |
+
+- **Pair 2.** Detection from the trigger improved by only 0.081 ms.
+  The last good packet also arrived 0.091 ms earlier. Most extra time
+  went to looking up the deleted interface (+1.254 ms) and configuring
+  its replacement through HELLO (+2.627 ms).
+- **Pair 3.** Teardown began 48.443 ms later. Detection from teardown
+  entry improved by 34.501 ms, so detection from the trigger actually
+  took 13.942 ms longer. Traffic continued until +50.972 ms. The gain
+  measured from that last receive was 27.503 ms. The old interface
+  lookup grew by 10.378 ms and configuration by 8.165 ms. The three
+  handshake intervals grew from 0.344 / 1.383 / 0.184 to
+  4.258 / 7.780 / 0.611 ms between outer packet enqueues. This includes
+  scheduling and I/O. It does not measure cryptographic CPU time.
+- **Pair 4.** Rebuild and handshake used 3.707 ms of the 6.994 ms saved.
+  The next A → B probe hit the outer queue 4.318 ms after confirmation
+  instead of 0.740 ms. Queue to receive stayed at 0.033 versus 0.034 ms.
+  That sampling difference accounts for the small reversal. No extra
+  probes were lost.
+
+The old traces show the main thread blocked for 16.859 of the 17.127 ms
+interface lookup in the revised third run. Across all six runs, total
+runnable wait through recovery never exceeded 0.481 ms for the main
+thread or 1.134 ms for the probe. Those queues cannot explain the
+larger waits alone. The old traces lack driver return times, helper
+scheduling and host vCPU traces. The new measurements below test the
+mechanisms without assigning new timings to old runs.
+
+### Additional paired runs
+
+Rebuilt `646c0d5` and `c4d1284` with matching modules. The service binaries
+matched the previous experiment byte for byte. No production source
+changed. The new guest used the same arm64 kernel release and four
+vCPUs. Run the same continuous test with `AXIS_SWITCH_EVENTS=stages`
+and `AXIS_SWITCH_TRACE` set. This needs function graph and lock tracing.
+The wrapper checks for dropped trace entries.
+
+Run three blocks of four pairs, delaying launch by 0, 25, 50 and 75 ms
+to sample different parts of a 100 ms tick. Reverse order on alternate
+pairs and reverse the starting order in the middle block. Each version
+runs first six times. No status reads. Each direction sends 21,600
+probes per version. The added tracing and guest workload can affect
+timings. Keep these runs separate from the original eight pairs.
+
+[Stage measurements](data/E056-stages.csv) use the original monotonic
+clock. `normal2–4` are the six old traces, `p01–12` the new pairs and
+`p13–14` separate diagnostics. Empty cells mean unavailable or inapplicable.
+Times without an `_ms` suffix are offsets from the trigger. Missing,
+rejected, contention flags and helper and timer counts are unitless.
+
+- `unregister` spans entry to return of `unregister_netdevice_many_notify`.
+  It includes `axis_uninit` (driver), UDP release and network synchronization.
+  The GET_PEER query can wait for the RTNL lock at the same time. Measure
+  `rtnl_lock` inside the query and check contention events. Deferred
+  cleanup in `netdev_run_todo` can continue after the lock is released.
+  `post_overlap` is the portion of rebuild overlapping that cleanup.
+  None of these overlapping durations should be added to the receive gap.
+- `index_lookup` is SIOCGIFINDEX in [km_close](../../../core/tools/kmode.h).
+  The service checks that a name still belongs to its own interface
+  before deleting it. Address, link and route each span clone through
+  wait completion for one command. Handshake segments h1–h3 are the
+  three intervals from HELLO through confirmation. Each tail splits at
+  the first 106-byte outer probe enqueue in that direction.
+- `ready` is guest runnable time waiting for CPU after wakeup or
+  preemption. Service, listener and probe totals cover trigger through
+  later recovery. Deletion covers trigger through unregister return.
+  Helper totals sum observed waits of the three shells and their
+  `ip` children during setup. Some initial dispatches before exec
+  are unobserved. `blocked` counts sleeping or uninterruptible intervals
+  until wakeup. Neither measure is extra time to add to the stage.
+
+### Twelve new pairs
+
+**All twelve confirmed failure sooner from driver teardown entry.
+Nine had shorter receive gaps and three had longer ones in both
+directions.** Loss fell in eight, tied in three and rose in one.
+Each direction lost 141 → 52 probes. The median loss was 10 → 4.
+Unlike the first five normal pairs, these pairs sampled several
+launch delays. The different baseline medians show how much the
+result depends on timing.
+
+| Independent medians (ms) | Periodic | Event |
+|---|---:|---:|
+| **A → B receive gap** | **54.60** | **23.71** |
+| **B → A receive gap** | **54.61** | **23.74** |
+| Last good A → B receive to failure | 39.55 | 7.59 |
+| Kernel unregister | 6.23 | 6.13 |
+| Driver teardown within unregister | 5.87 | 5.50 |
+| UDP release within driver teardown | 5.70 | 5.42 |
+| RTNL acquisition inside GET_PEER | 0.001 | 0.594 |
+| Unregister return to confirmed failure | 34.08 | 0.04 |
+| Rebuild through HELLO | 11.26 | 12.65 |
+| Old interface lookup within rebuild | 3.24 | 3.59 |
+| Profile reload and bind | 1.28 | 1.23 |
+| TUN creation | 0.28 | 0.34 |
+| Configuration through HELLO | 4.94 | 6.92 |
+| Handshake | 0.70 | 0.98 |
+| Confirmation to A → B receive | 2.99 | 2.90 |
+| Service runnable wait | 0.050 | 0.061 |
+| Probe runnable wait | 0.057 | 0.059 |
+| Deletion process runnable wait | 0.039 | 0.040 |
+| Observed configuration helper runnable wait | 0.064 | 0.119 |
+
+Notification arrived ahead of the query in 11 runs. In p04 the
+periodic query had already started. The new service met RTNL contention
+12/12 times versus 0/12 previously. It waited up to 5.893 ms for
+the lock but confirmed failure within 0.153 ms of unregister return
+in every run. Most driver teardown elapsed inside UDP release.
+Deferred cleanup overlapped rebuild by a median 6.42 ms versus zero.
+Rebuild was longer in eight pairs. Overlap alone cannot show how much
+it increased rebuild time.
+
+The three new reversals also differed. In p05 and p10 the A → B gap
+grew by 0.219 and 0.522 ms without additional loss. The final wait
+for a probe grew by 2.017 and 0.847 ms. In p06 the gap grew 15.889 ms
+and loss rose from four to seven. Rebuild alone grew 15.193 ms.
+The interface lookup took 8.533 ms, including 8.399 ms blocked.
+Configuration helpers spent 1.171 ms runnable and the service 0.069 ms.
+Those waits cannot account for the whole increase.
+
+### Why checking a missing name can take milliseconds
+
+Two separate diagnostic pairs used 0 and 50 ms launch delays. Extend
+the function filter with `dev_load`, `__request_module` and
+`call_usermodehelper_exec`, plus the service's `module_request`
+tracepoint. In the same runs, a temporary C sampler pinned one thread
+to each of four guest CPUs. Each used common absolute monotonic deadlines
+every 1 ms (five per probe interval). From trigger through recovery
+record the worst lateness of any thread and the worst lateness of the
+first thread at each deadline. These extra wakeups can affect the test.
+Exclude both pairs from the twelve above.
+
+**All four lookups triggered two synchronous module requests.** Linux
+tried the network device alias and then the missing name. These helper
+calls occupied more than 98% of lookup time in both versions. This explains
+a recurring cost in the unchanged cleanup path. The old traces prove
+blocking at that call but cannot identify the exact wait inside it.
+
+| Run | Lookup (ms) | Two module helpers (ms) | Worst single CPU lateness (ms) | Worst first response (ms) |
+|---|---:|---:|---:|---:|
+| p13 before | 3.555 | 3.485 | 1.109 | 0.307 |
+| p13 after | 8.123 | 8.077 | 3.522 | 0.565 |
+| p14 before | 2.333 | 2.316 | 2.039 | 0.243 |
+| p14 after | 2.801 | 2.779 | 1.234 | 0.142 |
+
+The sampler saw guest progress during the delays. Its lateness includes
+timer delivery, guest scheduling and possible host pauses. It does not
+measure host descheduling separately. Neither the sampling nor the
+observed run queues support attributing the entire delay to a VM freeze.
+There is no physical Linux comparison.
+
+All 28 new switches restored bidirectional traffic, reported
+`no-driver` on A and kept B on the kernel path. All 840 measured pings
+returned. The service and driver remain at their respective tested
+revisions. No further timing fix or production change was made.
