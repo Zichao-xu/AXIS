@@ -4,14 +4,14 @@ Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/) and [mesh/AUDIT.md](../mesh/AUDIT.md), history to git.
 The per-change log that used to live here ends at commit 107b7ee (`git show 107b7ee:docs/HANDOFF.md`).
 
-Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
+Updated 2026-12-20 · `main` at ee23b7a, `d017-one-way` open as a pull request · latest prerelease v20.
 
 ## Now
 
 - **Wire:** E047 (wire and kernel interface 247), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
 - **Data paths:** kernel first on every platform through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace `axis-tun` is reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
-- **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
+- **Mesh:** one format, managed format 7 ([D017](kb/decisions/D017-one-way-to-form-a-network.md)): up to 101 members, member relays, signed exits and gateway subnets. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
 - **Size (principle 11):** measured 1,687 protocol / 9,860 total / 615 iOS against limits 1,687 / 9,860 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
@@ -19,7 +19,7 @@ Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 
 | Path | Result | Not yet |
 |---|---|---|
-| macOS kext ↔ OpenWrt | Kernel paths both ends on format 7, live hostnames | Reboot, long-duration use |
+| macOS kext ↔ OpenWrt | Kernel paths both ends on format 7, live hostnames (before the subnet field: recreate the network) | Reboot, long-duration use |
 | OpenWrt kernel exit ↔ iPhone | Full-MTU probes, browsing through the exit | Cellular handover, sleep, sustained throughput |
 | Windows x64 kernel ↔ public WAN | 270/270 across rekey ([E054](kb/experiments/E054-device-acceptance.md)) | Windows Mesh on the kernel path, ARM64 hardware |
 | Field admission | Small samples on a few network pairs ([audit](../mesh/AUDIT.md)) | Any general traversal rate |
@@ -33,8 +33,8 @@ Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 5. **E054 one-sided WAN setup failure:** still unexplained.
 6. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
 7. **Stable release:** promotion stays manual; none yet.
-8. **One way to form a network ([D017](kb/decisions/D017-one-way-to-form-a-network.md)):** on branch `d017-one-way`. `axis create`, `invite`, `join` enroll and install one boot service named `axis` (systemd, OpenWrt procd, launchd, Windows service via `sc.exe`); `accept` only enrolls. Linux host state goes through netlink (`core/tools/rtnl.h`), so no `ip` command or iproute2/ip-full package dependency remains; dependency-free packages are valid only for releases built from this branch. Discovery names that fail at boot resolve again on a thread. Windows homes move to `%ProgramData%\AXIS-Mesh` (SYSTEM and Administrators). Verified on a lab host in systemd containers without `ip`: create, invite, join, traffic, restart recovery, both ends on the kernel path, discovery retry. Mesh lab on the lab host: `interop.py`, `three.py --managed/--managed-v6`, `wan.py --invite-nat/--invite-remap/--invite-hints` pass. No compatibility layers (owner): `axis mesh up/join` aliases and the per-user Windows home are gone. Not yet run: macOS and Windows on devices, OpenWrt hardware, the package check scripts (no nfpm/apk tools here). Next: give format 7 desktop exits and gateway subnet routes, then remove formats 4–6, the hub, LAN groups, direct maps and `link`. Open in D017: public discovery consent.
+8. **One way to form a network ([D017](kb/decisions/D017-one-way-to-form-a-network.md)):** branch `d017-one-way`, not merged. `axis create`, `invite`, `join` enroll and install one boot service named `axis`; Linux host state goes through netlink (`core/tools/rtnl.h`). Format 7 is the only format: formats 4–6, the hub, LAN beacons, card signing, seeds, `link` and `--exit-v4` are deleted (Mesh C 7,317 → 6,472 lines). Desktop exits (`axis mesh set-exit`, `axis exit`), signed gateway subnets (`axis mesh set-subnet`, OpenWrt `axis gateway on`) and outer route protection (Mesh's outer sockets kept on the uplink, one rule for all platforms) replace the old paths. The roster gained a subnet field: networks signed by earlier builds must be created again. Verified in privileged Linux containers on the lab host, userspace engine (no driver loaded): `interop.py`, `three.py --managed/--managed-v6/--managed-offline/--exit`, `wan.py --invite-nat/--invite-remap/--invite-hints`, 8 of 8; the exit case fails as expected without the uplink binding. Builds: Linux x86-64, macOS arm64, Windows x64, iOS flow. Not yet run: the kernel path with an exit, macOS and Windows exits on devices (socket options and DNS), OpenWrt `axis gateway on` on hardware, signed subnets on iPhone, the package check scripts. Not rebuilt on format 7: the hub-based WAN lab modes and the 101-member scale test. Open in D017: public discovery consent.
 
 ## Branches and worktrees
 
-`d017-one-way` holds D017 and the netlink change, not yet merged. Other feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.
+`d017-one-way` holds D017, the netlink change and the single format, not yet merged. Other feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.

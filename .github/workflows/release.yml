@@ -57,8 +57,7 @@ jobs:
           test -s axis-tun-darwin-arm64.dSYM/Contents/Resources/DWARF/axis-tun
           ditto -c -k --keepParent axis-tun-darwin-arm64.dSYM axis-tun-darwin-arm64.dSYM.zip
           sh mesh/native/darwin.sh
-          sh mesh/native/test-pair.sh core/build
-          sh mesh/native/test-roster.sh core/build/lib/axis-mesh/axis-mesh
+          python3 mesh/native/interop.py core/build/lib/axis-mesh/axis-mesh
           cp core/build/lib/axis-mesh/axis-mesh mesh-darwin-arm64
           strip -o axis-tun-darwin-arm64 core/build/axis-tun
       - uses: actions/upload-artifact@v5
@@ -210,7 +209,6 @@ jobs:
         run: |
           sh src/app/test.sh
           unzip -q axis-linux-amd64.zip -d "$RUNNER_TEMP"
-          sh src/mesh/native/test-pair.sh "$RUNNER_TEMP/axis-linux-amd64"
           bash src/.github/test-client.sh "$RUNNER_TEMP/axis-linux-amd64"
       - name: Build and inspect twelve Linux and OpenWrt packages
         if: inputs.tag == ''
