@@ -50,8 +50,8 @@ inside the main budget and the iOS adapter separately.
 | Main plus iOS | 10,406 | 63 | 69 | −6 | 10,400 | separate limits |
 
 Mesh adds 5 and removes 5 lines. Production code across all three groups
-adds 68 and removes 74. The host regression adds 75 and removes 2 outside
-the budget. No allowance changed.
+adds 68 and removes 74. Outside the budget, the host regression adds 75 and removes 2 lines,
+and the Linux switch test adds 2 and removes 1. No allowance changed.
 
 ## Host and build checks
 
@@ -106,8 +106,32 @@ bidirectional checks on Linux. A temporary build with only the Mesh TCP
 limit set to zero ran the member-seed relay case. The seed issued two
 challenges, both members logged in and relayed traffic passed.
 
-The additional stock `hybrid.sh` run passed traffic before and after
-loading the module. After interface removal it stopped at the check for
-`reconnecting`. The service logged `userspace data path (no-driver)`,
-which is also the fallback wording in the base source. The final traffic
-check did not run. This is outside the six capture cases.
+## Linux path switch
+
+On the same Linux arm64 kernel, the original test exited at the
+`reconnecting` check after removing one kernel interface. Mesh emits that
+message. The standalone service reports `userspace data path (no-driver)`
+under [D016](../decisions/D016-no-silent-userspace.md). The corrected
+[hybrid.sh](../../../core/tests/hybrid.sh) checks this exact reason and
+the new TUN interface. It also checks that the other kernel interface
+remains present before testing traffic in both directions.
+
+Run in an idle disposable VM with the service and module built above.
+
+```sh
+sudo bash core/tests/hybrid.sh core/build/axis-tun platform/linux/kmod/build/axis.ko
+```
+
+Three consecutive runs passed with the same service and module binaries.
+Each cell counts five measured pings per run, excluding warm-up probes.
+
+| Stage | A → B | B → A |
+|---|---:|---:|
+| Driver absent, both in userspace | 15/15 | 15/15 |
+| Driver loaded, both in kernel mode | 15/15 | 15/15 |
+| A switched to TUN, B stayed in kernel mode | 15/15 | 15/15 |
+
+All 90 measured pings returned, including 30 after the switch. These
+counts are separate from the COOKIE captures. Probes began after a
+one-second wait and a reachability check, so the test establishes recovery
+without measuring the interruption during the switch.

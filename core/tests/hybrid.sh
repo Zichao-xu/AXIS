@@ -72,6 +72,7 @@ grep 'on the kernel data path' "$d/present-1.log"
 grep 'on the kernel data path' "$d/present-2.log"
 ip -n ac1 link del ac1
 sleep 1
-grep 'reconnecting' "$d/present-1.log"
+grep -F 'userspace data path (no-driver)' "$d/present-1.log"
+ip -n ac1 tuntap show | grep -F ': tun'
 ip -n ac2 link show ac2
 check
