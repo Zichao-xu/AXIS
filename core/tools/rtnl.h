@@ -75,16 +75,16 @@ static inline int rt_link_set(int type, unsigned ifi, unsigned mtu) {
     if (mtu) nl_put(&m.n, IFLA_MTU, &mtu, 4);
     return rt_req(&m, &r);
 }
-// RTM_NEWADDR: an address with its prefix on the link, no peer address (wg-quick's way);
+// RTM_NEWADDR or RTM_DELADDR: an address with its prefix on the link, no peer address (wg-quick's way);
 // RTM_NEWROUTE or RTM_DELROUTE: a prefix through the link, and a gateway if given
 static inline int rt_set(int type, unsigned ifi, const char *prefix, const unsigned char *gw) {
     nl_msg m, r;
     unsigned char a[16];
     int plen, f = rt_prefix(prefix, a, &plen), n = f == AF_INET ? 4 : 16, add = NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL;
     if (!f) return -EINVAL;
-    if (type == RTM_NEWADDR) {
+    if (type == RTM_NEWADDR || type == RTM_DELADDR) {
         struct ifaddrmsg h = {.ifa_family = (uint8_t)f, .ifa_prefixlen = (uint8_t)plen, .ifa_index = ifi};
-        rt_init(&m, type, add, &h, sizeof h);
+        rt_init(&m, type, type == RTM_NEWADDR ? add : NLM_F_ACK, &h, sizeof h);
         nl_put(&m.n, IFA_LOCAL, a, n), nl_put(&m.n, IFA_ADDRESS, a, n);
     } else {
         struct rtmsg h = {.rtm_family = (uint8_t)f, .rtm_dst_len = (uint8_t)plen, .rtm_table = RT_TABLE_MAIN, .rtm_protocol = RTPROT_BOOT,
