@@ -60,15 +60,7 @@ See [recovery comparisons](kb/experiments/E044-slack.md) and
 - 判据：常数表里没有说不出来源的数。
 
 **11. 小到能被审完。** 协议本身两小时读完；连同密码学胶水、平台和性能机制，一天读完。
-- The original review targets are 1,300 protocol lines and 3,500 total lines. The two-hour and one-day reading goals remain unverified.
-- [E052 budget decision](kb/experiments/E052-e047-acceptance.md#budget-decision). The reviewed v3 baseline is 1,542 protocol lines and 9,319 total lines, including the [six-line Linux UDP adapter](kb/experiments/E053-openwrt-kernel.md) required by both builds. Permit E047 alone up to 145 additional physical lines in each overlapping count, capped at 1,687 and 9,464 respectively. No unused allowance transfers to other work. A larger change requires a new review.
-- AXIS Core hybrid release (approved 2026-12-18). The standalone SDK, driver failure handling and Windows user I/O add 322 net lines to the total only. The limits are 1,687 protocol and 9,786 total. This allowance does not transfer.
-- iOS adapter (separate accounting approved 2026-12-19). Track the first increment of 604 physical lines separately, including the five-line iOS entropy fallback in core, the packet interface, the provider, host bridge and build/export scripts. No transfer to the 1,687 protocol or 9,786 base limits. Report Mesh integration separately.
-- iOS status transport (separate increment approved 2026-12-19). The 0.1.2 adapter measured 603. Replacing failed status messaging adds 112 net lines to 715, a 111-line increase over the first 604-line limit. Only iOS status code may use this increment.
-- iOS exit routing, DNS and core identification (approved 2026-12-19). Track 39 additional physical lines, capped at 754. The protocol and base limits stay unchanged.
-- iOS handover and packet queues (approved 2026-12-19). Seven more physical lines for the outer UDP guard, burst buffers and delivery accounting, capped at 761. Protocol and base limits are unchanged.
-- iOS single source (2026-12-19). The Flutter host bridge, export script and three registration lines (146 lines) moved to Xtrim, which owns the app. The provider and status transport stay in `platform/ios`. The limit drops to the measured 615. The removed allowance does not transfer.
-- Count comments and blank lines. Keep the authentication, failure handling and erasure steps explicit. Run `sh lab/privacy/e047-size.sh` before adoption. After adoption count the integrated tree directly against the same limits.
+- Current limits: **1,687** protocol lines and **9,786** total; the iOS adapter separately **615**. Mesh is counted separately. Count with `sh lab/privacy/e047-size.sh`; the counting rules and every approved allowance are in [D014](kb/decisions/D014-size-budget.md). An allowance applies only to its own work and does not transfer. Moving or compressing code to meet a limit is not a reduction.
 - 性能机制（TSO/GRO 卸载、多核流水线）不算协议，但也要守预算：它们存在的理由是实测收益（E011：卸载约 2.4 倍；D007：单流约 +35%），收益消失就删。
 
 ## AXIS 不是什么
@@ -76,23 +68,3 @@ See [recovery comparisons](kb/experiments/E044-slack.md) and
 - 不是可配置的加密框架：没有算法套件，没有插件。
 - 不是 VPN 产品：内层地址分配、配置分发、账号都在核心之外。
 - 不是 WireGuard 的改良版：它继承 WireGuard 的骨架，但出发点是上面那句话；WireGuard 没有、也不需要回答"机器形态和路径形态"的问题。
-
----
-
-## Historical comparison (2026-12-11, before v3)
-
-| 原则 | 现状 | 差距 |
-|---|---|---|
-| 1 不分片 | ✓ 最大的消息 1224 字节 | — |
-| 2 并行度本地化 | ✓ 车道号是唯一的约定，不协商 | 车道上限 16 是协议预算（每对密钥约 9 KB 防重放状态），不是推导 |
-| 3 单一假设 | 保密 ✓，认证 ✗ | 认证只依赖 X25519，属 v2 范围 |
-| 4 不协商 | ✓ | — |
-| 5 证明先于直觉 | 握手 ✓ | 数据面和计时器未建模；只有符号模型 |
-| 6 认证前无状态 | ✓ | — |
-| 7 沉默 | ✓ 有一个已声明的例外 | 受压阈值已改为实测能力的一半 ✓ |
-| 8 全部认证 | ✓ | — |
-| 9 逻辑一份 | ✓ 用户态：macOS 与 Linux 共用全部数据面逻辑，平台差异只在 7 个 I/O 函数；内核：Linux、Windows、macOS 驱动共用 kcore（D012，2026-12-13） | 内核侧与用户态侧各一份数据面，靠同一套测试向量和内核↔用户态互通测试保持一致 |
-| 10 常数有来处 | **基本 ✓（本次）** 缓冲与批量由约束推导，受压阈值实测 | 仍是实验得出：每车道 4 个硬件线程（E012/D007 实测）；"每个满负荷源至少 2 个工作线程才交池"（D007 三轮对比） |
-| 11 读得完 | **✗** 协议核心 1433 行（上限 1300）；全部 3914 行（上限 3500）（2026-12-12，D008 后） | AEAD 调优（2026-12-12）推过 3500；删掉整包路径和 EVP 后备（−319 行）基本抵消了 D008 的路径集合与重置（+289 行），但协议核心超了 133 行。待 adams 决定：再做减法，还是按 D008 的证据调整预算 |
-
-第一次减法做了什么：合并两条数据路径；`pipe.h` 全平台可用；设备层 `tick` 与 `maintain` 合一；常数逐个找来处，受压阈值从写死的 100 改为实测。行数：工具 966 → 925。下一次减法的候选：AEAD 上下文改成无状态（就能删掉线程本地副本缓存）；把多核默认值的两个实验常数推导出来。

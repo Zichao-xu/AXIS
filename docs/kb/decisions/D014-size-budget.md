@@ -1,0 +1,25 @@
+# D014 — Size budget under principle 11
+
+Status: each row approved by the owner on the date shown. [Principle 11](../../PRINCIPLES.md) states only the current limits; this file holds how they were reached.
+
+## Counting
+
+Count physical lines, comments and blank lines included. Run `sh lab/privacy/e047-size.sh`. Protocol is the four protocol C/header pairs. Total is core `src/*.c`, `include/axis/*.h` and tools C/headers, plus the shared Linux UDP adapter. The iOS adapter is counted separately. Mesh is counted separately. Keep authentication, failure handling and erasure explicit. Moving or compressing code to meet a limit is not a reduction.
+
+## Ledger
+
+| Date | Change | Protocol | Total | iOS |
+|---|---|---:|---:|---:|
+| 2026-12-11 | Original review targets | 1,300 | 3,500 | — |
+| 2026-12-18 | Reviewed v3 baseline ([E052](../experiments/E052-e047-acceptance.md#budget-decision)), including the six-line Linux UDP adapter ([E053](../experiments/E053-openwrt-kernel.md)) | 1,542 | 9,319 | — |
+| 2026-12-18 | E047 alone, up to +145 in each count | 1,687 | 9,464 | — |
+| 2026-12-18 | AXIS Core hybrid release: SDK, driver failure handling, Windows user I/O (+322, total only) | 1,687 | 9,786 | — |
+| 2026-12-19 | iOS adapter, first increment (includes five-line entropy fallback in core) | — | — | 604 |
+| 2026-12-19 | iOS status transport (+111) | — | — | 715 |
+| 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |
+| 2026-12-19 | iOS handover and packet queues (+7) | — | — | 761 |
+| 2026-12-19 | iOS single source: host bridge and export moved to Xtrim (−146) | — | — | 615 |
+
+Each allowance applies only to its own work. Unused allowance does not transfer. A removed allowance lowers the limit. A larger change requires a new review.
+
+The two-hour and one-day reading goals of principle 11 remain unverified.
