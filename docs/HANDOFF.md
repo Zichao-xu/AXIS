@@ -27,7 +27,7 @@ Updated 2026-12-20 · `exp/cookie-gate` from `main` at ee23b7a · latest prerele
 ## Open, in order
 
 1. **Kernel exit in networks of three or more ([D016](kb/decisions/D016-no-silent-userspace.md)):** `kcore` now owns sources by longest match across peers and Mesh keeps the kernel path; host tests pass, real-device traffic through the exit is not yet verified. Remaining kernel gaps: IPv6, duplicate prefixes, limits, missing driver.
-2. **Cookie gate ([E056](kb/experiments/E056-cookie-gate.md), owner decision pending):** all services use one load rule on this branch. Linux kernel mode sent COOKIE after a simulated burst filled the measured window and carried traffic after retry. Three Linux runs also passed bidirectional traffic after one side switched to userspace (no-driver). Unverified under sustained load, on macOS and Windows drivers, Wintun and iPhone. Main still passes zero in kernel mode.
+2. **Cookie gate ([E056](kb/experiments/E056-cookie-gate.md), owner decision pending):** all services use one load rule on this branch. Linux kernel mode sent COOKIE after a simulated burst filled the measured window and carried traffic after retry. Five Linux switches to userspace (no-driver) recovered both ways with a median receive gap of 159 ms and 16–35 missing probes per direction per switch. An earlier pilot saw 511 ms. Unverified under sustained load, on macOS and Windows drivers, Wintun and iPhone. Main still passes zero in kernel mode.
 3. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
 4. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
 5. **E054 one-sided WAN setup failure:** still unexplained.

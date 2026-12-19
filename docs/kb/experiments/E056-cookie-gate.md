@@ -50,8 +50,9 @@ inside the main budget and the iOS adapter separately.
 | Main plus iOS | 10,406 | 63 | 69 | −6 | 10,400 | separate limits |
 
 Mesh adds 5 and removes 5 lines. Production code across all three groups
-adds 68 and removes 74. Outside the budget, the host regression adds 75 and removes 2 lines,
-and the Linux switch test adds 2 and removes 1. No allowance changed.
+adds 68 and removes 74. Outside the budget, the host regression adds 75
+and removes 2 lines. The Linux switch test and its C helper add 148 and
+remove 7. No allowance changed.
 
 ## Host and build checks
 
@@ -114,7 +115,7 @@ message. The standalone service reports `userspace data path (no-driver)`
 under [D016](../decisions/D016-no-silent-userspace.md). The corrected
 [hybrid.sh](../../../core/tests/hybrid.sh) checks this exact reason and
 the new TUN interface. It also checks that the other kernel interface
-remains present before testing traffic in both directions.
+remains present after the switch.
 
 Run in an idle disposable VM with the service and module built above.
 
@@ -122,16 +123,66 @@ Run in an idle disposable VM with the service and module built above.
 sudo bash core/tests/hybrid.sh core/build/axis-tun platform/linux/kmod/build/axis.ko
 ```
 
-Three consecutive runs passed with the same service and module binaries.
-Each cell counts five measured pings per run, excluding warm-up probes.
+### Continuous one-way delivery
 
-| Stage | A → B | B → A |
-|---|---:|---:|
-| Driver absent, both in userspace | 15/15 | 15/15 |
-| Driver loaded, both in kernel mode | 15/15 | 15/15 |
-| A switched to TUN, B stayed in kernel mode | 15/15 | 15/15 |
+The earlier ping check at `b8edf5c` returned 90/90 across three runs.
+It waited for recovery before counting. The test now also runs
+[switch.c](../../../core/tests/switch.c) throughout interface removal.
+The VM needs a C compiler. The service and driver are unchanged.
 
-All 90 measured pings returned, including 30 after the switch. These
-counts are separate from the COOKIE captures. Probes began after a
-one-second wait and a reachability check, so the test establishes recovery
-without measuring the interruption during the switch.
+- One process opens a UDP socket in each isolated namespace. It sends a
+  sequence number in each direction independently, without waiting for a
+  reply. Both sockets stay open across the switch.
+- Each direction gets 1,800 attempts. At sequence 200 (zero-based), a
+  child starts deleting A's kernel interface. The parent keeps probing.
+  The target interval is 5 ms, or 20 samples per 100 ms kernel service
+  tick. Missed scheduling slots do not generate catch-up bursts. The
+  receiver drains for one second after the last send.
+- Missing counts include local send errors and accepted sends that never
+  arrived. The latter include any loss inside the tunnel. The test
+  requires all of the first and last 200 probes in each direction,
+  rejects duplicate or unexpected packets and retains the path and ping
+  checks. It sets no acceptance limit on the interruption.
+- Gap is the longest interval between consecutive application receives
+  ending after the trigger, timed on one monotonic clock. The edges are
+  relative to starting the deletion command. The gap includes a normal
+  probe interval and scheduling delay. It measures silence visible to
+  the receiver, with no claim of exact kernel downtime.
+
+### Results across five consecutive switches
+
+**The median receive gap was 159 ms in each direction.** Every switch
+produced one contiguous run of missing sequence numbers in each stream.
+In all ten streams the two packets bounding that run also bounded the
+longest observed receive gap. A switched to TUN with reason `no-driver`
+and B retained its kernel interface in all five runs.
+
+| Run | Missing sequences, both directions | A → B missing | B → A missing | A → B gap (ms) | B → A gap (ms) | Max send step (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | 201–232 | 32 | 32 | 170.3 | 170.4 | 17.1 |
+| 2 | 201–227 | 27 | 27 | 140.2 | 139.0 | 15.7 |
+| 3 | 202–236 | 35 | 35 | 179.5 | 179.5 | 13.8 |
+| 4 | 201–231 | 31 | 31 | 158.9 | 159.0 | 30.1 |
+| 5 | 201–216 | 16 | 16 | 92.0 | 92.0 | 27.4 |
+
+| Direction | Attempts | Local send errors | Accepted but missing | Delivered |
+|---|---:|---:|---:|---:|
+| A → B | 9,000 | 140 | 1 | 8,859 |
+| B → A | 9,000 | 0 | 141 | 8,859 |
+
+A reported local send failures during interface replacement. B accepted
+every send. The probe cannot locate where the accepted packets were lost.
+All five runs passed the steady delivery checks and all 150 measured
+pings returned, including 50 after fallback.
+
+In a separate control run, substituting a no-op for deletion and checking
+both kernel interfaces yielded 1,800/1,800 each way. The longest receive
+gap was 25.9 ms each way and the maximum send step was 26.0 ms. VM
+scheduling varied, so multiplying missing counts by 5 ms would give
+misleading durations.
+
+An earlier pilot using a relative sleep after each send cycle saw 85
+missing probes each way and a 511 ms gap. The five runs above used the
+final absolute schedule. The pilot used different pacing and is listed
+separately. The cause of the longer gap remains unknown. These runs
+establish recovery in this VM and give no upper bound on interruption.
