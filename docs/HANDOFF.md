@@ -26,7 +26,7 @@ Updated 2026-12-20 · `main` at 107b7ee · latest prerelease v20.
 
 ## Open, in order
 
-1. **Specification:** the current protocol is spread over E047, v3 and v2 §7–9. Produce one document; list every mismatch between spec, code and vectors before changing behavior. The release notes still say "wire protocol v3".
+1. **Cookie gate on kernel paths (owner decision):** `kmode_core.h` passes `under_load = 0`, so services on the Linux, macOS and Windows kernel paths never send COOKIE (spec §5). The load rule is written three times (`axis-tun.c`, `wintun_io.h`, `platform/ios/flow.c`) and missing in kernel mode since D011. Proposed: one load function in the core used by every service.
 2. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
 3. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
 4. **E054 one-sided WAN setup failure:** still unexplained.

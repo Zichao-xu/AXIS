@@ -38,7 +38,7 @@ Use the [signed AXIS preview repositories](https://zichao-xu.github.io/AXIS/) fo
 
 ### Tunnel components and compatibility downloads
 
-Experimental wire protocol v3. Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
+Experimental wire protocol E047 (version 247). Not interoperable with WireGuard. Verify downloads with `SHA256SUMS`. The `.debug` and `.dSYM.zip` files hold debug symbols for crash reports; they are not needed to run.
 
 | Component | Use |
 | --- | --- |

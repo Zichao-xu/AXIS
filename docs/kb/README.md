@@ -6,7 +6,7 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 
 ## 协议规范
 
-当前协议见 **[E047](../spec/axis-e047.md)** 与[测试向量](../spec/axis-e047-vectors.txt)，它沿用 v3 与 v2 的部分章节（见 [D013](decisions/D013-one-wire-version.md)）。决策过程见 `decisions/`，规范是它们的结论。
+当前协议见 **[E047](../spec/axis-e047.md)** 与[测试向量](../spec/axis-e047-vectors.txt)。决策过程见 `decisions/`，规范是它们的结论。
 
 ## 目录
 

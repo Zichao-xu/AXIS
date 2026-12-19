@@ -1,6 +1,6 @@
 # AXIS v2 核心协议规范
 
-> Historical specification. Current builds implement [v3](axis-v3.md).
+> Historical specification. The current protocol is [E047](axis-e047.md).
 
 状态：v2 草案，与 `core/` 的实现逐项一致（2026-12-12）。决策依据见 D001–D008。测试向量：`axis-v2-vectors.txt`（`make test` 逐字节核对）。v2 相对 v1：版本字节 2，新增路径集合、控制帧和 RESET（D008）。
 

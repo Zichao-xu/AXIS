@@ -2,7 +2,7 @@
 
 AXIS is a secure connection core. **The connection is the invariant; the machine and the path are variables.** A session keeps its shape and guarantees whatever the hardware, the network path, or the next broken cryptographic assumption.
 
-Before changing anything, read [the handoff](docs/HANDOFF.md) (where things stand), [the principles](docs/PRINCIPLES.md) (what must hold) and [the current specification](docs/spec/axis-e047.md) (with the parts of v3 and v2 it inherits, see [D013](docs/kb/decisions/D013-one-wire-version.md)). Flag mismatches between specification, code and vectors before changing behavior.
+Before changing anything, read [the handoff](docs/HANDOFF.md) (where things stand), [the principles](docs/PRINCIPLES.md) (what must hold) and [the specification](docs/spec/axis-e047.md). Flag mismatches between specification, code and vectors before changing behavior.
 
 - Hold the principles. Do not trade one away to ship a feature, widen platform support, or pass a benchmark. If a change needs an exception, bring the evidence and the principle it bends to the owner first.
 - Explore alternatives in isolated experiments. Adopt a new mechanism, platform path or constant only with a measurement or proof that the current design falls short.

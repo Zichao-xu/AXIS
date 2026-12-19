@@ -11,7 +11,7 @@ Status: accepted by the owner (2026-12-17 to 2026-12-19). E047 is integrated and
 
 ## Specification
 
-The current protocol is [E047](../../spec/axis-e047.md), which inherits identities and trust from [v3](../../spec/axis-v3.md) and sections 7–9 from [v2](../../spec/axis-v2.md) as amended by v3. Consolidating these into one document is open work.
+The current protocol is [E047](../../spec/axis-e047.md), a complete document. [v3](../../spec/axis-v3.md) and [v2](../../spec/axis-v2.md) are historical.
 
 ## Not decided here
 

@@ -31,6 +31,18 @@ for f in ["AGENTS.md", "README.md", "docs/PRINCIPLES.md", "docs/REVIEW.md"]:
         if "Historical" in head:
             errors.append(f"{f}: points to historical specification {target}")
 
+# The specification's message table and version match the code.
+spec = open("docs/spec/axis-e047.md", encoding="utf-8").read()
+code = open("core/include/axis/handshake.h").read() + open("core/include/axis/dataplane.h").read()
+const = lambda name: int(re.search(rf"#define {name} (\d+)", code).group(1))
+for name, macro in [("HELLO", "AXIS_HS1_LEN"), ("RESP", "AXIS_HS2_LEN"), ("COOKIE", "AXIS_COOKIE_LEN"),
+                    ("CONF", "AXIS_HS3_LEN"), ("RESET", "AXIS_RESET_LEN")]:
+    row = re.search(rf"^\| \d \| {name} \| (\d+) \|", spec, re.MULTILINE)
+    if not row or int(row.group(1)) != const(macro):
+        errors.append(f"docs/spec/axis-e047.md: {name} length differs from {macro}")
+if f"Wire {const('AXIS_PROTOCOL_VERSION')}," not in spec:
+    errors.append("docs/spec/axis-e047.md: wire version differs from AXIS_PROTOCOL_VERSION")
+
 for e in errors:
     print(e, file=sys.stderr)
 sys.exit(1 if errors else 0)
