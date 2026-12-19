@@ -48,7 +48,7 @@ jobs:
           winget --version
           winget validate --manifest winget
           winget settings --enable LocalManifestFiles
-          winget install --manifest winget --source winget --scope user --disable-interactivity --accept-source-agreements
+          winget install --manifest winget --scope user --disable-interactivity --accept-source-agreements
           $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;" + [Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
           axis version
           if ((axis mesh | Out-String) -notmatch 'AXIS Mesh') { throw 'Missing Mesh companion' }
