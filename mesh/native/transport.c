@@ -1,8 +1,6 @@
 #include "transport.h"
-
-
+#include "../../core/tools/capacity.h"
 #include <signal.h>
-
 
 Member members[SLOTS];
 const Policy *network;
@@ -39,6 +37,7 @@ int same_ip(Addr *a, Addr *b) {
 int equal(Addr *a, Addr *b) { return same_ip(a, b) && *port(a) == *port(b); }
 // Each TCP stream carries length-prefixed AXIS packets. The core owns
 // handshake, key confirmation, replay windows, control frames and rekeying.
+static axis_load control_load; // All streams share the poll loop and its handshake budget.
 static const axis_endpoint path = {.len = 1, .b = {1}};
 static uint64_t ns(void) { return (uint64_t)now * 1000000; }
 static void packet(Stream *s, const uint8_t *data, size_t n) {
@@ -157,8 +156,8 @@ static int receive_packet(Stream *s, uint8_t *wire, size_t n) {
     axis_out out;
     if (type != AXIS_MSG_DATA) {
         int rc;
-        axis_dpeer *peer = axis_device_control(&s->dev, ns(), 0, wire, n, &path, &out, &rc);
-        if (rc != AXIS_HS_OK && rc != AXIS_HS_EREPLAY)
+        axis_dpeer *peer = service_control(&s->dev, &control_load, ns(), wire, n, &path, &out, &rc);
+        if (rc != AXIS_HS_OK && rc != AXIS_HS_EREPLAY && rc != AXIS_HS_ECOOKIE)
             return 0;
         if (peer && s->remote && peer != s->remote)
             return 0;
@@ -411,6 +410,7 @@ void run_mesh(const Policy *p, int local, char *priv, const SigningKey *key, con
         for (int i = 0; i < p->count; i++) unhex(members[i].key, p->nodes[i].key);
     slots = dynamic ? 1 + ((server || options.assist || options.share) ? CONNECTIONS : 0) : 0;
     if (dynamic) {
+        control_load = cookie_load();
         streams = calloc(slots, sizeof *streams);
         CHECK(streams, "cannot allocate AXIS queues");
         streams->peer = -1;

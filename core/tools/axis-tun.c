@@ -33,13 +33,12 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/uio.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "axis/allowedips.h"
 #include "conf.h"
 #include "axis/dataplane.h"
-#include "axis/device.h"
+#include "kmode_core.h"
 #include "axis/offload.h"
 #include "pipe.h"
 #include "prof.h"
@@ -79,11 +78,12 @@ typedef struct {
 #endif
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
-    int npeers, force_load, offload, gso, gro, dup;
+    int npeers, offload, gso, gro, dup;
     int L, C;            // lanes, crypto workers
     int tfq[MAXL], rs[MAXL], ss[MAXL]; // per lane: TUN queue, receiving socket, sending socket
     int us;              // handshakes, cookies, keepalives and lane 0 leave from here
-    uint64_t load_t0, load_n, load_limit, last_tick;
+    axis_load load;
+    uint64_t last_tick;
     char *host[TUN_PEERS]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
     uint64_t resolved_ns[TUN_PEERS], switches[TUN_PEERS];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
@@ -485,11 +485,7 @@ static void udp_send(tun_ctx *c, txjob *j, int s, const struct sockaddr_in6 *to,
 // keys and control (shared)
 // ---------------------------------------------------------------------------------------
 
-static uint64_t now_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_REALTIME, &t);
-    return (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec;
-}
+static uint64_t now_ns(void) { return clock_ns(CLOCK_REALTIME); }
 
 static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
     memset(e, 0, sizeof *e);
@@ -502,7 +498,6 @@ enum { STATUS_CLIENTS = 4 }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
 #include "status.h"
 #ifdef AXIS_MESH_ENGINE
-#include "kmode_core.h"
 #include "live.h"
 #endif
 
@@ -668,23 +663,13 @@ static axis_keypair *peer_tx(tun_ctx *c, int i, run_t *u) {
     return kp;
 }
 
-// "under load": handshake messages arrive faster than half of what this core can answer
-// (measured at start), or forced with -L
-static int under_load(tun_ctx *c, uint64_t now) {
-    if (now - c->load_t0 >= 1000000000ULL) c->load_t0 = now, c->load_n = 0;
-    return c->force_load || ++c->load_n > c->load_limit;
-}
-
-#include "capacity.h"
-
 static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in6 *from) {
     axis_endpoint e;
     ep_of(&e, from);
     axis_out o;
-    int rc;
     pthread_mutex_lock(&c->smu);
-    uint64_t now = now_ns();
-    axis_device_control(&c->dev, now, under_load(c, now), m, len, &e, &o, &rc);
+    int rc;
+    service_control(&c->dev, &c->load, now_ns(), m, len, &e, &o, &rc);
     pthread_mutex_unlock(&c->smu);
     if (m[0] == AXIS_MSG_COOKIE) ADD(c->ck_rx, rc == 0);
     else if (rc == AXIS_HS_ECOOKIE) ADD(c->ck_sent, 1);
@@ -991,7 +976,7 @@ static void *rx_source(void *arg) {
             uint32_t idx, x;
             if (t != AXIS_MSG_DATA || axis_peek_index(j->bufs[i].data, j->bufs[i].len, &idx)) {
                 j->st[i] = AXIS_EFORMAT;
-                if (t == AXIS_MSG_HELLO || t == AXIS_MSG_RESP || t == AXIS_MSG_CONF || t == AXIS_MSG_COOKIE || t == AXIS_MSG_RESET)
+                if (t > 0 && t != AXIS_MSG_DATA)
                     control_in(c, j->bufs[i].data, j->bufs[i].len, &j->from[j->src[i]]), j->st[i] = ST_CONTROL;
                 i++;
                 continue;
@@ -1041,7 +1026,7 @@ int main(int argc, char **argv) {
     static conf cf;
     const char *conff = NULL;
     char *routes[64];
-    int nr = 0, np, kernel_mode = -1, no_driver = 0;
+    int nr = 0, np, kernel_mode = -1, no_driver = 0, force_load = 0;
 #ifdef AXIS_MESH_ENGINE
     if (argc != 2 || strcmp(argv[1], "-R") || live_init(&cf) ||
         pthread_rwlock_init(&c.membership, NULL)) return 2;
@@ -1057,7 +1042,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     while ((opt = getopt(argc, argv, "f:LM:")) != -1) {
         if (opt == 'M') { if ((kernel_mode = data_path(optarg)) < 0) return 2; }
-        else if (opt == 'L') c.force_load = 1;
+        else if (opt == 'L') force_load = 1;
         else if (opt == 'f' && !conff) conff = optarg;
         else {
             fprintf(stderr, "AXIS: use a paired profile with -f. Raw key flags are disabled.\n");
@@ -1108,6 +1093,7 @@ restart:
         if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
+    if (!force_load) c.load = cookie_load();
     struct sigaction sa = {.sa_handler = on_sig};
     sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL);
 #if defined(__linux__) || defined(__APPLE__)
@@ -1147,7 +1133,6 @@ restart:
     c.L = c.L < 1 ? 1 : c.L > TUN_QUEUES ? TUN_QUEUES : c.L;
     c.C = cf.workers >= 0 ? cf.workers : u >= 2 ? (int)u : 0; // a hand-off needs >= 2 workers per saturated source (D007)
     if (c.C > 64) c.C = 64;
-    c.load_limit = handshake_capacity() / 2;
     int port = c.port = udp_open(&c, cf.port);
     char *ifn = c.ifn;
     tun_open(&c, ifn, sizeof c.ifn);
@@ -1158,7 +1143,7 @@ restart:
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s, userspace data path (%s)\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
-            (unsigned long long)c.load_limit, c.force_load ? " (forced)" : "", user_reason_name[cf.why]);
+            (unsigned long long)c.load.limit, force_load ? " (forced)" : "", user_reason_name[cf.why]);
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
         run_t u;
         axis_keypair *kp = peer_tx(&c, i, &u);

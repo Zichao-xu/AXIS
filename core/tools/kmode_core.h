@@ -9,8 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "axis/device.h"
-#include "axis/crypto.h"
+#include "capacity.h"
 #include "axis_kif.h"
 
 typedef struct km km;
@@ -21,6 +20,7 @@ struct km {
     km_cmd_fn cmd;
     void *tp;            // the transport's state
     axis_device *dev;
+    axis_load load;
     int npeers;
     char **aips;         // per peer: allowed IPs as configured ("a.b.c.d/n, ...")
     uint64_t *ptx, *prx; // per peer: bytes sent / received, for the status interface
@@ -124,7 +124,7 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
             axis_device_unknown(k->dev, idx, &from, now, &out);
         } else {
             int rc;
-            axis_device_control(k->dev, now, 0, e->data, e->len, &from, &out, &rc);
+            service_control(k->dev, &k->load, now, e->data, e->len, &from, &out, &rc);
         }
     } else { // FRAME, KEY_USED: authenticated by the kernel under local_index
         axis_keypair *kp = axis_device_rx(k->dev, e->local_index, now, &p);

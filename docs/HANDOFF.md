@@ -4,7 +4,7 @@ Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/) and [mesh/AUDIT.md](../mesh/AUDIT.md), history to git.
 The per-change log that used to live here ends at commit 107b7ee (`git show 107b7ee:docs/HANDOFF.md`).
 
-Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
+Updated 2026-12-20 · `exp/cookie-gate` from `main` at ee23b7a · latest prerelease v20.
 
 ## Now
 
@@ -13,7 +13,7 @@ Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** measured 1,687 protocol / 9,791 total / 615 iOS against limits 1,687 / 9,791 / 615 ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** prototype measures 1,687 protocol / 9,789 total / 611 iOS against limits 1,687 / 9,791 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
 ## Accepted on real devices
 
@@ -27,7 +27,7 @@ Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 ## Open, in order
 
 1. **Kernel exit in networks of three or more ([D016](kb/decisions/D016-no-silent-userspace.md)):** `kcore` now owns sources by longest match across peers and Mesh keeps the kernel path; host tests pass, real-device traffic through the exit is not yet verified. Remaining kernel gaps: IPv6, duplicate prefixes, limits, missing driver.
-2. **Cookie gate on kernel paths (owner decision):** `kmode_core.h` passes `under_load = 0`, so services on the Linux, macOS and Windows kernel paths never send COOKIE (spec §5). The load rule is written three times (`axis-tun.c`, `wintun_io.h`, `platform/ios/flow.c`) and missing in kernel mode since D011. Proposed: one load function in the core used by every service.
+2. **Cookie gate ([E056](kb/experiments/E056-cookie-gate.md), owner decision pending):** all services use one load rule on this branch. Linux kernel mode sent COOKIE after a simulated burst filled the measured window and carried traffic after retry. Unverified under sustained load, on macOS and Windows drivers, Wintun and iPhone. Main still passes zero in kernel mode.
 3. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
 4. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
 5. **E054 one-sided WAN setup failure:** still unexplained.
@@ -36,4 +36,4 @@ Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 
 ## Branches and worktrees
 
-All feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.
+`exp/cookie-gate` is an isolated experiment. Keep it unmerged until owner review. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.

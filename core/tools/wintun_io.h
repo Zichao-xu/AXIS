@@ -1,6 +1,5 @@
 // AXIS Core Windows fallback. Wintun supplies only the layer-3 interface.
 #include <wintun.h>
-#include "capacity.h"
 #include "axis/allowedips.h"
 
 static void udp_write(SOCKET s, const axis_endpoint *to, const uint8_t *data, size_t n) {
@@ -78,7 +77,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
         if (kp) axis_keypair_put(kp);
         udp_emit(&s, &out);
     }
-    uint64_t next = now_ns(), window = next, count = 0, limit = handshake_capacity() / 2;
+    uint64_t next = now_ns();
     int drain = 1;
     uint8_t wire[1500];
     for (;;) {
@@ -108,9 +107,8 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
                 from.len = len;
                 uint32_t idx;
                 if (axis_peek_index(wire, n, &idx)) {
-                    int result;
-                    if (now - window >= 1000000000ULL) window = now, count = 0;
-                    axis_device_control(dev, now, ++count > limit, wire, n, &from, &out, &result);
+                    int rc;
+                    service_control(dev, &k->load, now, wire, n, &from, &out, &rc);
                 } else {
                     axis_dpeer *p;
                     axis_keypair *kp = axis_device_rx(dev, idx, now, &p);

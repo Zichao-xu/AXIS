@@ -20,8 +20,13 @@ static void record(int kind, uint32_t ix, uint32_t src, uint16_t port, const voi
     if (len) memcpy(event.data, data, len);
 }
 
-static int command(km *service, int cmd, const void *body, int n, void *reply, int size) {
+static int command(km *service, int cmd, const void *body, int n, void *unused, int size) {
     CHECK(cmd == AXIS_KIF_SEND);
+    if (service->tp) {
+        axis_kif_send *reply = service->tp;
+        CHECK(n > 0 && (size_t)n <= sizeof *reply && !reply->len);
+        memcpy(reply, body, n);
+    }
     return 0;
 }
 
@@ -73,6 +78,72 @@ static void check(unsigned lane, int kind) {
     axis_device_free(&a);
     axis_device_free(&d);
 }
+
+// Host equivalent of one inbound raw datagram and its optional kernel SEND.
+static void raw(km *service, axis_kif_event *e, uint64_t now, int expected) {
+    axis_kif_send *reply = service->tp;
+    reply->len = 0;
+    km_event(service, e, now);
+    if (!expected) CHECK(!reply->len);
+    else {
+        CHECK(axis_msg_type(reply->data, reply->len) == expected);
+        CHECK(!memcmp(&reply->to, &e->from, sizeof e->from));
+    }
+}
+
+static void cookies(int challenge_conf) {
+    uint8_t seed[32] = {1}, remote[32] = {2}, pair[32] = {3};
+    axis_device d, a;
+    CHECK(!axis_device_init(&d, seed, 1) && !axis_device_init(&a, remote, 1));
+    axis_kif_event e = {.kind = AXIS_KIF_EV_RAW, .from = {.family = 4, .port = htons(1), .addr = {192,0,2,1}}};
+    axis_endpoint from;
+    km_ep_from(&from, &e.from);
+    axis_dpeer *sender = axis_device_add_peer(&a, d.id.pub, pair, &from);
+    axis_dpeer *peer = axis_device_add_peer(&d, a.id.pub, pair, NULL);
+    CHECK(sender && peer);
+    axis_kif_send reply;
+    km service = {.dev = &d, .cmd = command, .tp = &reply, .load = {.limit = 1}};
+    const uint64_t second = 1000000000ULL;
+    uint64_t now = second;
+    raw(&service, &e, now, 0); // malformed
+    e.len = AXIS_RESET_LEN;
+    e.data[0] = AXIS_MSG_RESET;
+    e.data[1] = AXIS_PROTOCOL_VERSION;
+    raw(&service, &e, now, 0);
+    CHECK(!service.load.count);
+    axis_out x;
+    int rc;
+    CHECK(!axis_device_tx(&a, sender, now, &x) && x.len == AXIS_HS1_LEN);
+    e.len = (uint32_t)x.len;
+    memcpy(e.data, x.msg, e.len);
+    raw(&service, &e, now, AXIS_MSG_RESP); // exactly at the limit
+    if (challenge_conf) {
+        axis_device_control(&a, now, 0, reply.data, reply.len, &from, &x, &rc);
+        CHECK(!rc && x.len == AXIS_HS3_LEN);
+        e.len = (uint32_t)x.len;
+        memcpy(e.data, x.msg, e.len);
+    }
+    now += second - 1;
+    raw(&service, &e, now, AXIS_MSG_COOKIE);
+    CHECK(!peer->cur && service.load.count == 2);
+    axis_device_control(&a, now, 0, reply.data, reply.len, &from, &x, &rc);
+    CHECK(!rc && x.len == e.len);
+    e.data[challenge_conf ? AXIS_HS3_MAC1 : AXIS_HS1_MAC1] ^= 1;
+    raw(&service, &e, now, 0); // no reply without admission
+    CHECK(!peer->cur && d.stat_cookies_sent == 1);
+    e.data[challenge_conf ? AXIS_HS3_MAC1 : AXIS_HS1_MAC1] ^= 1;
+    axis_kif_event retry = e;
+    memcpy(retry.data, x.msg, x.len);
+    raw(&service, &retry, now, challenge_conf ? AXIS_MSG_DATA : AXIS_MSG_RESP);
+    if (challenge_conf) CHECK(peer->cur && reply.len == AXIS_OVERHEAD);
+    else {
+        raw(&service, &e, now + 1, AXIS_MSG_RESP); // exact window boundary
+        CHECK(service.load.count == 1);
+    }
+    axis_device_free(&a);
+    axis_device_free(&d);
+}
+
 // Spec 8 on the kernel path: an inner source belongs to the peer with its longest prefix,
 // so an exit cannot use a member's address and a member cannot use the exit's.
 static void source(kc *k, axis_keypair *from, unsigned owner, uint32_t host, int deliver) {
@@ -117,5 +188,7 @@ int main(void) {
     (void)km_tick;
     for (int i = 0; i <= 3; i++) check(0, i);
     check(1, 0);
-    puts("roaming and source ownership: all passed");
+    cookies(0);
+    cookies(1);
+    puts("roaming, source ownership and cookies: all passed");
 }

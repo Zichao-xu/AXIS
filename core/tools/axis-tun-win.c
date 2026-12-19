@@ -18,7 +18,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "axis/device.h"
 #include "../../platform/windows/kmod/axis_ioctl.h"
 #include "conf.h"
 #include "kmode_core.h"
@@ -26,13 +25,7 @@
 
 static void name_of(const char *, char *, size_t);
 
-static uint64_t now_ns(void) {
-    static LARGE_INTEGER f;
-    LARGE_INTEGER t;
-    if (!f.QuadPart) QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&t);
-    return (uint64_t)((double)t.QuadPart * 1e9 / (double)f.QuadPart);
-}
+static uint64_t now_ns(void) { return clock_ns(CLOCK_MONOTONIC); }
 
 // ---- IOCTL transport of km->cmd: one overlapped handle, commands waited for ----
 typedef struct { HANDLE h; OVERLAPPED ev; axis_kif_event e; } km_nt;
@@ -174,7 +167,8 @@ restart:
         aips[i] = _strdup(pc->aips);
     }
     km_nt t = { 0 };
-    km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
+    km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .load = cookie_load(),
+             .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
     axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
     char name[128];
     name_of(path, name, sizeof name);
