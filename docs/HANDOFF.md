@@ -4,7 +4,7 @@ Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/) and [mesh/AUDIT.md](../mesh/AUDIT.md), history to git.
 The per-change log that used to live here ends at commit 107b7ee (`git show 107b7ee:docs/HANDOFF.md`).
 
-Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
+Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 
 ## Now
 
@@ -33,6 +33,7 @@ Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 5. **E054 one-sided WAN setup failure:** still unexplained.
 6. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
 7. **Stable release:** promotion stays manual; none yet.
+8. **One way to form a network ([D017](kb/decisions/D017-one-way-to-form-a-network.md)):** `axis create`, `invite`, `join` on managed format 7, unattended at boot. Not started. First steps: replace the Linux `ip` shell-outs with netlink to drop `ip-full`/`iproute2`, one service registration per OS, retry discovery resolution after boot.
 
 ## Branches and worktrees
 
