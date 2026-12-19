@@ -4,8 +4,7 @@
 // generic netlink (nl.c); the handshake stays there. Phase 1 limits: IPv4 inner and outer,
 // up to KC_PEERS peers, packets other than data are dropped.
 //
-// Send: each CPU seals on its own lane (cpu % AXIS_LANES), inline in ndo_start_xmit, so
-// senders share no counter and need no reorder queue (D006 lanes, D009).
+// Send: bulk traffic pipelines on a lane worker. Small packets may seal inline.
 // Receive: inline in the UDP encap hook, then GRO through gro_cells.
 #include <linux/module.h>
 #include <linux/netdevice.h>
@@ -159,22 +158,23 @@ done:
 static void lane_work(struct work_struct *w) {
     struct axis_txq *q = container_of(w, struct axis_txq, work);
     struct sk_buff *skb;
-    int budget = 16; // items per run with BH off (each up to 64 datagrams)
-    rcu_read_lock_bh();
-    while (budget-- && (skb = skb_dequeue(&q->q))) seal_send(q->ad, skb, q->lane);
-    rcu_read_unlock_bh();
+    int budget = 16; // limit batches per turn so other lanes get service
+    while (budget-- && (skb = skb_dequeue(&q->q))) {
+        rcu_read_lock_bh();
+        seal_send(q->ad, skb, q->lane);
+        rcu_read_unlock_bh();
+        cond_resched();
+    }
     if (!skb_queue_empty(&q->q)) queue_work(axis_wq, &q->work);
 }
 
-// Lane l works on online CPU l mod n, or the next one if that is the sender's own CPU, so the
-// lanes of different flows land on different CPUs. Moving a lane's work item between CPUs keeps
-// its order: a work item never runs on two CPUs at once and drains one queue.
+// Distribute lanes across the other CPUs without doubling the next CPU's share.
 static void lane_kick(struct axis_txq *q) {
     unsigned n = num_online_cpus(), self = smp_processor_id();
-    int cpu = cpumask_nth(q->lane % n, cpu_online_mask);
-    if (cpu == self && n > 1) cpu = cpumask_nth((q->lane + 1) % n, cpu_online_mask);
-    if (cpu >= nr_cpu_ids) cpu = self;
-    queue_work_on(cpu, axis_wq, &q->work);
+    unsigned slot = n > 1 ? (q->lane - 1) % (n - 1) : 0;
+    unsigned cpu = cpumask_nth(slot, cpu_online_mask);
+    if (cpu >= self && n > 1) cpu = cpumask_nth(slot + 1, cpu_online_mask);
+    queue_work_on(cpu < nr_cpu_ids ? cpu : self, axis_wq, &q->work);
 }
 
 // Segments of one GSO packet copied into one buffer, as the plaintext of one UDP GSO packet.
@@ -234,10 +234,10 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
         goto drop;
     pi = kc_peer_of(&ad->k, (u32)ip_hdr(skb)->daddr);
     if (pi < 0 || !kc_peer_ready(&ad->k, pi)) goto drop; // no key: the service starts a handshake (D011)
-    // one inner flow, one lane, on both ends: no reordering inside a flow, and the lanes'
-    // outer ports spread flows over the receiver's queues (D007)
+    // Outer ports spread flows over the receiver's queues (D007).
     // lanes 1..15: lane 0 is the service's, which seals its control frames there (D011)
-    lane = 1 + skb_get_hash(skb) % (AXIS_LANES - 1);
+    // TCP may replace the cached skb hash on retransmit. Keep one lane per flow.
+    lane = 1 + __skb_get_hash_symmetric(skb) % (AXIS_LANES - 1);
     q = &ad->txq[lane];
 
     if (!skb_is_gso(skb)) {
@@ -477,7 +477,7 @@ static int __init axis_init(void) {
         pr_err("axis: AEAD self-test failed (%s)\n", axis_aead_impl());
         return -ENODEV;
     }
-    axis_wq = alloc_workqueue("axis_tx", WQ_HIGHPRI | WQ_MEM_RECLAIM, 0);
+    axis_wq = alloc_workqueue("axis_tx", WQ_MEM_RECLAIM, 0);
     if (!axis_wq) return -ENOMEM;
     err = axis_nl_init();
     if (err) { destroy_workqueue(axis_wq); return err; }

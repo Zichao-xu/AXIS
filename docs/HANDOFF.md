@@ -15,7 +15,7 @@ Updated 2026-12-20 · `main` at ee23b7a, `d017-format7-only` under review · lat
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
 - **Size (principle 11):** measured 1,686 protocol / 9,859 total / 611 iOS against limits 1,687 / 9,860 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
-The [peer allocation change](kb/experiments/peer-alignment.md) is integrated on this branch (e7bc098). Linux ARM64 VM traffic and macOS tests passed. Keep the Linux lane candidate separate. [CPU controls](kb/experiments/linux-lane-affinity.md) reproduced observer starvation on both builds. Independent traffic still showed mixed tail latency and high retransmissions.
+The [peer allocation change](kb/experiments/peer-alignment.md) is integrated on this branch (e7bc098). Linux ARM64 VM traffic and macOS tests passed. Keep the Linux lane changes separate. [Affinity controls](kb/experiments/linux-lane-affinity.md) isolated reader starvation. The [pipeline experiment](kb/experiments/linux-lane-pipeline.md) balances lane targets but has not cleared throughput, latency and CPU on a quiet full-rate receiver. No release or merge.
 
 ## Accepted on real devices
 
