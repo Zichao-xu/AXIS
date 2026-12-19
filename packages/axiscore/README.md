@@ -39,7 +39,7 @@ go undetected. Set `DataPath = kernel` or `DataPath = userspace` under
 ## Platform requirements
 
 * Linux (glibc) and OpenWrt (musl) use the AXIS module built for the running
-  kernel or /dev/net/tun. Install iproute2 and enable TUN. The OpenWrt
+  kernel or /dev/net/tun. Enable TUN; no iproute2 is needed. The OpenWrt
   executable is static. The dynamic library needs musl.
 * macOS uses the Apple silicon AXIS kext when available, otherwise utun.
   Intel Macs use utun. The builds target macOS 12 or newer.
