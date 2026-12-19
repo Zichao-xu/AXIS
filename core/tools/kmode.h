@@ -157,7 +157,7 @@ static axis_kif_event *km_recv(km_tp *t) {
 // Runs axis-tun on the kernel data path. The device and its peers are set up already.
 static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int nr) {
     km_tp t;
-    km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
+    km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .load = c->load, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
     char *ifn = c->ifn;
     uint16_t lport = (uint16_t)(cf->port ? cf->port : 51820);
     int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);

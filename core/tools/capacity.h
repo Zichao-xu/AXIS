@@ -1,3 +1,13 @@
+#pragma once
+static uint64_t now_ns(void);
+
+// Cookie gate (spec 5) for every service and path: per device, over limit handshake msgs/s, or forced.
+typedef struct { uint64_t t0, n, limit; int force; } axis_load;
+static int under_load(axis_load *l, uint64_t now) {
+    if (now - l->t0 >= 1000000000ULL) l->t0 = now, l->n = 0;
+    return l->force || ++l->n > l->limit;
+}
+
 // handshake messages per second this core can answer: time the responder's two steps
 static uint64_t handshake_capacity(void) {
     axis_identity a = {0}, b = {0};

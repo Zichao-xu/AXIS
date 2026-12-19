@@ -174,7 +174,7 @@ restart:
         aips[i] = _strdup(pc->aips);
     }
     km_nt t = { 0 };
-    km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
+    km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .load = { .limit = handshake_capacity() / 2 }, .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
     axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
     char name[128];
     name_of(path, name, sizeof name);
