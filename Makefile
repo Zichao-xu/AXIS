@@ -17,6 +17,7 @@ mesh:
 	./mesh/package.sh
 test:
 	python3 docs/check.py
+	python3 core/tests/datapath.py
 	$(MAKE) -C core test
 	sh app/test.sh
 	cd mesh && python3 -m unittest discover -s tests
