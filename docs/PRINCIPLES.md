@@ -67,6 +67,7 @@ See [recovery comparisons](kb/experiments/E044-slack.md) and
 - iOS status transport (separate increment approved 2026-12-19). The 0.1.2 adapter measured 603. Replacing failed status messaging adds 112 net lines to 715, a 111-line increase over the first 604-line limit. Only iOS status code may use this increment.
 - iOS exit routing, DNS and core identification (approved 2026-12-19). Track 39 additional physical lines, capped at 754. The protocol and base limits stay unchanged.
 - iOS handover and packet queues (approved 2026-12-19). Seven more physical lines for the outer UDP guard, burst buffers and delivery accounting, capped at 761. Protocol and base limits are unchanged.
+- iOS single source (2026-12-19). The Flutter host bridge, export script and three registration lines (146 lines) moved to Xtrim, which owns the app. The provider and status transport stay in `platform/ios`. The limit drops to the measured 615. The removed allowance does not transfer.
 - Count comments and blank lines. Keep the authentication, failure handling and erasure steps explicit. Run `sh lab/privacy/e047-size.sh` before adoption. After adoption count the integrated tree directly against the same limits.
 - 性能机制（TSO/GRO 卸载、多核流水线）不算协议，但也要守预算：它们存在的理由是实测收益（E011：卸载约 2.4 倍；D007：单流约 +35%），收益消失就删。
 

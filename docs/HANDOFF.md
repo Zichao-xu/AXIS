@@ -1,5 +1,25 @@
 # AXIS handoff
 
+## iOS single source · ios-single-source · 2026-12-19
+
+The Flutter app existed twice, in AXIS `app/gui` and Xtrim
+`platforms/ios`, and had started to drift. Xtrim now owns the app, host
+bridge, signing, export and iPhone CI. AXIS keeps the provider
+(`AxisTunnel.m`), status transport (`AxisStatus.h`) and their tests in
+[`platform/ios`](../platform/ios/README.md). The AXIS release no longer
+builds an IPA. No published release contained one.
+
+Principle 11: iOS 615, down from 761. The 146 lines that moved to Xtrim
+are App code; the cap drops with them and nothing transfers. Protocol 1687
+and base 9783 unchanged. No source changed except two test include paths.
+
+Verified the status and provider tests from the new location, and a full
+Xtrim analyze, nine widget tests, release build and export against this
+tree staged as `vendor/axis`. The provider compiled from the AXIS path.
+Xtrim pins this revision in `vendor/fetch-axis.sh`.
+Not rerun: the Linux traffic harness (no adapter source changed) and
+device installation.
+
 ## Automatic hostnames · codex/native-c-client · 2026-12-19
 
 Removed the manual name command. Format 7 now negotiates live hostname
@@ -155,7 +175,7 @@ passed nested signing checks. The initial 0.1.0 ZIP passed extraction and byte
 comparison against its original IPA.
 
 
-[Build and device procedure](../app/gui/README.md). Local changes on
+[Build and device procedure](https://github.com/Zichao-xu/Xtrim/blob/main/platforms/ios/README.md). Local changes on
 765d37c, no release. Replaced the Flutter fixtures with provider state.
 The extension embeds AXIS and native Mesh. It accepts a private invitation,
 persists one verified format 7 membership and routes only signed IPv4

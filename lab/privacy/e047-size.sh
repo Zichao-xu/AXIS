@@ -23,11 +23,8 @@ total=$((core+shared+adapters))
 ios_rng=0
 if grep -q SecRandomCopyBytes core/src/pq.c; then ios_rng=5; fi
 base=$((total-ios_rng))
-host=app/gui/ios
-bridge=$(grep -h -E 'AxisRegister|#import <Flutter/Flutter.h>' "$host/Runner/AppDelegate.swift" \
-    "$host/Runner/Runner-Bridging-Header.h" | awk 'END {print NR}')
-native=$(lines "$host/Runner/AxisBridge.m" "$host/Tunnel/AxisTunnel.m" "$host/Tunnel/AxisStatus.h" "$host/export.sh")
-ios=$((ios_rng+bridge+native+$(sources platform/ios)))
+# The Network Extension provider and its status transport are Objective-C.
+ios=$((ios_rng+$(sources platform/ios)+$(lines platform/ios/AxisTunnel.m)))
 printf 'E047 protocol=%d core=%d kernel=%d platforms=%d base=%d ios=%d total=%d\n' \
     "$count" "$core" "$shared" "$adapters" "$base" "$ios" "$((base+ios))"
-test "$count" -le 1687 && test "$base" -le 9786 && test "$ios" -le 761
+test "$count" -le 1687 && test "$base" -le 9786 && test "$ios" -le 615
