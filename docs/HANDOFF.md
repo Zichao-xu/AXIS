@@ -4,7 +4,7 @@ Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/) and [mesh/AUDIT.md](../mesh/AUDIT.md), history to git.
 The per-change log that used to live here ends at commit 107b7ee (`git show 107b7ee:docs/HANDOFF.md`).
 
-Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
+Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 
 ## Now
 
@@ -13,7 +13,7 @@ Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** measured 1,687 protocol / 9,794 total / 615 iOS against limits 1,687 / 9,791 / 615; the cookie gate on kernel paths needs +3 (owner decision) ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** measured 1,687 protocol / 9,863 total / 615 iOS against limits 1,687 / 9,860 / 615; the cookie gate on kernel paths needs +3 (owner decision) ([D014](kb/decisions/D014-size-budget.md)).
 
 ## Accepted on real devices
 
@@ -32,8 +32,9 @@ Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 4. **E054 one-sided WAN setup failure:** still unexplained.
 5. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
 6. **Stable release:** promotion stays manual; none yet.
-7. **Stale test:** `core/tests/hybrid.sh` calls `axis pq-import`, which the C client no longer has. Port it to `axis pair` and `peer add`.
+7. **One way to form a network ([D017](kb/decisions/D017-one-way-to-form-a-network.md)):** on branch `d017-one-way`. `axis create`, `invite`, `join` enroll and install one boot service named `axis` (systemd, OpenWrt procd, launchd, Windows service via `sc.exe`); `accept` only enrolls. Linux host state goes through netlink (`core/tools/rtnl.h`), so no `ip` command or iproute2/ip-full package dependency remains; dependency-free packages are valid only for releases built from this branch. Discovery names that fail at boot resolve again on a thread. Windows homes move to `%ProgramData%\AXIS-Mesh` (SYSTEM and Administrators). Verified on a lab host in systemd containers without `ip`: create, invite, join, traffic, restart recovery, both ends on the kernel path, discovery retry. Mesh lab on the lab host: `interop.py`, `three.py --managed/--managed-v6`, `wan.py --invite-nat/--invite-remap/--invite-hints` pass. No compatibility layers (owner): `axis mesh up/join` aliases and the per-user Windows home are gone. Not yet run: macOS and Windows on devices, OpenWrt hardware, the package check scripts (no nfpm/apk tools here). Next: give format 7 desktop exits and gateway subnet routes, then remove formats 4–6, the hub, LAN groups, direct maps and `link`. Open in D017: public discovery consent.
+8. **Stale test:** `core/tests/hybrid.sh` calls `axis pq-import`, which the C client no longer has. Port it to `axis pair` and `peer add`.
 
 ## Branches and worktrees
 
-All feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.
+`d017-one-way` holds D017 and the netlink change, not yet merged. Other feature work is merged to `main`. Unmerged and stale: `codex/pq-auth` (18 commits, 2026-12-17), `codex/custhub-axis-pilot` (3), `bench` (1). Worktrees for `conf`, `kmod` and `winkm` hold no unmerged commits and can be removed.

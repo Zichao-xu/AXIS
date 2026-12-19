@@ -106,6 +106,7 @@ typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to, dup; 
 #include <linux/if.h>
 #include <linux/if_tun.h>
 #include <netinet/udp.h>
+#include "rtnl.h"
 #ifndef UDP_SEGMENT
 #define UDP_SEGMENT 103
 #endif
@@ -182,12 +183,6 @@ static int wait_in(int fd, int ms) {
     return r > 0;
 }
 
-static int run(const char *cmd) {
-    int rc = system(cmd);
-    if (rc != 0) fprintf(stderr, "axis-tun: command failed (%d): %s\n", rc, cmd);
-    return rc;
-}
-
 // one dual-stack socket family for everything: IPv4 peers appear as ::ffff:a.b.c.d, so an
 // endpoint is always a sockaddr_in6 (28 bytes = AXIS_ENDPOINT_MAX)
 static int udp6_socket(tun_ctx *c) {
@@ -225,24 +220,20 @@ static void tun_open(tun_ctx *c, char *name, size_t nlen) {
     snprintf(name, nlen, "%s", ifr.ifr_name);
 }
 
-// (2) interface
-// wg-quick's way: an address with its prefix on the interface, no peer address; then link up
+// (2) interface, through rtnetlink (rtnl.h): addresses, then link up, then routes
 static void configure_addr(const char *ifn, const char *a) {
-    char cmd[256];
-    snprintf(cmd, sizeof cmd, "ip address add %s dev %s", a, ifn);
-    if (run(cmd)) exit(1);
+    int err = rt_set(RTM_NEWADDR, if_nametoindex(ifn), a, NULL);
+    if (err) fprintf(stderr, "axis-tun: address %s on %s: %s\n", a, ifn, strerror(-err)), exit(1);
 }
 
 static void link_up(const char *ifn) {
-    char cmd[128];
-    snprintf(cmd, sizeof cmd, "ip link set %s mtu %d up", ifn, MTU);
-    if (run(cmd)) exit(1);
+    int err = rt_link_set(RTM_NEWLINK, if_nametoindex(ifn), MTU);
+    if (err) fprintf(stderr, "axis-tun: %s up: %s\n", ifn, strerror(-err)), exit(1);
 }
 
 static void route_add(const char *ifn, const char *prefix) {
-    char cmd[256];
-    snprintf(cmd, sizeof cmd, "ip route add %s dev %s 2>/dev/null", prefix, ifn);
-    if (system(cmd)) fprintf(stderr, "axis-tun: route %s not added (exists?)\n", prefix);
+    int err = rt_set(RTM_NEWROUTE, if_nametoindex(ifn), prefix, NULL);
+    if (err) fprintf(stderr, "axis-tun: route %s not added: %s\n", prefix, strerror(-err));
 }
 
 // (3) sockets: a SO_REUSEPORT group on the listening port, one socket per lane; a classic BPF
@@ -394,6 +385,12 @@ retry:;
     }
 }
 #else // macOS
+static int run(const char *cmd) {
+    int rc = system(cmd);
+    if (rc != 0) fprintf(stderr, "axis-tun: command failed (%d): %s\n", rc, cmd);
+    return rc;
+}
+
 #define UTUN_AF 4 // utun prepends a 4-byte address family to every packet
 
 static void tun_open(tun_ctx *c, char *name, size_t nlen) {
