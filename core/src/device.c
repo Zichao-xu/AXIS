@@ -345,15 +345,21 @@ static void confirm(axis_slot *s, const axis_endpoint *to, axis_out *out) {
 
 int axis_device_init(axis_device *d, const uint8_t priv[32], size_t max_peers) {
     memset(d, 0, sizeof *d);
+    if (max_peers > SIZE_MAX / sizeof *d->peers) return -1;
     if (axis_identity_init(&d->id, priv)) return -1;
     axis_hmac(d->reset_key, d->id.priv, 32, (const uint8_t *)"AXIS reset token", 16, NULL, 0); // node seed
     d->maxpeers = max_peers;
-    d->peers = calloc(max_peers ? max_peers : 1, sizeof *d->peers);
     size_t need = (max_peers + 1) * (AXIS_PEER_SLOTS + 1) * 2, cap = 64;
     while (cap < need) cap <<= 1;
     d->index_cap = cap;
-    d->index = calloc(cap, sizeof *d->index);
-    return d->peers && d->index ? 0 : -1;
+    // One zeroed block with room to align the peer array after the index.
+    size_t mask = _Alignof(axis_dpeer) - 1, prefix = cap * sizeof *d->index + mask;
+    size_t bytes = max_peers * sizeof *d->peers;
+    if (bytes > SIZE_MAX - prefix) return -1;
+    d->index = calloc(1, prefix + bytes);
+    if (!d->index) return -1;
+    d->peers = (axis_dpeer *)(((uintptr_t)d->index + prefix) & ~(uintptr_t)mask);
+    return 0;
 }
 
 int axis_device_remove_peer(axis_device *d, size_t i) {
@@ -368,7 +374,7 @@ int axis_device_remove_peer(axis_device *d, size_t i) {
 }
 
 void axis_device_free(axis_device *d) {
-    if (d->peers) axis_wipe(d->peers, d->maxpeers * sizeof *d->peers), free(d->peers);
+    if (d->peers) axis_wipe(d->peers, d->maxpeers * sizeof *d->peers);
     free(d->index);
     axis_wipe(d, sizeof *d);
 }
@@ -402,8 +408,6 @@ axis_dpeer *axis_device_configure(axis_device *d, const uint8_t pub[32], const u
     return p;
 }
 
-static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-
 axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, const uint8_t *msg, size_t len,
                                 const axis_endpoint *from, axis_out *out, int *rc) {
     out->len = 0;
@@ -427,7 +431,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         return NULL;
     }
     if (t == AXIS_MSG_RESP) { // initiator: msg3 and the new keys (unconfirmed)
-        axis_index_entry *e = ix_find(d, le32(msg + 8));
+        axis_index_entry *e = ix_find(d, axis_get32(msg + 8));
         if (!e || e->kind != IX_PENDING) return *rc = AXIS_HS_ESTATE, NULL;
         axis_dpeer *p = e->ptr;
         axis_session_keys k;
@@ -484,7 +488,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         return p;
     }
     if (t == AXIS_MSG_RESET) { // the peer lost the session we address with this index (D008)
-        uint32_t idx = le32(msg + 4);
+        uint32_t idx = axis_get32(msg + 4);
         for (size_t i = 0; i < d->npeers; i++) {
             axis_dpeer *p = &d->peers[i];
             for (int k = 0; k < AXIS_PEER_SLOTS; k++) {
@@ -504,7 +508,7 @@ axis_dpeer *axis_device_control(axis_device *d, uint64_t now, int under_load, co
         return *rc = AXIS_HS_ESTATE, NULL;
     }
     if (t == AXIS_MSG_COOKIE) { // pair-confirmed cookie updates only our next mac2
-        axis_index_entry *e = ix_find(d, le32(msg + 4));
+        axis_index_entry *e = ix_find(d, axis_get32(msg + 4));
         if (!e) return *rc = AXIS_HS_ESTATE, NULL;
         axis_dpeer *p = e->kind == IX_PENDING ? (axis_dpeer *)e->ptr : e->kind == IX_SLOT ? ((axis_slot *)e->ptr)->peer : NULL;
         if (!p || (e->kind == IX_SLOT && !(p->conf_pending && p->next == e->ptr))) return *rc = AXIS_HS_ESTATE, NULL;
