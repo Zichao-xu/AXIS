@@ -1,6 +1,6 @@
 # D014 — Size budget under principle 11
 
-Status: each row approved by the owner on the date shown. [Principle 11](../../PRINCIPLES.md) states only the current limits; this file holds how they were reached.
+Status: each row approved by the owner on the date shown. This ledger is the only place the limits of [principle 11](../../PRINCIPLES.md) are written: the current limit is the last entry in each column. `lab/privacy/e047-size.sh` reads them from here.
 
 ## Counting
 

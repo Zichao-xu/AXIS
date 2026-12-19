@@ -60,7 +60,7 @@ See [recovery comparisons](kb/experiments/E044-slack.md) and
 - 判据：常数表里没有说不出来源的数。
 
 **11. 小到能被审完。** 协议本身两小时读完；连同密码学胶水、平台和性能机制，一天读完。
-- Current limits: **1,687** protocol lines and **9,863** total; the iOS adapter separately **615**. Mesh is counted separately. Count with `sh lab/privacy/e047-size.sh`; the counting rules and every approved allowance are in [D014](kb/decisions/D014-size-budget.md). An allowance applies only to its own work and does not transfer. Moving or compressing code to meet a limit is not a reduction.
+- Limits for protocol lines, total and the iOS adapter: the last entry of each column in the [D014](kb/decisions/D014-size-budget.md) ledger, which also holds the counting rules and every approved allowance. Mesh is counted separately. `make test` checks them with `sh lab/privacy/e047-size.sh`. An allowance applies only to its own work and does not transfer. Moving or compressing code to meet a limit is not a reduction.
 - 性能机制（TSO/GRO 卸载、多核流水线）不算协议，但也要守预算：它们存在的理由是实测收益（E011：卸载约 2.4 倍；D007：单流约 +35%），收益消失就删。
 
 ## AXIS 不是什么
