@@ -10,7 +10,7 @@ Linux, macOS and Windows share one native C Mesh client. All six ZIPs include si
 
 [Connect members](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) with `axis connect`. A consenting member can offer `--share-relay`. Use `--via-member MEMBER_IP` to select it. No public relay is selected automatically. Direct groups can reload a signed roster with `--watch` and SIGHUP or Windows Ctrl+Break.
 
-Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Clients with overlapping peer routes use userspace. A cold handshake can cost the first packet. Existing signed formats 4 and 5 and E047 are unchanged.
+Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Existing signed formats 4 and 5 and E047 are unchanged.
 
 AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
 
