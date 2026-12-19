@@ -1,6 +1,6 @@
 # D017 — One way to form a network
 
-Status: accepted by the owner (2026-12-20). First step done: Linux host state through netlink, no iproute2 (size allowance in [D014](D014-size-budget.md)).
+Status: accepted by the owner (2026-12-20). Implemented on branch `d017-one-way`; accepted on Linux in lab containers, not yet on macOS, Windows or OpenWrt devices. The netlink change has a size allowance in [D014](D014-size-budget.md).
 
 ## Decision
 
