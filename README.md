@@ -6,7 +6,7 @@ AXIS is an experimental IP tunnel with fully post-quantum public-key cryptograph
 - **Pairing** — ML-KEM-768 protects the unique secret shared by each pair of devices.
 - **Sessions** — Each handshake uses fresh ML-KEM-768 keys and authenticates the exchange with the pair secret. AES-256-GCM encrypts traffic.
 
-[Pair two devices](app/README.md#manage-a-local-profile) or [create a Mesh network](mesh/native/README.md#create-a-group). Verify identity fingerprints independently. Pairing and handshakes both rely on ML-KEM-768. There is no classical fallback.
+[Pair two devices](app/README.md#manage-a-local-profile) or [create a Mesh network](app/README.md#form-a-network). Verify identity fingerprints independently. Pairing and handshakes both rely on ML-KEM-768. There is no classical fallback.
 
 **The connection is the invariant. Machines and paths are variables.**
 
@@ -28,7 +28,7 @@ axis up -f FILE       # Start a foreground tunnel.
 
 [Linux packages](packages/README.md), including OpenWrt, are built automatically on main code changes and release tags. Add the [signed package repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
 
-On Linux, macOS and Windows, use [axis connect](mesh/native/README.md#connect-members) for Mesh. Keep the full ZIP contents together. Run `axis mesh` for commands or press **m**
+On Linux, macOS and Windows, use [axis create, invite and join](app/README.md#form-a-network) for Mesh. Keep the full ZIP contents together. Run `axis mesh` for commands or press **m**
 then **M** in the dashboard. For a minimal Linux installation,
 the native Mesh archive also works without the terminal application.
 
