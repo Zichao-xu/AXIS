@@ -13,7 +13,7 @@ Updated 2026-12-20 · `exp/cookie-gate` from `main` at ee23b7a · latest prerele
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** prototype measures 1,687 protocol / 9,791 total / 611 iOS against limits 1,687 / 9,791 / 615 ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** prototype measures 1,687 protocol / 9,790 total / 611 iOS against limits 1,687 / 9,791 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
 ## Accepted on real devices
 
@@ -27,7 +27,7 @@ Updated 2026-12-20 · `exp/cookie-gate` from `main` at ee23b7a · latest prerele
 ## Open, in order
 
 1. **Kernel exit in networks of three or more ([D016](kb/decisions/D016-no-silent-userspace.md)):** `kcore` now owns sources by longest match across peers and Mesh keeps the kernel path; host tests pass, real-device traffic through the exit is not yet verified. Remaining kernel gaps: IPv6, duplicate prefixes, limits, missing driver.
-2. **Cookie gate ([E056](kb/experiments/E056-cookie-gate.md), owner decision pending):** all services use one load rule on this branch. Linux kernel mode sent COOKIE after a simulated burst filled the measured window and carried traffic after retry. Closing a pipe wakes the Unix status thread on exit. Five paired Linux switches cut the median receive gap from 128 to 44 ms and median loss from 23 to 8 probes each way. Three pairs timed to reproduce long waits went from 530 to 36–40 ms. Unverified under sustained load, on macOS and Windows drivers, Wintun and iPhone. Main still passes zero in kernel mode.
+2. **Cookie gate ([E056](kb/experiments/E056-cookie-gate.md), owner decision pending):** all services use one load rule on this branch. Linux kernel mode sent COOKIE after a simulated burst filled the measured window and carried traffic after retry. Unix shutdown wakes the status listener. Linux removal now prompts an immediate peer check over the existing channel. In five normal pairs, median detection fell from 14.9 to 8.1 ms and total loss from 50 to 33 each way. Median receive gap stayed near 24 ms. Unverified under sustained load, on macOS and Windows drivers, Wintun and iPhone. Main still passes zero in kernel mode.
 3. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
 4. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
 5. **E054 one-sided WAN setup failure:** still unexplained.

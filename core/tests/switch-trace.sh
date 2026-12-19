@@ -11,11 +11,15 @@ mkdir "$t"
 trap 'echo 0 >"$t/tracing_on"; rmdir "$t"' EXIT
 echo 0 >"$t/tracing_on"
 echo mono >"$t/trace_clock"
+if [[ -n ${AXIS_SWITCH_EVENTS:-} ]]; then
+    echo 'axis_uninit axis_nl_event' >"$t/set_ftrace_filter"
+    echo function >"$t/current_tracer"
+fi
 event() {
     echo "$2" >"$t/events/$1/filter"
     echo 1 >"$t/events/$1/enable"
 }
-for sys in enter_sendto exit_sendto exit_recvfrom enter_close exit_close enter_futex exit_futex enter_openat \
+for sys in enter_sendto exit_sendto enter_recvfrom exit_recvfrom enter_close exit_close enter_futex exit_futex enter_openat \
            enter_ioctl exit_ioctl enter_bind exit_bind enter_clone3 enter_wait4 exit_wait4; do
     event syscalls/sys_"$sys" "common_pid == $pid"
 done
@@ -48,4 +52,9 @@ cat "$t/trace" >"$AXIS_SWITCH_TRACE"
 if [[ -z ${AXIS_SWITCH_WAKE:-} ]]; then
     awk '/sys_ppoll ->/ { result = $NF } END { exit result != "0x1" }' "$AXIS_SWITCH_TRACE" ||
         { echo "Final status poll did not report one ready descriptor" >&2; exit 1; }
+fi
+# A tick may win the race. Check emission independently of which path detected loss.
+if [[ ${AXIS_SWITCH_EVENTS:-} == check ]]; then
+    grep -q 'axis_nl_event <-axis_uninit' "$AXIS_SWITCH_TRACE" ||
+        { echo "Missing removal notification from axis_uninit" >&2; exit 1; }
 fi

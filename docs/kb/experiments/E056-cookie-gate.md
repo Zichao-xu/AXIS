@@ -16,8 +16,10 @@ Its three userspace counters also disagreed about malformed input.
 [capacity.h](../../../core/tools/capacity.h) now supplies the only service
 call to `axis_device_control`. Unix TUN, Wintun, iOS and the Linux, macOS
 and Windows kernel services all use it. Drivers still forward raw control
-messages to the service and send its replies. No driver, KIF, wire, vector
-or device API change.
+messages to the service and send its replies. The gate itself leaves the driver,
+KIF, wire, vectors and device API unchanged. The separate
+[Linux removal experiment](#linux-interface-removal-notification) adds
+a local driver event.
 
 - Start with the existing best of five timings of the two responder steps.
   Two messages per handshake give a half-capacity threshold of
@@ -45,13 +47,13 @@ inside the main budget and the iOS adapter separately.
 | Physical lines | Base | Added | Removed | Net | Prototype | Limit |
 |---|---:|---:|---:|---:|---:|---:|
 | Protocol | 1,687 | 0 | 0 | 0 | 1,687 | 1,687 |
-| Main budget | 9,791 | 67 | 67 | 0 | 9,791 | 9,791 |
+| Main budget | 9,791 | 78 | 79 | −1 | 9,790 | 9,791 |
 | iOS | 615 | 8 | 12 | −4 | 611 | 615 |
-| Main plus iOS | 10,406 | 75 | 79 | −4 | 10,402 | separate limits |
+| Main plus iOS | 10,406 | 86 | 91 | −5 | 10,401 | separate limits |
 
 Mesh adds 5 and removes 5 lines. Production code across all three groups
-adds 80 and removes 84. Outside the budget, the host regression adds 75
-and removes 2 lines. The Linux switch test, probe and optional tracing add 213 and
+adds 91 and removes 96. Outside the budget, the host regression adds 75
+and removes 2 lines. The Linux switch test, probe and optional tracing add 222 and
 remove 7. No allowance changed.
 
 ## Host and build checks
@@ -344,8 +346,9 @@ minimum request check. Longer Mesh operations still wait for completion.
 | Main | 9,789 | 9,791 | 9,791 |
 | iOS | 611 | 611 | 615 |
 
-Only `core/tools/axis-tun.c` changed in production (+12/−10). The main
-budget is full. No change to the driver, load gate or exit reason.
+At `646c0d5` only `core/tools/axis-tun.c` changed in production
+(+12/−10). That step filled the main budget and left the driver,
+load gate and exit reason unchanged.
 
 ### Paired Linux measurements
 
@@ -416,3 +419,137 @@ exercised each listener 100 times each at immediate shutdown, idle poll
 and partial request. All 600 woke without a timeout and released the
 listener and both pipe descriptors. No macOS driver switch or live Mesh
 transition was tested. Windows and iOS use separate status code.
+
+## Linux interface removal notification
+
+The [driver](../../../platform/linux/kmod/main.c) now sends
+`AXIS_KIF_EV_REMOVED` from `axis_uninit` after releasing UDP. It uses
+the existing [unicast event socket](../../../platform/linux/kmod/nl.c)
+registered by SET_DEV. This adds one local KIF event kind with zero
+index and no payload. KIF 247 layouts and existing values stay intact.
+No new socket, thread, network message or polling interval.
+
+The [Unix service](../../../core/tools/kmode.h) treats the event as a
+hint. It brings the next tick forward to verify the interface with
+GET_PEER. The existing failure path still controls the switch and
+reports `no-driver`. A missed notification leaves the 100 ms tick in
+place. Event handling and a due tick now share a single lock acquisition.
+The wakeup pipe and 500 ms status timeout are identical in both builds.
+
+| D014 physical lines | Before (`646c0d5`) | After | Limit |
+|---|---:|---:|---:|
+| Protocol | 1,687 | 1,687 | 1,687 |
+| Main | 9,791 | 9,790 | 9,791 |
+| iOS | 611 | 611 | 615 |
+
+Production changes total +11/−12 including the event name in
+`axis-kctl`. No budget exception.
+
+### Timing method
+
+Build the service and matching module for each revision. Use the same
+current test scripts for both in the Linux arm64 guest. Alternate which
+revision runs first across five normal pairs. Delay probe launch by
+half a tick (`AXIS_SWITCH_DELAY=.050`) for two offset pairs. Also run
+one pair without tracing and cross the two service and module versions.
+Keep both UDP streams running through deletion. Use the same probe
+interval, loss accounting and recovery checks as the wakeup experiment.
+
+```sh
+sudo env AXIS_SWITCH_TRACE=/tmp/switch.trace AXIS_SWITCH_EVENTS=1 \
+  bash core/tests/hybrid.sh core/build/axis-tun platform/linux/kmod/build/axis.ko
+```
+
+The guest needs function tracing for `axis_uninit` and `axis_nl_event`.
+Use `AXIS_SWITCH_EVENTS=check` with the new driver to require the
+notification call. A periodic check may already be in flight when it
+fires. The trace distinguishes emission, receipt and confirmed failure.
+
+- `uninit` marks entry to device teardown and `notify` the call to
+  `axis_nl_event` from that function. `event_rx` is the 56-byte receive
+  on the event socket. The next 40-byte GET_PEER starts at `query`.
+  Its 60-byte error reply marks `detected`. A query can block behind
+  teardown. Only attribute a query to the event if receipt preceded it
+  and the regular tick was still in the future.
+- These times are offsets in milliseconds from the deletion trigger.
+  `check_interval_ms` measures spacing from the preceding query. Blank
+  fields mean the event was absent, unobserved or tracing was off.
+  The gap runs from the last good receive to the first after loss.
+
+### Five normal pairs
+
+**Notification shortened detection, with little change in the median
+receive gap.** The two streams each lost 50 → 33 out of 9,000 probes
+per version (34% fewer). Most of that difference came from the first
+pair. Median loss stayed at four each way. The baseline is a fresh
+run of `646c0d5`. Its earlier 44 ms median came from a different sample.
+
+| Median per normal switch (ms) | Before | After |
+|---|---:|---:|
+| Trigger to driver teardown | 2.041 | 4.043 |
+| Teardown entry to confirmed failure | 13.361 | 3.387 |
+| **Trigger to confirmed failure** | **14.879** | **8.148** |
+| Of which GET_PEER | 0.023 | 0.277 |
+| Stop status service | 0.247 | 0.162 |
+| Close kernel path | 2.945 | 4.550 |
+| Reload through UDP bind | 1.346 | 1.433 |
+| Create TUN | 0.287 | 0.271 |
+| Configure through HELLO | 4.473 | 6.102 |
+| Handshake | 0.479 | 1.006 |
+| Confirmation to A → B receive | 1.601 | 4.106 |
+| **A → B gap** | **24.295** | **24.528** |
+| **B → A gap** | **24.307** | **24.554** |
+
+These independent medians do not add up. All five revised runs received
+the notification before starting the failed query. Median notification
+to receipt was 0.066 ms and receipt to query was 0.004 ms. The last
+two queries were 15.2–99.0 ms apart. Regular checks remain 100 ms apart.
+
+- In pair 1 the old service waited almost a full tick. Detection went
+  from 100.451 to 11.038 ms and the A → B gap from 114.519 to 28.735 ms.
+  In pair 2 the old tick was already due within 6 ms. It lost two
+  probes each way and the new service lost three.
+- In pair 3 detection from teardown entry improved from 55.396 to
+  20.895 ms. The revised query alone took 12.794 ms. Closing the old
+  path, configuring TUN and handshaking then took 18.098, 28.067 and
+  12.649 ms respectively. The A → B gap grew from 95.406 to 100.512 ms.
+  The trace measures elapsed time. It cannot assign all variation to
+  the host scheduler or the change.
+
+### Other timings and compatibility
+
+The offset pairs also received the event before the failed check.
+Pair 1 lost three each way on both builds with gaps near 19 ms.
+The baseline query started before teardown entry and spent 6.779 ms
+in Netlink. Pair 2 went from three missing to two each way and from
+19 to 14 ms. A half-tick launch delay does not fix the tick phase.
+
+With tracing off, the gaps fell from 109.144 / 109.177 ms to
+19.528 / 19.600 ms and each stream lost 21 → 3 probes. Across all
+eight pairs the median gaps were 24.27 → 19.43 ms A → B and
+24.27 → 19.54 ms B → A. Each stream lost 77 → 41 out of 14,400
+attempts per version. Five pairs had shorter gaps and three longer.
+Four lost fewer packets, three tied and one lost more. The first normal
+pair and the untraced pair account for 35 of the 36 fewer losses per
+stream. This sample supports faster response early in a tick cycle.
+It does not establish a consistent reduction in typical downtime.
+
+- New service with the previous driver received no removal event. The
+  next periodic query confirmed failure at +51.777 ms. Each direction
+  lost 11 with a 59.1 ms gap.
+- Previous service with the new driver read the event at +7.625 ms
+  and issued the query 57.169 ms later. Each direction lost 14 with a
+  74.1 ms gap. Both mixed pairs recovered. Only the matched new builds
+  took advantage of the hint.
+- In a separate namespace, `axis-kctl` received no removal event on
+  down/up or deletion of another interface. Deleting the subscribed
+  interface yielded exactly one `removed` event. Linux status tests
+  passed for kernel and userspace paths. macOS arm64 standalone and
+  Mesh builds passed. No macOS switch, live Mesh switch or physical
+  Linux device was tested. Only Linux emits this event.
+
+The final run with the emission assertion enabled lost two each way
+and showed 14.064 / 14.076 ms gaps. [All 19 runs](data/E056-events.csv)
+recovered both directions and passed 570/570 measured pings. The two
+mixed builds and the final assertion run are excluded from paired
+statistics. Host `make test` and Linux arm64 `test_roam` passed.

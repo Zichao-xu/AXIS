@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[2], "listen")) {
         axis_kif_dev d = { .port = 0, .version = AXIS_KIF_VERSION };
         if ((err = cmd(ifi, AXIS_KIF_SET_DEV, &d, sizeof d, &r))) goto out;
-        static const char *kind[] = { "?", "raw", "frame", "key_used" };
+        static const char *kind[] = { "?", "raw", "frame", "key_used", "removed" };
         for (;;) {
             if (recv(fd, &r, sizeof r, 0) < 0) die("recv");
             if (r.n.nlmsg_type != fam || r.g.cmd != AXIS_CMD_EVENT) continue;
@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
             char f[64];
             if (!e) continue;
             ep_str(&e->from, f, sizeof f);
-            printf("%s lidx=%u from=%s len=%u type=%u\n", kind[e->kind < 4 ? e->kind : 0], e->local_index, f, e->len,
+            printf("%s lidx=%u from=%s len=%u type=%u\n", kind[e->kind < sizeof kind / sizeof *kind ? e->kind : 0], e->local_index, f, e->len,
                    e->len ? e->data[0] : 0);
             fflush(stdout);
         }

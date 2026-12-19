@@ -29,7 +29,7 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 enum { AXIS_KIF_SET_DEV = 9, AXIS_KIF_SET_PEER = 2, AXIS_KIF_ADD_KEY, AXIS_KIF_SET_TX, AXIS_KIF_DEL_KEY, AXIS_KIF_SEND,
        AXIS_KIF_GET_PEER };
 /* up: kernel to service */
-enum { AXIS_KIF_EV_RAW = 1, AXIS_KIF_EV_FRAME, AXIS_KIF_EV_KEY_USED };
+enum { AXIS_KIF_EV_RAW = 1, AXIS_KIF_EV_FRAME, AXIS_KIF_EV_KEY_USED, AXIS_KIF_EV_REMOVED };
 
 typedef struct { /* an IPv4 or IPv6 address and port, network order */
     axis_u16 family; /* 4 or 6; 0 = none */

@@ -177,22 +177,20 @@ static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int 
     pthread_mutex_unlock(&c->smu);
     while (!g_stop && !k.failed) {
         struct pollfd pf = { .fd = km_fd(&t), .events = POLLIN };
-        axis_kif_event *e;
         now = now_ns();
         int wait = next_tick > now ? (int)((next_tick - now) / 1000000) : 0;
         int ready = poll(&pf, 1, wait);
         if ((ready < 0 && errno != EINTR) || (pf.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
-        if (ready > 0 && (e = km_recv(&t))) {
-            pthread_mutex_lock(&c->smu);
-            km_event(&k, e, now_ns());
-            pthread_mutex_unlock(&c->smu);
-        }
+        axis_kif_event *e = ready > 0 ? km_recv(&t) : NULL;
+        if (!e && now_ns() < next_tick) continue;
+        pthread_mutex_lock(&c->smu);
+        if (e && e->kind == AXIS_KIF_EV_REMOVED) next_tick = 0; // verify via GET_PEER before leaving
+        else if (e) km_event(&k, e, now_ns());
         if ((now = now_ns()) >= next_tick) {
-            pthread_mutex_lock(&c->smu);
-            km_tick(&k, now_ns());
-            pthread_mutex_unlock(&c->smu);
+            km_tick(&k, now);
             next_tick = now + 100000000ULL;
         }
+        pthread_mutex_unlock(&c->smu);
     }
     uapi_stop(c);
     km_close(&t);

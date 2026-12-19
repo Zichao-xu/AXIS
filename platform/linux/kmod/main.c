@@ -411,6 +411,7 @@ static void axis_uninit(struct net_device *dev) {
         }
     }
     if (ad->sock) axis_release_udp(ad->sock), ad->sock = NULL;
+    axis_nl_event(ad, AXIS_KIF_EV_REMOVED, 0, 0, 0, NULL, 0);
     synchronize_net();
     axis_free_res(ad);
 }
