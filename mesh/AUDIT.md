@@ -136,6 +136,47 @@ Even a ping between virtual Ethernet interfaces returned ENOBUFS. The
 fixture now pins virtual Ethernet neighbors in its namespaces. It leaves
 host limits unchanged and supplies no Mesh endpoints or signed records.
 
+**Matched 101-member runs.** Each run used a fresh privileged Linux
+container on the same shared four-core host, the same image and the
+userspace engine. Both builds ran the same instrumented `2a18ac0`
+scale harness without packet capture. Only the client binary changed.
+The baseline completed the sweep but failed the overflow assertion.
+
+| Run | Build | Admission (s) | Full network (s) | First replies | Final failures | Overflows, setup / sweep |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | `92bb931` | 227.75 | 250.41 | 10,098 | 0 | 9,970 / 15 |
+| 2 | `2a18ac0` | 234.15 | 254.48 | 10,098 | 0 | 0 / 0 |
+| 3 | `2a18ac0` | 226.80 | 240.85 | 10,100 | 0 | 0 / 0 |
+
+Each sweep covered 10,100 directions. Memory below is in KiB per
+member after the sweep. Six `smaps_rollup` snapshots of Mesh and its
+engine, two seconds apart, give mean RSS and PSS. PSS apportions shared
+pages. The socket column is the time-weighted mean of cgroup v2
+`memory.stat` → `sock` over the same interval, divided by 101. Sampling
+targeted 250 ms throughout each run. This counts charged buffers across
+the container and excludes other kernel allocations such as socket
+metadata. Sampled maxima can miss short bursts.
+
+| Run | RSS | PSS | Socket buffers | RSS + buffers | PSS + buffers | Setup / sweep buffer maxima |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 7,569.2 | 6,786.0 | 422.4 | 7,991.7 | 7,208.4 | 439.8 / 448.0 |
+| 2 | 7,594.6 | 6,853.6 | 422.1 | 8,016.7 | 7,275.7 | 437.2 / 448.0 |
+| 3 | 7,452.6 | 6,711.6 | 422.1 | 7,874.6 | 7,133.6 | 428.4 / 446.0 |
+
+The two fixed runs averaged 247.7 s against 250.4 s for the baseline.
+Their first RSS snapshots averaged 7,506.9 against 7,528.6 KiB per member.
+With shared pages apportioned and buffers included, the mean changed by
+−3.8 KiB per member (−0.05%). Both time and memory varied more between
+the fixed runs than between build means. One baseline followed by two
+fixed runs cannot establish a small cost or speedup. The earlier increases
+did not repeat consistently. Run 2 also had two first-pass timeouts
+without any receive overflows. All four timeouts across runs cleared on
+the first retry.
+
+In a separate control, raising the receive limit on 20 empty UDP sockets
+left the buffer charge at zero. Queuing 4,000 datagrams raised it to
+9,256,960 bytes and closing the sockets returned it to zero.
+
 **Member relay regression.** On `9a77f25`, allowing the idle sampler its
 own UDP mapping let each endpoint slow its probes to 2.5 s and then 7.5 s.
 Only sending a probe reset its three-reply budget. The volunteer still
