@@ -14,6 +14,7 @@ struct axis_kdev;
 struct axis_txq {              // one lane's send queue, drained in order by one work item
     struct sk_buff_head q;
     struct work_struct work;
+    atomic_t pending; // queued plus currently sealing, one token per batch
     struct axis_kdev *ad;
     unsigned lane;
 };

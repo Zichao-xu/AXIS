@@ -153,19 +153,16 @@ done:
     }
 }
 
-// Lane worker: one lane's queue in order, on a CPU other than the sender's, so a bulk flow
-// pipelines (sender: TCP and copy; worker: seal and UDP) as userspace does with threads.
+// A single worker drains each busy interval, yielding between batches.
 static void lane_work(struct work_struct *w) {
     struct axis_txq *q = container_of(w, struct axis_txq, work);
-    struct sk_buff *skb;
-    int budget = 16; // limit batches per turn so other lanes get service
-    while (budget-- && (skb = skb_dequeue(&q->q))) {
+    for (;;) {
         rcu_read_lock_bh();
-        seal_send(q->ad, skb, q->lane);
+        seal_send(q->ad, skb_dequeue(&q->q), q->lane);
         rcu_read_unlock_bh();
+        if (atomic_dec_and_test(&q->pending)) break;
         cond_resched();
     }
-    if (!skb_queue_empty(&q->q)) queue_work(axis_wq, &q->work);
 }
 
 // Distribute lanes across the other CPUs without doubling the next CPU's share.
@@ -175,6 +172,15 @@ static void lane_kick(struct axis_txq *q) {
     unsigned cpu = cpumask_nth(slot, cpu_online_mask);
     if (cpu >= self && n > 1) cpu = cpumask_nth(slot + 1, cpu_online_mask);
     queue_work_on(cpu < nr_cpu_ids ? cpu : self, axis_wq, &q->work);
+}
+
+static void lane_submit(struct axis_txq *q, struct sk_buff *skb) {
+    if ((!ACB(skb)->segs && !atomic_read(&q->pending)) || skb_queue_len(&q->q) >= AXIS_TXQ_MAX) {
+        seal_send(q->ad, skb, q->lane);
+        return;
+    }
+    skb_queue_tail(&q->q, skb);
+    if (atomic_inc_return(&q->pending) == 1) lane_kick(q);
 }
 
 // Segments of one GSO packet copied into one buffer, as the plaintext of one UDP GSO packet.
@@ -201,10 +207,7 @@ static struct sk_buff *gather(struct net_device *dev, struct sk_buff *segs, unsi
     return big;
 }
 
-// single packets (and runs that do not fit one UDP GSO packet): inline on this CPU unless the
-// lane has queued work, which they must not overtake
-static void xmit_list(struct axis_kdev *ad, int pi, struct axis_txq *q, unsigned lane, struct sk_buff *segs) {
-    struct net_device *dev = ad->dev;
+static void xmit_list(struct net_device *dev, int pi, struct axis_txq *q, struct sk_buff *segs) {
     struct sk_buff *s, *next;
     skb_list_walk_safe(segs, s, next) {
         skb_mark_not_on_list(s);
@@ -216,10 +219,7 @@ static void xmit_list(struct axis_kdev *ad, int pi, struct axis_txq *q, unsigned
         skb_push(s, AXIS_HDR_LEN);
         skb_put(s, AXIS_TAG_LEN);
         *ACB(s) = (struct axis_cb){ .w = s->len, .n = 1, .peer = pi };
-        if (!skb_queue_empty(&q->q) && skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
-            skb_queue_tail(&q->q, s);
-            lane_kick(q);
-        } else seal_send(ad, s, lane);
+        lane_submit(q, s);
     }
 }
 
@@ -242,7 +242,7 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
 
     if (!skb_is_gso(skb)) {
         skb_mark_not_on_list(skb);
-        xmit_list(ad, pi, q, lane, skb);
+        xmit_list(dev, pi, q, skb);
         return NETDEV_TX_OK;
     }
     segs = skb_gso_segment(skb, 0);
@@ -255,14 +255,11 @@ static netdev_tx_t axis_xmit(struct sk_buff *skb, struct net_device *dev) {
         segs = last->next, last->next = NULL;
         big = gather(dev, run, &w, &n);
         if (!big) {
-            xmit_list(ad, pi, q, lane, run);
+            xmit_list(dev, pi, q, run);
             continue;
         }
         *ACB(big) = (struct axis_cb){ .segs = run, .w = w, .n = n, .peer = pi };
-        if (skb_queue_len(&q->q) < AXIS_TXQ_MAX) {
-            skb_queue_tail(&q->q, big);
-            lane_kick(q);
-        } else seal_send(ad, big, lane); // the worker is behind: the sender does the work
+        lane_submit(q, big);
     }
     return NETDEV_TX_OK;
 drop:
@@ -391,6 +388,7 @@ static int axis_dev_init(struct net_device *dev) {
     if (gro_cells_init(&ad->gro, dev)) goto fail;
     for (int l = 0; l < AXIS_LANES; l++) {
         skb_queue_head_init(&ad->txq[l].q);
+        atomic_set(&ad->txq[l].pending, 0);
         INIT_WORK(&ad->txq[l].work, lane_work);
         ad->txq[l].ad = ad, ad->txq[l].lane = l;
     }
@@ -477,7 +475,7 @@ static int __init axis_init(void) {
         pr_err("axis: AEAD self-test failed (%s)\n", axis_aead_impl());
         return -ENODEV;
     }
-    axis_wq = alloc_workqueue("axis_tx", WQ_MEM_RECLAIM, 0);
+    axis_wq = alloc_workqueue("axis_tx", WQ_CPU_INTENSIVE | WQ_MEM_RECLAIM, 0);
     if (!axis_wq) return -ENOMEM;
     err = axis_nl_init();
     if (err) { destroy_workqueue(axis_wq); return err; }

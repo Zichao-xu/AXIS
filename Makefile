@@ -16,6 +16,7 @@ client:
 mesh:
 	./mesh/package.sh
 test:
+	sh platform/linux/kmod/test/placement.sh
 	python3 docs/check.py
 	python3 core/tests/datapath.py
 	$(MAKE) -C core test

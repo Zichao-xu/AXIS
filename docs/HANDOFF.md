@@ -13,9 +13,9 @@ Updated 2026-12-20 · `main` at ee23b7a, `d017-format7-only` under review · lat
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** one format, managed format 7 ([D017](kb/decisions/D017-one-way-to-form-a-network.md)): up to 101 members, member relays, signed exits and gateway subnets. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** measured 1,686 protocol / 9,859 total / 611 iOS against limits 1,687 / 9,860 / 615 ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** measured 1,686 protocol / 9,858 total / 611 iOS against limits 1,687 / 9,860 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
-The [peer allocation change](kb/experiments/peer-alignment.md) is integrated on this branch (e7bc098). Linux ARM64 VM traffic and macOS tests passed. Keep the Linux lane changes separate. [Affinity controls](kb/experiments/linux-lane-affinity.md) isolated reader starvation. The [pipeline experiment](kb/experiments/linux-lane-pipeline.md) balances lane targets but has not cleared throughput, latency and CPU on a quiet full-rate receiver. No release or merge.
+The [peer allocation change](kb/experiments/peer-alignment.md) is integrated on this branch (e7bc098). Linux ARM64 VM traffic and macOS tests passed. Keep the Linux lane changes separate. [Work ownership](kb/experiments/linux-lane-requeue.md) suppresses repeat submissions during sealing but longer bulk queue waits remain in the VM. Shared-load board trials lost single-stream throughput. No exclusive window was available. Do not merge.
 
 ## Accepted on real devices
 
