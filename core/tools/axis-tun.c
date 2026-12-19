@@ -41,6 +41,7 @@
 #include "axis/dataplane.h"
 #include "axis/device.h"
 #include "axis/offload.h"
+#include "capacity.h"
 #include "pipe.h"
 #include "prof.h"
 
@@ -79,11 +80,12 @@ typedef struct {
 #endif
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
-    int npeers, force_load, offload, gso, gro, dup;
+    int npeers, offload, gso, gro, dup;
     int L, C;            // lanes, crypto workers
     int tfq[MAXL], rs[MAXL], ss[MAXL]; // per lane: TUN queue, receiving socket, sending socket
     int us;              // handshakes, cookies, keepalives and lane 0 leave from here
-    uint64_t load_t0, load_n, load_limit, last_tick;
+    axis_load load;      // cookie gate (spec 5)
+    uint64_t last_tick;
     char *host[TUN_PEERS]; // per peer: HOST:PORT as given, re-resolved while handshakes stall
     uint64_t resolved_ns[TUN_PEERS], switches[TUN_PEERS];
     uint64_t tx_pk, tx_by, tx_drop, tx_rd, tx_nokey, tx_noroute, rx_pk, rx_by, rx_bad, rx_msg, rx_wr, hs_ok, hs_bad, hs_sent,
@@ -668,15 +670,6 @@ static axis_keypair *peer_tx(tun_ctx *c, int i, run_t *u) {
     return kp;
 }
 
-// "under load": handshake messages arrive faster than half of what this core can answer
-// (measured at start), or forced with -L
-static int under_load(tun_ctx *c, uint64_t now) {
-    if (now - c->load_t0 >= 1000000000ULL) c->load_t0 = now, c->load_n = 0;
-    return c->force_load || ++c->load_n > c->load_limit;
-}
-
-#include "capacity.h"
-
 static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct sockaddr_in6 *from) {
     axis_endpoint e;
     ep_of(&e, from);
@@ -684,7 +677,7 @@ static void control_in(tun_ctx *c, const uint8_t *m, size_t len, const struct so
     int rc;
     pthread_mutex_lock(&c->smu);
     uint64_t now = now_ns();
-    axis_device_control(&c->dev, now, under_load(c, now), m, len, &e, &o, &rc);
+    axis_device_control(&c->dev, now, under_load(&c->load, now), m, len, &e, &o, &rc);
     pthread_mutex_unlock(&c->smu);
     if (m[0] == AXIS_MSG_COOKIE) ADD(c->ck_rx, rc == 0);
     else if (rc == AXIS_HS_ECOOKIE) ADD(c->ck_sent, 1);
@@ -1057,7 +1050,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     while ((opt = getopt(argc, argv, "f:LM:")) != -1) {
         if (opt == 'M') { if ((kernel_mode = data_path(optarg)) < 0) return 2; }
-        else if (opt == 'L') c.force_load = 1;
+        else if (opt == 'L') c.load.force = 1;
         else if (opt == 'f' && !conff) conff = optarg;
         else {
             fprintf(stderr, "AXIS: use a paired profile with -f. Raw key flags are disabled.\n");
@@ -1109,6 +1102,7 @@ restart:
     c.npeers = np;
     struct sigaction sa = {.sa_handler = on_sig};
     sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL);
+    c.load.limit = handshake_capacity() / 2;
 #if defined(__linux__) || defined(__APPLE__)
     if (cf.kernel) { // D011; the interface is named after the configuration file, as wg-quick (Linux)
         char name[16] = "";
@@ -1147,7 +1141,6 @@ restart:
     c.L = c.L < 1 ? 1 : c.L > TUN_QUEUES ? TUN_QUEUES : c.L;
     c.C = cf.workers >= 0 ? cf.workers : u >= 2 ? (int)u : 0; // a hand-off needs >= 2 workers per saturated source (D007)
     if (c.C > 64) c.C = 64;
-    c.load_limit = handshake_capacity() / 2;
     int port = c.port = udp_open(&c, cf.port);
     char *ifn = c.ifn;
     tun_open(&c, ifn, sizeof c.ifn);
@@ -1158,7 +1151,7 @@ restart:
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
-            (unsigned long long)c.load_limit, c.force_load ? " (forced)" : "");
+            (unsigned long long)c.load.limit, c.load.force ? " (forced)" : "");
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
         run_t u;
         axis_keypair *kp = peer_tx(&c, i, &u);

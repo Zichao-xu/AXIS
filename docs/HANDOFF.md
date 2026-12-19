@@ -26,12 +26,12 @@ Updated 2026-12-20 · `main` at 107b7ee · latest prerelease v20.
 
 ## Open, in order
 
-1. **Cookie gate on kernel paths (owner decision):** `kmode_core.h` passes `under_load = 0`, so services on the Linux, macOS and Windows kernel paths never send COOKIE (spec §5). The load rule is written three times (`axis-tun.c`, `wintun_io.h`, `platform/ios/flow.c`) and missing in kernel mode since D011. Proposed: one load function in the core used by every service.
-2. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
-3. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
-4. **E054 one-sided WAN setup failure:** still unexplained.
-5. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
-6. **Stable release:** promotion stays manual; none yet.
+1. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
+2. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
+3. **E054 one-sided WAN setup failure:** still unexplained.
+4. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
+5. **Stable release:** promotion stays manual; none yet.
+6. **Stale test:** `core/tests/hybrid.sh` calls `axis pq-import`, which the C client no longer has. Port it to `axis pair` and `peer add`.
 
 ## Branches and worktrees
 
