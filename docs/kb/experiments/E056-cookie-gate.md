@@ -51,7 +51,7 @@ inside the main budget and the iOS adapter separately.
 
 Mesh adds 5 and removes 5 lines. Production code across all three groups
 adds 68 and removes 74. Outside the budget, the host regression adds 75
-and removes 2 lines. The Linux switch test and its C helper add 148 and
+and removes 2 lines. The Linux switch test, probe and optional tracing add 207 and
 remove 7. No allowance changed.
 
 ## Host and build checks
@@ -184,5 +184,137 @@ misleading durations.
 An earlier pilot using a relative sleep after each send cycle saw 85
 missing probes each way and a 511 ms gap. The five runs above used the
 final absolute schedule. The pilot used different pacing and is listed
-separately. The cause of the longer gap remains unknown. These runs
-establish recovery in this VM and give no upper bound on interruption.
+separately. The pilot lost sequences 201–285 in both directions. A
+rejected 85 sends locally. B accepted all 85 but none arrived. The
+longest send step was 33.810 ms, so a single 511 ms freeze of the
+probe cannot explain the gap. The pilot and the five runs above lack
+thread traces. Their exact time breakdown cannot be recovered.
+
+### Where the interruption goes
+
+**AXIS waits for its status listener before it can rebuild the tunnel.**
+This accounted for 489 and 496 ms of two half-second interruptions.
+Waking that listener during shutdown shortened both interruptions.
+The original 159 ms median and 511 ms pilot are consistent with this
+mechanism. Other delays can also produce a half-second gap.
+
+1. [kmode_run](../../../core/tools/kmode.h) checks peers every 100 ms.
+   After removal, [km_tick](../../../core/tools/kmode_core.h) sees a failed
+   GET_PEER on its next check. The query itself can block in Linux.
+2. Before closing the kernel path, the main thread calls
+   [uapi_stop](../../../core/tools/axis-tun.c). It sets a flag and joins
+   the status thread. Nothing wakes the listener, which checks the flag
+   between polls with a 500 ms timeout. Detection and polling overlap.
+   Only the remaining poll time delays the restart.
+3. The service then closes the old path, reloads the profile, binds UDP,
+   creates and configures TUN and initiates a new handshake.
+
+The first five traced switches used the original absolute schedule with
+no status requests. Gaps were 129.9–145.2 ms each way (median 139.5 ms
+A → B). Detection took 12.5–41.2 ms including 0.012–0.031 ms in Netlink.
+The last two checks were 100.0–104.1 ms apart. Joining took 83.7–100.7 ms.
+Handshake traffic took 0.42–1.28 ms. Two later unmodified runs under
+higher probe jitter saw 337 and 474 ms gaps with 203 and 326 ms joins.
+
+Elapsed milliseconds for individual runs, using the deletion trigger as
+zero. Each row ends at the stated event. The deletion command ran in
+parallel and exited at +12.45, +15.88 and +22.74 ms respectively.
+
+| Stage | initial | phase1 | phase2 |
+|---|---:|---:|---:|
+| Trigger to failed peer query reply | 35.296 | 27.434 | 22.297 |
+| Enter join | 0.002 | 0.002 | 0.002 |
+| Wait for status thread | 90.348 | 489.230 | 496.390 |
+| Close and restart up to profile open | 3.781 | 3.587 | 5.851 |
+| Reload and initialize through UDP bind | 1.904 | 1.956 | 2.388 |
+| Create TUN through TUNSETIFF | 0.267 | 0.295 | 0.711 |
+| Configure interface and route through HELLO | 5.709 | 6.757 | 11.703 |
+| HELLO through confirmation | 0.457 | 0.562 | 3.219 |
+| Confirmation to first A → B receive | 2.088 | 4.867 | 3.016 |
+| **Trigger to first A → B receive** | **139.852** | **534.690** | **545.577** |
+| Last good A → B receive relative to trigger | +0.329 | +0.415 | +0.224 |
+| **A → B receive gap** | **139.523** | **534.275** | **545.353** |
+| **B → A receive gap** | **139.554** | **534.299** | **545.428** |
+
+### Changing only the timing of status reads
+
+One read during warm-up shifted the listener's poll cycle. In phase1
+and phase2 the last poll started 15.6 and 16.2 ms after the trigger,
+just before the failure was detected. In the interleaved controls a
+second read reached the same listener while the main thread was
+waiting. The poll returned ready and shutdown proceeded immediately.
+This is a diagnostic intervention. A client can lose its reply on exit.
+
+| Run | Detection (ms) | Poll return | Join (ms) | A → B gap (ms) | B → A gap (ms) | Missing each way |
+|---|---:|---|---:|---:|---:|---:|
+| phase1 | 27.4 | Timeout | 489.2 | 534.3 | 534.3 | 106 |
+| wake1 | 39.1 | Ready | 115.9 | 169.1 | 169.1 | 33 |
+| phase2 | 22.3 | Timeout | 496.4 | 545.4 | 545.4 | 108 |
+| wake2 | 89.5 | Ready | 46.7 | 159.7 | 159.7 | 30 |
+
+**Guest scheduling.** In phase1 and phase2 the status thread was asleep
+for 489.105 and 496.149 ms after join began. From its wakeup to join
+completion took 0.125 and 0.241 ms. The probe ran at intervals no
+longer than 5.9 and 7.5 ms during those waits. Across the first five
+runs and both phase runs, accumulated runnable delay through recovery
+was at most 0.106 ms for the main thread and 0.032 ms for the listener.
+A single VM pause cannot account for these waits. Guest tracing cannot
+separate host vCPU descheduling from all other elapsed time. There
+was no bare-metal comparison.
+
+**Mixed delays.** With no reads, shifted3 still saw a 537.5 ms A → B gap
+and a 484.7 ms join. In shifted2 a similar 504.2 ms gap had a different
+breakdown. Traffic continued to +193.1 ms. The query took 186.8 ms
+including 185.1 ms blocked in the kernel during send and 1.7 ms runnable.
+Deletion exited at +385.1 ms and detection completed at +387.4 ms.
+[Linux KIF](../../../platform/linux/kmod/nl.c) takes the RTNL lock.
+The overlap is consistent with lock contention, but no stack was recorded.
+The join took 176.3 ms and profile open to bind took another 104.6 ms
+of wall time. Delivery resumed at +697.3 ms. Assigning all of that
+delay to the listener or to VM scheduling would overstate the evidence.
+
+Two guest-only replays with relative deadlines yielded 110.9 and 569.8 ms
+A → B gaps with 2.6 and 359.2 ms joins. Relative pacing alone does not
+predict a long outage. A final untraced absolute run lost 31 each way
+with gaps of 160.1 and 160.3 ms. All 19 traced runs and this final run
+recovered both ways, passed 600/600 measured pings in total and logged
+zero cookies on the restarted path. No service or module changes were
+made for timing. These measurements set no upper bound.
+
+### Reproducing the trace
+
+Use an idle Linux arm64 guest with tracefs. The optional
+[trace wrapper](../../../core/tests/switch-trace.sh) uses a private
+instance. Keep raw traces private. Save the test output with each trace.
+
+```sh
+sudo env AXIS_SWITCH_TRACE=/tmp/switch.trace \
+  bash core/tests/hybrid.sh core/build/axis-tun platform/linux/kmod/build/axis.ko
+```
+
+[All 19 runs](data/E056-switch.csv) use milliseconds and the guest
+monotonic clock. Times are offsets from `cut_ns` just before fork.
+`check_interval`, `netlink` and fields ending in `_ms` are durations.
+`ip_exit` is command exit, not the instant the interface disappeared.
+`a` denotes A → B and `b` denotes B → A.
+
+- Match the last 40-byte Netlink request and 60-byte error reply before
+  the main futex wait. Check that the original listener exits inside
+  that wait. Measure the final poll, profile open, bind and TUN ioctl.
+  Match outer veth enqueue events by direction and frame lengths
+  1274 → 1238 → 182 → 74 for HELLO, RESP, CONF and confirmation.
+- Queue times sum wakeup or runnable preemption to resumption for each
+  thread through the later recovery. They overlap the stage timings.
+  Probe pauses are the longest intervals between probe switch-ins,
+  clipped to the join or reload stage. Max send step covers the whole run.
+- For phase and wake set `AXIS_SWITCH_READ=.010`. For wake also set
+  `AXIS_SWITCH_WAKE=1.150`. These delays in seconds start with the probe,
+  about one second before deletion. In early and repeat a second read at
+  1.100 arrived before the join. Late used a single read at .485.
+  Shifted runs delayed probe launch with `AXIS_SWITCH_DELAY=.130`
+  (first two) or `.470` (third). Natural and plain used defaults.
+  Relative replays used each send time plus 5 ms as the next deadline.
+- In early the longest gaps occurred 5.7 and 8.5 seconds after deletion,
+  between consecutive sequence numbers. Its loss edges and queue totals
+  are unavailable and left blank. The probe now prints `first_loss`
+  separately so a later stall cannot hide the gap around the first loss.

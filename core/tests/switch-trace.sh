@@ -1,0 +1,45 @@
+#!/bin/bash
+# E056. Optional, private tracefs instance for hybrid.sh in an idle Linux guest.
+set -euo pipefail
+pid=$1
+engine=$2
+shift 2
+thread=$(awk '$0=="uapi" {split(FILENAME,f,"/"); print f[5]}' /proc/"$pid"/task/*/comm)
+[[ $thread =~ ^[0-9]+$ ]]
+t=/sys/kernel/tracing/instances/axis-switch-$$
+mkdir "$t"
+trap 'echo 0 >"$t/tracing_on"; rmdir "$t"' EXIT
+echo 0 >"$t/tracing_on"
+echo mono >"$t/trace_clock"
+event() {
+    echo "$2" >"$t/events/$1/filter"
+    echo 1 >"$t/events/$1/enable"
+}
+for sys in enter_sendto exit_sendto exit_recvfrom enter_futex exit_futex enter_openat \
+           enter_ioctl exit_ioctl enter_bind exit_bind enter_clone3 enter_wait4 exit_wait4; do
+    event syscalls/sys_"$sys" "common_pid == $pid"
+done
+for sys in enter_ppoll exit_ppoll; do
+    event syscalls/sys_"$sys" "common_pid == $thread"
+done
+event sched/sched_switch "prev_pid == $pid || next_pid == $pid || prev_pid == $thread || next_pid == $thread || prev_comm == \"switch\" || next_comm == \"switch\""
+event sched/sched_wakeup "pid == $pid || pid == $thread || comm == \"switch\""
+event sched/sched_process_exit 'comm == "ip" || comm == "uapi"'
+event net/net_dev_queue 'name == "v1" || name == "v2"'
+echo "service=$pid status=$thread"
+echo 1 >"$t/tracing_on"
+
+# Vary the poll phase with one read during warm-up. A second read during
+# shutdown can wake the listener even if it exits before sending a reply.
+query() {
+    sleep "$1"
+    nsenter --target "$pid" --mount --net "$engine" show ac1 >/dev/null 2>&1
+}
+if [[ -n ${AXIS_SWITCH_DELAY:-} ]]; then sleep "$AXIS_SWITCH_DELAY"; fi
+if [[ -n ${AXIS_SWITCH_READ:-} ]]; then query "$AXIS_SWITCH_READ" & early=$!; fi
+if [[ -n ${AXIS_SWITCH_WAKE:-} ]]; then query "$AXIS_SWITCH_WAKE" & late=$!; fi
+"$@"
+if [[ -n ${early:-} ]]; then wait "$early"; fi
+if [[ -n ${late:-} ]]; then wait "$late" || echo "Status client exited during shutdown"; fi
+echo 0 >"$t/tracing_on"
+cat "$t/trace" >"$AXIS_SWITCH_TRACE"

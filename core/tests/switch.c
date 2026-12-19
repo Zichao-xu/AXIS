@@ -17,7 +17,7 @@ enum { STEP_MS = 5, SECOND = 1000 / STEP_MS, PROBES = 9 * SECOND };
 typedef struct {
     struct sockaddr_in addr;
     int rejected, last_seq, before, after;
-    unsigned char seen[PROBES];
+    int64_t received[PROBES];
     int64_t last, left, right;
 } stream;
 
@@ -52,11 +52,11 @@ static void receive(int fd, stream *src, int seq, int64_t cut) {
     int64_t t = now();
     require(bytes >= 0, "recvfrom");
     if (bytes != sizeof n || peer.sin_addr.s_addr != src->addr.sin_addr.s_addr ||
-        peer.sin_port != src->addr.sin_port || n < 0 || n > seq || src->seen[n]) {
+        peer.sin_port != src->addr.sin_port || n < 0 || n > seq || src->received[n]) {
         fprintf(stderr, "unexpected or duplicate probe\n");
         exit(1);
     }
-    src->seen[n] = 1;
+    src->received[n] = t;
     if (cut && src->last && t - src->last > src->right - src->left) {
         src->before = src->last_seq;
         src->after = n;
@@ -70,7 +70,7 @@ static void receive(int fd, stream *src, int seq, int64_t cut) {
 static int report(const stream *s, const char *direction, int64_t cut) {
     int missing = 0, first = -1, last = -1;
     for (int i = 0; i < PROBES; i++) {
-        if (s->seen[i]) continue;
+        if (s->received[i]) continue;
         if (!missing) first = i;
         missing++;
         last = i;
@@ -79,6 +79,14 @@ static int report(const stream *s, const char *direction, int64_t cut) {
            "first_last_missing=%d..%d gap_seq=%d..%d gap_ms=%.3f edges_ms=%+.3f..%+.3f\n",
            direction, PROBES, PROBES - missing, missing, s->rejected, missing - s->rejected,
            first, last, s->before, s->after, (s->right - s->left) / 1e6, (s->left - cut) / 1e6, (s->right - cut) / 1e6);
+    // A later scheduling stall can exceed the actual gap around missing probes.
+    if (first > 0 && last < PROBES - 1) {
+        int next = first + 1;
+        while (!s->received[next]) next++;
+        printf("first_loss %s seq=%d..%d gap_ms=%.3f edges_ms=%+.3f..%+.3f\n", direction,
+               first - 1, next, (s->received[next] - s->received[first-1]) / 1e6,
+               (s->received[first-1] - cut) / 1e6, (s->received[next] - cut) / 1e6);
+    }
     // Demand complete delivery before removal and throughout the final second.
     return (missing && first < SECOND) || last >= PROBES - SECOND || !s->right;
 }
@@ -132,6 +140,7 @@ int main(int argc, char **argv) {
     }
     int status;
     require(waitpid(child, &status, 0) == child, "waitpid");
+    printf("cut_ns=%lld probe=%d ", (long long)cut, getpid());
     printf("switch_seq=%d target_ms=%d max_send_step_ms=%.3f\n", SECOND, STEP_MS, max_step / 1e6);
     int a = report(&src[0], "A->B", cut);
     int b = report(&src[1], "B->A", cut);

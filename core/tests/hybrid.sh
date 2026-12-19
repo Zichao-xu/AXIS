@@ -72,7 +72,12 @@ sleep 1
 check
 grep 'on the kernel data path' "$d/present-1.log"
 grep 'on the kernel data path' "$d/present-2.log"
-"$d/switch" "${inner[1]}" "${inner[2]}" ip -n ac1 link del ac1
+probe=("$d/switch" "${inner[1]}" "${inner[2]}" ip -n ac1 link del ac1)
+if [[ -n ${AXIS_SWITCH_TRACE:-} ]]; then
+    bash "$(dirname "$0")/switch-trace.sh" "${pids[0]}" "$X" "${probe[@]}"
+else
+    "${probe[@]}"
+fi
 grep -F 'userspace data path (no-driver)' "$d/present-1.log"
 ip -n ac1 tuntap show | grep -F ': tun'
 ip -n ac2 link show ac2
