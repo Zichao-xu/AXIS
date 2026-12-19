@@ -14,6 +14,7 @@ Count physical lines, comments and blank lines included. Run `sh lab/privacy/e04
 | 2026-12-18 | Reviewed v3 baseline ([E052](../experiments/E052-e047-acceptance.md#budget-decision)), including the six-line Linux UDP adapter ([E053](../experiments/E053-openwrt-kernel.md)) | 1,542 | 9,319 | — |
 | 2026-12-18 | E047 alone, up to +145 in each count | 1,687 | 9,464 | — |
 | 2026-12-18 | AXIS Core hybrid release: SDK, driver failure handling, Windows user I/O (+322, total only) | 1,687 | 9,786 | — |
+| 2026-12-20 | No silent userspace ([D016](D016-no-silent-userspace.md)): one exit from the kernel path with a reason (+11 measured; limit set to the measured total) | 1,687 | 9,794 | — |
 | 2026-12-19 | iOS adapter, first increment (includes five-line entropy fallback in core) | — | — | 604 |
 | 2026-12-19 | iOS status transport (+111) | — | — | 715 |
 | 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |

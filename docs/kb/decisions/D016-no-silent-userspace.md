@@ -1,6 +1,6 @@
 # D016 — No silent way out of the kernel path
 
-Status: rule accepted by the owner (2026-12-20). The size allowance for it is pending ([D014](D014-size-budget.md)).
+Status: accepted by the owner (2026-12-20), with its size allowance ([D014](D014-size-budget.md)).
 
 ## Decision
 
