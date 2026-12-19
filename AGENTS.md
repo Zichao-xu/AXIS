@@ -8,6 +8,7 @@ Before changing anything, read [the handoff](docs/HANDOFF.md) (where things stan
 - Explore alternatives in isolated experiments. Adopt a new mechanism, platform path or constant only with a measurement or proof that the current design falls short.
 - The core owns session identity across paths: authentication, replay protection, denial-of-service defenses and endpoint changes. Membership, addressing, path discovery, relays and user interfaces live outside it ([Mesh](docs/mesh.md), [Platform](platform/README.md), [App](docs/app.md)).
 - Kernel first, logic once: protocol logic once, the data path once per side (kernel `kcore`, userspace core), platform differences only at the I/O boundary. Stay within the size limits of principle 11. Moving or compressing code to hide complexity is not a reduction.
+- Never leave the kernel path silently. A kernel gap is a defect, not a fallback: userspace only through `leave_kernel` with a listed reason, and a new reason needs an owner decision first ([D016](docs/kb/decisions/D016-no-silent-userspace.md)).
 - Check `git status --short --branch` first. Use a separate branch and worktree for simultaneous edits.
 - Run `make test`. For peer or path changes, also verify real traffic through the affected transitions.
 - Keep experimental code out of other projects' production builds until the handoff records acceptance on real devices.

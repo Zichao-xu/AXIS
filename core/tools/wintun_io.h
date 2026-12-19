@@ -24,6 +24,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
     LOAD(ALLOCATE_SEND_PACKET, AllocateSendPacket);
     LOAD(SEND_PACKET, SendPacket);
 #undef LOAD
+    fprintf(stderr, "AXIS Core: userspace data path (%s)\n", user_reason_name[cf->why]);
     int rc = 1;
     axis_aip allowed = {0};
     axis_device *dev = k->dev;

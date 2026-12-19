@@ -148,7 +148,7 @@ static int run(const char *path) {
 restart:
     if (managed) cf = *managed;
     else if (load_conf(path, &cf)) return 2;
-    if (retry) cf.kernel = PATH_USER;
+    if (retry) leave_kernel(&cf, USER_NO_DRIVER);
     select_path_mode(&cf);
     if (axis_device_init(&dev, cf.priv, managed ? TUN_PEERS : (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
     dev.export_keys = cf.kernel != PATH_USER; // the driver gets the session keys
@@ -240,7 +240,6 @@ cleanup:
     axis_device_free(&dev);
     for (int i = 0; i < k.npeers; i++) free(aips[i]);
     if (rc && cf.kernel == PATH_AUTO && WaitForSingleObject(g_stop, 0) == WAIT_TIMEOUT) {
-        fprintf(stderr, "AXIS Core: kernel unavailable, reconnecting in userspace\n");
         if (managed && k.npeers) return 75; // EX_TEMPFAIL: supervisor replays the signed map
         retry = 1;
         goto restart;

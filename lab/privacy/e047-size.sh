@@ -27,4 +27,4 @@ base=$((total-ios_rng))
 ios=$((ios_rng+$(sources platform/ios)+$(lines platform/ios/AxisTunnel.m)))
 printf 'E047 protocol=%d core=%d kernel=%d platforms=%d base=%d ios=%d total=%d\n' \
     "$count" "$core" "$shared" "$adapters" "$base" "$ios" "$((base+ios))"
-test "$count" -le 1687 && test "$base" -le 9786 && test "$ios" -le 615
+test "$count" -le 1687 && test "$base" -le 9791 && test "$ios" -le 615

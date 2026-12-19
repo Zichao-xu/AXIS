@@ -46,13 +46,23 @@ static int data_path(const char *s) {
     if (!strcasecmp(s, "kernel")) return PATH_KERNEL;
     return !strcasecmp(s, "userspace") ? PATH_USER : -1;
 }
+// Why a session runs in userspace, the only list (D016). Every reason but "configured" is a
+// kernel gap to close; leave_kernel is the only way out of the kernel path (core/tests/datapath.py).
+enum { USER_CONFIGURED, USER_V6_PREFIX, USER_PREFIX_LIMIT, USER_PREFIX_DUPLICATE, USER_V6_ENDPOINT, USER_PEER_LIMIT, USER_NO_DRIVER, USER_NREASONS };
+static const char *const user_reason_name[USER_NREASONS] = {"configured", "ipv6-prefix", "prefix-limit", "prefix-duplicate", "ipv6-endpoint", "peer-limit", "no-driver"};
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
     uint8_t priv[32];
     int has_priv, port, table_off, lanes, workers, dup, naddr, npeers, kernel; // kernel: DataPath = kernel (D011)
+    int why; // with kernel == PATH_USER: a USER_ reason
     char addr[8][64];
     peer_cfg peer[16];
 } conf;
+
+// An automatic choice leaves the kernel path only here; an explicit DataPath is kept.
+static void leave_kernel(conf *cf, int why) {
+    if (cf->kernel == PATH_AUTO) cf->kernel = PATH_USER, cf->why = why;
+}
 
 // The table is ordered by descending prefix length.
 static int prefix_overlap(const axis_aip_entry *a, const axis_aip_entry *b) {
@@ -61,8 +71,8 @@ static int prefix_overlap(const axis_aip_entry *a, const axis_aip_entry *b) {
            (!bits || !((a->addr[bytes] ^ b->addr[bytes]) >> (8 - bits)));
 }
 
-// KIF 247 checks a source against its own peer. Overlapping prefixes
-// require userspace longest-prefix ownership across peers.
+// The kernel owns prefixes by longest match across peers, as userspace does (spec 8); on an exact
+// duplicate it keeps the first owner where userspace keeps the last.
 static void select_path_mode(conf *cf) {
     if (cf->kernel != PATH_AUTO) return;
     axis_aip table = {0};
@@ -72,15 +82,11 @@ static void select_path_mode(conf *cf) {
         size_t start = table.n;
         for (char *a = strtok_r(ips, ", ", &save); a; a = strtok_r(NULL, ", ", &save)) {
             size_t prev = table.n;
-            if (strchr(a, ':') || table.n - start >= AXIS_KIF_AIPS ||
-                axis_aip_add(&table, a, &cf->peer[i]) || prev == table.n) cf->kernel = PATH_USER;
+            if (strchr(a, ':')) leave_kernel(cf, USER_V6_PREFIX);
+            else if (table.n - start >= AXIS_KIF_AIPS) leave_kernel(cf, USER_PREFIX_LIMIT);
+            else if (axis_aip_add(&table, a, &cf->peer[i]) || prev == table.n) leave_kernel(cf, USER_PREFIX_DUPLICATE);
         }
     }
-    for (size_t i = 0; i < table.n; i++)
-        for (size_t j = i + 1; j < table.n; j++) {
-            axis_aip_entry *a = table.e + i, *b = table.e + j;
-            if (a->peer != b->peer && prefix_overlap(a, b)) cf->kernel = PATH_USER;
-        }
     axis_aip_free(&table);
 }
 

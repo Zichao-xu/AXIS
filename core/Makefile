@@ -42,9 +42,9 @@ NATIVE := $(addprefix $(OBJ)/,$(SRC:.c=.o) $(ASM_PQ:.S=.o) $(ASM_NATIVE:.S=.o))
 AUTH := $(OBJ)/src/auth.o
 # Deterministic randomness belongs exclusively to the vector executable.
 VECTORS := $(subst $(OBJ)/src/pq.o,$(OBJ)/src/pq-vectors.o,$(NATIVE))
-TESTS := $(addprefix $(OUT)/test_,core offload hs device vectors auth)
+TESTS := $(addprefix $(OUT)/test_,core offload hs device vectors auth path)
 
-all: $(filter-out $(OUT)/test_auth,$(TESTS)) $(OUT)/axis-tun
+all: $(filter-out $(OUT)/test_auth $(OUT)/test_path,$(TESTS)) $(OUT)/axis-tun
 
 # Reuse objects only within the same native compiler configuration.
 .PHONY: check-flags
@@ -71,6 +71,8 @@ $(OUT)/axis-tun: tools/axis-tun.c $(AUTH) $(NATIVE)
 $(OUT)/test_core: tests/test_core.c $(NATIVE)
 $(OUT)/test_auth: tests/test_auth.c $(AUTH) $(NATIVE)
 $(OUT)/test_auth: TEST_FLAGS := $(SSL_INC) $(PQ)
+$(OUT)/test_path: tests/test_path.c $(AUTH) $(NATIVE)
+$(OUT)/test_path: TEST_FLAGS := $(PQ) -Wno-unused-function
 $(OUT)/test_hs $(OUT)/test_core: TEST_FLAGS := $(SSL_INC) -DAXIS_TEST_OPENSSL
 $(OUT)/test_auth $(OUT)/test_hs $(OUT)/test_core: TEST_LIBS := $(SSL_LIB)
 $(TESTS) $(OUT)/axis-tun:
@@ -107,6 +109,7 @@ $(OUT)/test_roam: tests/test_roam.c $(NATIVE)
 test: $(TESTS) $(OUT)/test_roam
 	$(OUT)/test_roam
 	$(OUT)/test_auth
+	$(OUT)/test_path
 	$(OUT)/test_core
 	$(OUT)/test_offload
 	$(OUT)/test_hs

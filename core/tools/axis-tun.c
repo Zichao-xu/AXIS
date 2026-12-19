@@ -1034,7 +1034,7 @@ int main(int argc, char **argv) {
     static conf cf;
     const char *conff = NULL;
     char *routes[64];
-    int nr = 0, np, kernel_mode = -1;
+    int nr = 0, np, kernel_mode = -1, no_driver = 0;
 #ifdef AXIS_MESH_ENGINE
     if (argc != 2 || strcmp(argv[1], "-R") || live_init(&cf) ||
         pthread_rwlock_init(&c.membership, NULL)) return 2;
@@ -1069,6 +1069,7 @@ restart:
     np = cf.npeers, c.dup = cf.dup;
     if (kernel_mode >= 0) cf.kernel = kernel_mode;
     if ((cf.kernel == PATH_AUTO || kernel_mode == PATH_USER) && !cf.port) cf.port = 51820;
+    if (no_driver) leave_kernel(&cf, USER_NO_DRIVER);
     select_path_mode(&cf);
     if (axis_device_init(&c.dev, cf.priv, capacity)) { fprintf(stderr, "bad private key\n"); return 1; }
     c.dev.export_keys = !!cf.kernel; // the kernel data path gets the session keys (D011)
@@ -1087,7 +1088,7 @@ restart:
             if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
             ep_of(&e, &sa);
             if (cf.kernel == PATH_AUTO && !IN6_IS_ADDR_V4MAPPED(&sa.sin6_addr))
-                cf.kernel = PATH_USER, c.dev.export_keys = 0;
+                leave_kernel(&cf, USER_V6_ENDPOINT), c.dev.export_keys = 0;
             if (first) dp->ep = e, dp->have_ep = 1, c.host[i] = strdup(h), c.resolved_ns[i] = now_ns();
             if (strchr(pc->eps, ',') && axis_device_add_path(&c.dev, dp, &e)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }
         }
@@ -1115,17 +1116,16 @@ restart:
         int result = kmode_run(&c, name, &cf, routes, nr);
 #ifdef AXIS_MESH_ENGINE
         if (result >= 0) return result ? EX_TEMPFAIL : 0;
-        c.dev.export_keys = 0;
+        leave_kernel(&cf, USER_NO_DRIVER), c.dev.export_keys = 0;
 #else
         if (result && cf.kernel == PATH_AUTO && !g_stop) {
-            fprintf(stderr, "AXIS Core: kernel unavailable, reconnecting in userspace\n");
             axis_device_free(&c.dev);
             axis_aip_free(&c.aip);
             pthread_mutex_destroy(&c.smu);
             for (int i = 0; i < np; i++) { free(c.aips[i]); free(c.host[i]); }
             while (nr) free(routes[--nr]);
             memset(&c, 0, sizeof c);
-            kernel_mode = PATH_USER;
+            no_driver = 1;
             goto restart;
         }
         return result;
@@ -1149,9 +1149,9 @@ restart:
     if (c.listener < 0) return 1;
 #endif
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
-                    "under load above %llu handshake msgs/s%s\n",
+                    "under load above %llu handshake msgs/s%s, userspace data path (%s)\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
-            (unsigned long long)c.load.limit, c.load.force ? " (forced)" : "");
+            (unsigned long long)c.load.limit, c.load.force ? " (forced)" : "", user_reason_name[cf.why]);
     for (int i = 0; i < np; i++) { // handshake at start with every peer we can reach
         run_t u;
         axis_keypair *kp = peer_tx(&c, i, &u);
