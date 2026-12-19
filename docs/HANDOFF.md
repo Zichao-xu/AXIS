@@ -13,7 +13,7 @@ Updated 2026-12-20 · `main` at ee23b7a · latest prerelease v20.
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** measured 1,687 protocol / 9,863 total / 615 iOS against limits 1,687 / 9,860 / 615; the cookie gate on kernel paths needs +3 (owner decision) ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** measured 1,687 protocol / 9,863 total / 615 iOS against limits 1,687 / 9,863 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
 ## Accepted on real devices
 
