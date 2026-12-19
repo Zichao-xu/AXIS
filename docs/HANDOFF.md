@@ -4,16 +4,16 @@ Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/) and [mesh/AUDIT.md](../mesh/AUDIT.md), history to git.
 The per-change log that used to live here ends at commit 107b7ee (`git show 107b7ee:docs/HANDOFF.md`).
 
-Updated 2026-12-20 · `main` at 107b7ee · latest prerelease v20.
+Updated 2026-12-20 · `main` at b689f56 · latest prerelease v20.
 
 ## Now
 
 - **Wire:** E047 (wire and kernel interface 247), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
-- **Data paths:** kernel first on every platform through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace `axis-tun` is reference and fallback (Wintun on Windows).
+- **Data paths:** kernel first on every platform through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace `axis-tun` is reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
 - **Clients:** one C client and one native Mesh client for Linux (including OpenWrt), macOS and Windows; six ZIPs and Linux packages per release ([D015](kb/decisions/D015-repository-boundaries.md)).
 - **Mesh:** managed preview, format 7 for new networks, up to 101 members, member relays only. Status per item: [mesh/AUDIT.md](../mesh/AUDIT.md).
 - **iOS:** provider and status transport in [platform/ios](../platform/ios/README.md); the app is built in Xtrim.
-- **Size (principle 11):** measured 1,687 protocol / 9,783 total / 615 iOS against limits 1,687 / 9,786 / 615 ([D014](kb/decisions/D014-size-budget.md)).
+- **Size (principle 11):** measured 1,687 protocol / 9,794 total / 615 iOS against limits 1,687 / 9,794 / 615 ([D014](kb/decisions/D014-size-budget.md)).
 
 ## Accepted on real devices
 
@@ -26,12 +26,13 @@ Updated 2026-12-20 · `main` at 107b7ee · latest prerelease v20.
 
 ## Open, in order
 
-1. **Cookie gate on kernel paths (owner decision):** `kmode_core.h` passes `under_load = 0`, so services on the Linux, macOS and Windows kernel paths never send COOKIE (spec §5). The load rule is written three times (`axis-tun.c`, `wintun_io.h`, `platform/ios/flow.c`) and missing in kernel mode since D011. Proposed: one load function in the core used by every service.
-2. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
-3. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
-4. **E054 one-sided WAN setup failure:** still unexplained.
-5. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
-6. **Stable release:** promotion stays manual; none yet.
+1. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** an exit in a network of three or more runs in userspace (`exit-gateway`, `prefix-overlap`); fixing it needs longest-prefix ownership in `kcore`.
+2. **Cookie gate on kernel paths (owner decision):** `kmode_core.h` passes `under_load = 0`, so services on the Linux, macOS and Windows kernel paths never send COOKIE (spec §5). The load rule is written three times (`axis-tun.c`, `wintun_io.h`, `platform/ios/flow.c`) and missing in kernel mode since D011. Proposed: one load function in the core used by every service.
+3. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
+4. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
+5. **E054 one-sided WAN setup failure:** still unexplained.
+6. **Mesh:** independent review of the admission protocol and the new address envelope and MQTT parser before stable promotion; more independent network pairs.
+7. **Stable release:** promotion stays manual; none yet.
 
 ## Branches and worktrees
 
