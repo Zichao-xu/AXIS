@@ -6,51 +6,28 @@
 // A platform gives the transport: km_tp, km_open (the interface and the event socket), km_cmd_fn,
 // km_recv (one event), km_close.
 #if defined(__linux__)
-unsigned int if_nametoindex(const char *ifname); // net/if.h clashes with linux/if.h (TUN)
 #include <linux/genetlink.h>
-#include <linux/netlink.h>
+#include "rtnl.h"
 
 #include "kmode_core.h"
 #include "axis_uapi.h"
 
 typedef struct { struct nlmsghdr n; struct genlmsghdr g; char buf[4096]; } km_msg;
 typedef struct { int cmd, ev, fam; uint32_t ifi; } km_tp; // command socket, event socket, family id
-static void km_put(km_msg *m, int type, const void *d, int len) {
-    struct nlattr *a = (struct nlattr *)((char *)m + NLMSG_ALIGN(m->n.nlmsg_len));
-    a->nla_type = (uint16_t)type, a->nla_len = (uint16_t)(NLA_HDRLEN + len);
-    memcpy((char *)a + NLA_HDRLEN, d, (size_t)len);
-    m->n.nlmsg_len = NLMSG_ALIGN(m->n.nlmsg_len) + NLA_ALIGN(a->nla_len);
-}
 static void km_init(km_msg *m, int fam, int cmd, int flags) {
     memset(m, 0, offsetof(km_msg, buf));
     m->n.nlmsg_len = NLMSG_LENGTH(GENL_HDRLEN), m->n.nlmsg_type = (uint16_t)fam;
     m->n.nlmsg_flags = (uint16_t)(NLM_F_REQUEST | flags), m->g.cmd = (uint8_t)cmd, m->g.version = AXIS_GENL_VERSION;
-}
-static void *km_attr(km_msg *r, int type, int *len) {
-    int left = (int)r->n.nlmsg_len - NLMSG_LENGTH(GENL_HDRLEN);
-    for (struct nlattr *a = (struct nlattr *)r->buf; left >= NLA_HDRLEN && a->nla_len >= NLA_HDRLEN;
-         left -= NLA_ALIGN(a->nla_len), a = (struct nlattr *)((char *)a + NLA_ALIGN(a->nla_len)))
-        if (a->nla_type == type) { if (len) *len = a->nla_len - NLA_HDRLEN; return (char *)a + NLA_HDRLEN; }
-    return NULL;
-}
-static int km_talk(int fd, km_msg *m, km_msg *r) {
-    if (send(fd, m, m->n.nlmsg_len, 0) < 0) return -errno;
-    for (;;) {
-        ssize_t n = recv(fd, r, sizeof *r, 0);
-        if (n < 0) return -errno;
-        if (r->n.nlmsg_type == NLMSG_ERROR) return ((struct nlmsgerr *)NLMSG_DATA(&r->n))->error;
-        if (r->n.nlmsg_seq == m->n.nlmsg_seq) return 0; // a reply
-    }
 }
 // generic netlink transport of km->cmd
 static int km_nl_cmd(km *k, int c, const void *body, int len, void *reply, int rlen) {
     km_tp *t = k->tp;
     km_msg m, r;
     km_init(&m, t->fam, c, reply ? 0 : NLM_F_ACK);
-    km_put(&m, AXIS_A_IFINDEX, &t->ifi, 4), km_put(&m, AXIS_A_MSG, body, len);
-    int err = km_talk(t->cmd, &m, &r), n;
+    nl_put(&m.n, AXIS_A_IFINDEX, &t->ifi, 4), nl_put(&m.n, AXIS_A_MSG, body, len);
+    int err = nl_talk(t->cmd, &m.n, &r.n, sizeof r), n;
     if (err || !reply) return err;
-    void *a = km_attr(&r, AXIS_A_MSG, &n);
+    void *a = nl_attr(&r.n, GENL_HDRLEN, AXIS_A_MSG, &n);
     if (!a || n < rlen) return -EPROTO;
     memcpy(reply, a, (size_t)rlen);
     return 0;
@@ -59,36 +36,33 @@ static int km_nl_cmd(km *k, int c, const void *body, int len, void *reply, int r
 static int km_family(int fd) {
     km_msg m, r;
     km_init(&m, GENL_ID_CTRL, CTRL_CMD_GETFAMILY, 0);
-    km_put(&m, CTRL_ATTR_FAMILY_NAME, AXIS_GENL_NAME, sizeof AXIS_GENL_NAME);
-    if (km_talk(fd, &m, &r)) return -1;
-    uint16_t *id = km_attr(&r, CTRL_ATTR_FAMILY_ID, NULL);
+    nl_put(&m.n, CTRL_ATTR_FAMILY_NAME, AXIS_GENL_NAME, sizeof AXIS_GENL_NAME);
+    if (nl_talk(fd, &m.n, &r.n, sizeof r)) return -1;
+    uint16_t *id = nl_attr(&r.n, GENL_HDRLEN, CTRL_ATTR_FAMILY_ID, NULL);
     return id ? *id : -1;
 }
 
 static const char *km_ifn;
 static unsigned km_index;
 static void km_close(km_tp *t) {
-    char cmdline[96];
     if (t) {
         if (t->cmd >= 0) close(t->cmd);
         if (t->ev >= 0) close(t->ev);
     }
     if (!km_ifn || !km_index || if_nametoindex(km_ifn) != km_index) return;
-    snprintf(cmdline, sizeof cmdline, "ip link del %s 2>/dev/null", km_ifn);
-    if (system(cmdline)) {}
+    rt_link_set(RTM_DELLINK, km_index, 0);
     km_ifn = NULL;
 }
 static void km_atexit(void) { km_close(NULL); }
 
 static int km_open(km_tp *t, const char *name, char *ifn, size_t ifnlen, uint16_t port) {
-    char cmdline[200];
+    int err;
     t->cmd = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC), t->ev = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC);
     if (t->cmd < 0 || t->ev < 0) return -errno;
     if ((t->fam = km_family(t->cmd)) < 0) return -ENODEV;
     snprintf(ifn, ifnlen, "%s", name && *name ? name : "axis0");
     if (strspn(ifn, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(ifn)) return -EINVAL;
-    snprintf(cmdline, sizeof cmdline, "ip link add %s type axis", ifn);
-    if (system(cmdline)) return -EIO;
+    if ((err = rt_link_add(ifn, "axis"))) return err;
     km_index = t->ifi = if_nametoindex(ifn);
     km_ifn = ifn;
     atexit(km_atexit); // die() exits: the device does not outlive us
@@ -96,15 +70,15 @@ static int km_open(km_tp *t, const char *name, char *ifn, size_t ifnlen, uint16_
     axis_kif_dev d = { .port = port, .version = AXIS_KIF_VERSION };
     km_msg m, r;
     km_init(&m, t->fam, AXIS_KIF_SET_DEV, NLM_F_ACK);
-    km_put(&m, AXIS_A_IFINDEX, &t->ifi, 4), km_put(&m, AXIS_A_MSG, &d, sizeof d);
-    return km_talk(t->ev, &m, &r);
+    nl_put(&m.n, AXIS_A_IFINDEX, &t->ifi, 4), nl_put(&m.n, AXIS_A_MSG, &d, sizeof d);
+    return nl_talk(t->ev, &m.n, &r.n, sizeof r);
 }
 static int km_fd(km_tp *t) { return t->ev; }
 static axis_kif_event *km_recv(km_tp *t) {
     static km_msg ev;
     int len;
     if (recv(t->ev, &ev, sizeof ev, 0) <= 0 || ev.n.nlmsg_type != t->fam || ev.g.cmd != AXIS_CMD_EVENT) return NULL;
-    axis_kif_event *e = km_attr(&ev, AXIS_A_MSG, &len);
+    axis_kif_event *e = nl_attr(&ev.n, GENL_HDRLEN, AXIS_A_MSG, &len);
     return e && len >= (int)offsetof(axis_kif_event, data) && e->len <= (uint32_t)(len - (int)offsetof(axis_kif_event, data)) ? e : NULL;
 }
 #define km_cmd_fn km_nl_cmd
@@ -157,7 +131,7 @@ static axis_kif_event *km_recv(km_tp *t) {
 // Runs axis-tun on the kernel data path. The device and its peers are set up already.
 static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int nr) {
     km_tp t;
-    km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
+    km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .load = c->load, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
     char *ifn = c->ifn;
     uint16_t lport = (uint16_t)(cf->port ? cf->port : 51820);
     int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);

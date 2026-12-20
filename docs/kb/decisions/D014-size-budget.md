@@ -1,6 +1,6 @@
 # D014 — Size budget under principle 11
 
-Status: each row approved by the owner on the date shown. [Principle 11](../../PRINCIPLES.md) states only the current limits; this file holds how they were reached.
+Status: each row approved by the owner on the date shown. This ledger is the only place the limits of [principle 11](../../PRINCIPLES.md) are written: the current limit is the last entry in each column. `lab/privacy/e047-size.sh` reads them from here.
 
 ## Counting
 
@@ -16,6 +16,8 @@ Count physical lines, comments and blank lines included. Run `sh lab/privacy/e04
 | 2026-12-18 | AXIS Core hybrid release: SDK, driver failure handling, Windows user I/O (+322, total only) | 1,687 | 9,786 | — |
 | 2026-12-20 | No silent userspace ([D016](D016-no-silent-userspace.md)): one exit from the kernel path with a reason (+11 measured; limit set to the measured total) | 1,687 | 9,794 | — |
 | 2026-12-20 | Kernel source ownership across peers closes the exit gap; the userspace overlap scan goes (−3) | 1,687 | 9,791 | — |
+| 2026-12-20 | Linux host state through netlink, no iproute2 ([D017](D017-one-way-to-form-a-network.md)): `rtnl.h` replaces every `ip` call and carries the netlink helpers `kmode.h` had (+69 measured) | 1,687 | 9,860 | — |
+| 2026-12-20 | Cookie gate on every service and path (spec 5): one load rule in `capacity.h` replaces three copies and reaches kernel mode, which never sent COOKIE (+3 measured, owner approved) | 1,687 | 9,863 | — |
 | 2026-12-19 | iOS adapter, first increment (includes five-line entropy fallback in core) | — | — | 604 |
 | 2026-12-19 | iOS status transport (+111) | — | — | 715 |
 | 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |

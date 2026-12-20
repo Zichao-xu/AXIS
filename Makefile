@@ -17,6 +17,7 @@ mesh:
 	./mesh/package.sh
 test:
 	python3 docs/check.py
+	sh lab/privacy/e047-size.sh
 	python3 core/tests/datapath.py
 	$(MAKE) -C core test
 	sh app/test.sh

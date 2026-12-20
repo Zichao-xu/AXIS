@@ -1,26 +1,28 @@
 ## AXIS @TAG@ preview
 
+Kernel and userspace services now use the same load rule for cookie challenges. The [WinGet workflow](https://github.com/Zichao-xu/AXIS/blob/@TAG@/packages/README.md#windows) checks Windows packages before submission. Catalog availability depends on community review.
+
 **Managed Mesh preview** — [Create a network and send one private invitation](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/MANAGED.md). An existing member can opt in with `connect --redeem`. After `invite-offline` prints a ticket, the administrator can disconnect. Keep the designated member available and preserve its private state. One reservation can be outstanding at a time. Internet discovery is optional and off by default.
 
-New format 7 networks use on-demand pairing and support up to 101 members. Upgrade all clients and drivers together. Existing networks keep their format. The 100-remote kernel test used isolated clients on Linux. Other platforms have no equivalent scale verification yet. Delegated admission remains experimental and has not had an independent security audit.
+New format 7 networks use on-demand pairing and support up to 101 members. Upgrade all clients and drivers together. Recreate networks made before the signed subnet field was added. The 100-remote kernel test used isolated clients on Linux. Other platforms have no equivalent scale verification yet. Delegated admission remains experimental and has not had an independent security audit.
 
 The iOS Network Extension adapter is in [`platform/ios`](https://github.com/Zichao-xu/AXIS/tree/@TAG@/platform/ios). [Xtrim for iPhone](https://github.com/Zichao-xu/Xtrim/tree/main/platforms/ios) builds it from a pinned AXIS revision and ships separately. Managed networks support optional signed IPv4 exits with system DNS. IPv6 stays local.
 
 Linux, macOS and Windows share one native C Mesh client. All six ZIPs include signed enrollment, direct and LAN connections, member relays, exit selection and the terminal menu. Linux packages for OpenWrt use the same binaries with procd and gateway integration.
 
-[Connect members](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#connect-members) with `axis connect`. A consenting member can offer `--share-relay`. Use `--via-member MEMBER_IP` to select it. No public relay is selected automatically. Direct groups can reload a signed roster with `--watch` and SIGHUP or Windows Ctrl+Break.
+A consenting member can offer `--share-relay`; others select it with `--via-member MEMBER_IP`. No public relay is selected automatically. Signed roster changes reach running members automatically.
 
-Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Existing signed formats 4 and 5 and E047 are unchanged.
+Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Only managed format 7 is supported. E047 stays at wire and driver version 247.
 
 AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
 
-**Migration from earlier wire protocols** — Upgrade all peers, services and drivers together. Keep signed v3 profiles, cards and pair records. E047 uses wire and driver interface 247 with no downgrade. It hides receipt numbers and peer slots. Packet sizes, offsets and timing remain visible. Profiles from before AXIS v3 and Mesh groups from before format 4 are incompatible. Pairing and handshakes both depend on ML-KEM-768, with no classical fallback.
+**Migration from earlier wire protocols** — Upgrade all peers, services and drivers together. Keep signed v3 profiles, cards and pair records. E047 uses wire and driver interface 247 with no downgrade. It hides receipt numbers and peer slots. Packet sizes, offsets and timing remain visible. Profiles from before AXIS v3 and Mesh networks from earlier builds are incompatible. Pairing and handshakes both depend on ML-KEM-768, with no classical fallback.
 
 [Pair devices](https://github.com/Zichao-xu/AXIS/blob/@TAG@/app/README.md#manage-a-local-profile) · [Set up Mesh](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md) · [Protocol](https://github.com/Zichao-xu/AXIS/blob/@TAG@/docs/spec/axis-e047.md)
 
 Download **`axis-<os>-<arch>.zip`** and extract the entire directory. Run `axis` (Windows: `axis.exe`) for the dashboard, press **m** for actions, or use `axis status` for a snapshot. Keep the companion `axis-tun` executable beside the client.
 
-[Link a client to OpenWrt](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/README.md#link-a-client-to-openwrt) with `axis link`, then run `axis connect` or opt into an IPv4 exit with `axis connect --exit-v4`. Upgrade the OpenWrt gateway first. The client uses the signed gateway for system DNS during exit sessions. This requires dnsmasq and a working router resolver. IPv6 stays local. Keep the entire extracted directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client. Existing Mesh format 4 enrollment remains valid.
+[Form a network](https://github.com/Zichao-xu/AXIS/blob/@TAG@/app/README.md#form-a-network) with `axis create`, `axis invite` and `axis join`; Mesh format 7 is the only network format and earlier Mesh networks must be created again. Choose a signed exit with `axis exit MEMBER_IP`; on an OpenWrt gateway run `axis gateway on`. The exit serves system DNS and needs dnsmasq on OpenWrt. IPv6 stays local. Keep the entire extracted directory and run `axis mesh` for help. The smaller `axis-mesh-linux-<arch>.tar.gz` contains just the native Mesh client.
 
 | Platform | ARM64 | AMD64 |
 | --- | --- | --- |
