@@ -12,6 +12,7 @@
 #include "axis/device.h"
 #include "axis/crypto.h"
 #include "axis_kif.h"
+#include "capacity.h"
 
 typedef struct km km;
 // a command to the kernel: body of len bytes; reply (if any) copied into reply, up to rlen; 0 or -errno
@@ -21,6 +22,7 @@ struct km {
     km_cmd_fn cmd;
     void *tp;            // the transport's state
     axis_device *dev;
+    axis_load load;      // cookie gate counter for dev
     int npeers;
     char **aips;         // per peer: allowed IPs as configured ("a.b.c.d/n, ...")
     uint64_t *ptx, *prx; // per peer: bytes sent / received, for the status interface
@@ -124,7 +126,7 @@ static void km_event(km *k, const axis_kif_event *e, uint64_t now) {
             axis_device_unknown(k->dev, idx, &from, now, &out);
         } else {
             int rc;
-            axis_device_control(k->dev, now, 0, e->data, e->len, &from, &out, &rc);
+            axis_device_control(k->dev, now, under_load(&k->load, now), e->data, e->len, &from, &out, &rc);
         }
     } else { // FRAME, KEY_USED: authenticated by the kernel under local_index
         axis_keypair *kp = axis_device_rx(k->dev, e->local_index, now, &p);
