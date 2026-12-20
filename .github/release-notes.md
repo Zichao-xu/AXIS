@@ -1,8 +1,10 @@
 ## AXIS @TAG@ preview
 
+Kernel and userspace services now use the same load rule for cookie challenges. The [WinGet workflow](https://github.com/Zichao-xu/AXIS/blob/@TAG@/packages/README.md#windows) checks Windows packages before submission. Catalog availability depends on community review.
+
 **Managed Mesh preview** — [Create a network and send one private invitation](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/MANAGED.md). An existing member can opt in with `connect --redeem`. After `invite-offline` prints a ticket, the administrator can disconnect. Keep the designated member available and preserve its private state. One reservation can be outstanding at a time. Internet discovery is optional and off by default.
 
-New format 7 networks use on-demand pairing and support up to 101 members. Upgrade all clients and drivers together. Existing networks keep their format. The 100-remote kernel test used isolated clients on Linux. Other platforms have no equivalent scale verification yet. Delegated admission remains experimental and has not had an independent security audit.
+New format 7 networks use on-demand pairing and support up to 101 members. Upgrade all clients and drivers together. Recreate networks made before the signed subnet field was added. The 100-remote kernel test used isolated clients on Linux. Other platforms have no equivalent scale verification yet. Delegated admission remains experimental and has not had an independent security audit.
 
 The iOS Network Extension adapter is in [`platform/ios`](https://github.com/Zichao-xu/AXIS/tree/@TAG@/platform/ios). [Xtrim for iPhone](https://github.com/Zichao-xu/Xtrim/tree/main/platforms/ios) builds it from a pinned AXIS revision and ships separately. Managed networks support optional signed IPv4 exits with system DNS. IPv6 stays local.
 
@@ -10,7 +12,7 @@ Linux, macOS and Windows share one native C Mesh client. All six ZIPs include si
 
 A consenting member can offer `--share-relay`; others select it with `--via-member MEMBER_IP`. No public relay is selected automatically. Signed roster changes reach running members automatically.
 
-Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Existing signed formats 4 and 5 and E047 are unchanged.
+Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Only managed format 7 is supported. E047 stays at wire and driver version 247.
 
 AXIS brings the terminal client and Mesh together with fully post-quantum public-key cryptography. ML-DSA-44 signs identity cards and enrollment records. ML-KEM-768 protects pairing and establishes fresh session keys. A unique secret for each pair authenticates the handshake. AES-256-GCM encrypts traffic.
 

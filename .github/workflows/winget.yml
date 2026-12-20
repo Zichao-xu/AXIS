@@ -1,0 +1,75 @@
+name: WinGet
+on:
+  pull_request:
+    paths:
+      - packages/scripts/winget.py
+      - packages/scripts/test_winget.py
+      - .github/workflows/winget.yml
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      WINGET_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-2025
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      digest: ${{ steps.pick.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python -m unittest discover -s packages/scripts -p test_winget.py
+      - id: pick
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -z "$TAG" ]]; then
+            TAG=$(gh api repos/Zichao-xu/AXIS/releases --jq '[.[] | select(.draft == false)][0].tag_name')
+          fi
+          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+){0,2}$ ]]
+          digest=$(python packages/scripts/winget.py "$TAG")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Install the portable client and exercise its companion executable
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          winget --version
+          winget validate --manifest winget
+          winget settings --enable LocalManifestFiles
+          winget install --manifest winget --scope user --disable-interactivity --accept-source-agreements
+          $env:Path = [Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
+          axis version
+          if ((axis mesh | Out-String) -notmatch 'AXIS Mesh') { throw 'Missing Mesh companion' }
+  submit:
+    if: github.event_name != 'pull_request' && github.repository == 'Zichao-xu/AXIS' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+    needs: validate
+    runs-on: ubuntu-latest
+    concurrency: winget-${{ needs.validate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Submit to the community repository
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          DIGEST: ${{ needs.validate.outputs.digest }}
+        run: |
+          : "${GH_TOKEN:?Missing WINGET_TOKEN}"
+          python3 packages/scripts/winget.py "$TAG" --submit "${DIGEST:?Missing validated digest}"

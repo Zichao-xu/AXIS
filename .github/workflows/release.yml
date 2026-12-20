@@ -238,6 +238,15 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --title "AXIS $VERSION" --prerelease \
             --notes-file release-notes.md
 
+  winget:
+    needs: [plan, publish]
+    if: github.event_name == 'push' && github.repository == 'Zichao-xu/AXIS'
+    uses: ./.github/workflows/winget.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+    secrets:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+
   feeds:
     needs: publish
     if: >-
