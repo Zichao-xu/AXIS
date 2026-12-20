@@ -2,7 +2,7 @@
 
 Kernel and userspace services now use the same load rule for cookie challenges. The [WinGet workflow](https://github.com/Zichao-xu/AXIS/blob/@TAG@/packages/README.md#windows) checks Windows packages before submission. Catalog availability depends on community review.
 
-**Managed Mesh preview** — [Create a network and send one private invitation](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/MANAGED.md). An existing member can opt in with `connect --redeem`. After `invite-offline` prints a ticket, the administrator can disconnect. Keep the designated member available and preserve its private state. One reservation can be outstanding at a time. Internet discovery is optional and off by default.
+**Managed Mesh preview** — [Create a network and send one private invitation](https://github.com/Zichao-xu/AXIS/blob/@TAG@/mesh/native/MANAGED.md). An existing member can opt in with `connect --redeem`. After `invite-offline` prints a ticket, the administrator can disconnect. Keep the designated member available and preserve its private state. One reservation can be outstanding at a time. Internet discovery is on by default.
 
 New format 7 networks use on-demand pairing and support up to 101 members. Upgrade all clients and drivers together. Recreate networks made before the signed subnet field was added. The 100-remote kernel test used isolated clients on Linux. Other platforms have no equivalent scale verification yet. Delegated admission remains experimental and has not had an independent security audit.
 
@@ -10,7 +10,7 @@ The iOS Network Extension adapter is in [`platform/ios`](https://github.com/Zich
 
 Linux, macOS and Windows share one native C Mesh client. All six ZIPs include signed enrollment, direct and LAN connections, member relays, exit selection and the terminal menu. Linux packages for OpenWrt use the same binaries with procd and gateway integration.
 
-A consenting member can offer `--share-relay`; others select it with `--via-member MEMBER_IP`. No public relay is selected automatically. Signed roster changes reach running members automatically.
+Basic use needs only `create`, `invite` and `join`: a member with a public IPv4 address relays by default, members on the same LAN find each other by an authenticated broadcast even offline, and an unreachable member restarts the encrypted address exchange every minute after a network change. `--share-relay` and `--via-member MEMBER_IP` remain. No public relay is selected automatically. Signed roster changes reach running members automatically.
 
 Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Only managed format 7 is supported. E047 stays at wire and driver version 247.
 
