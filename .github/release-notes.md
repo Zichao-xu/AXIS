@@ -10,7 +10,7 @@ The iOS Network Extension adapter is in [`platform/ios`](https://github.com/Zich
 
 Linux, macOS and Windows share one native C Mesh client. All six ZIPs include signed enrollment, direct and LAN connections, member relays, exit selection and the terminal menu. Linux packages for OpenWrt use the same binaries with procd and gateway integration.
 
-A consenting member can offer `--share-relay`; others select it with `--via-member MEMBER_IP`. No public relay is selected automatically. Signed roster changes reach running members automatically.
+Basic use needs only `create`, `invite` and `join`: a member with a public IPv4 address relays by default, members on the same LAN find each other by an authenticated broadcast even offline, and an unreachable member restarts the encrypted address exchange every minute after a network change. `--share-relay` and `--via-member MEMBER_IP` remain. No public relay is selected automatically. Signed roster changes reach running members automatically.
 
 Mesh prefers the matching kernel driver and falls back to userspace, using Wintun on Windows. Standalone profiles retain their 16-peer limit. Default exits stay on the kernel path in groups of any size. A cold handshake can cost the first packet. Only managed format 7 is supported. E047 stays at wire and driver version 247.
 
