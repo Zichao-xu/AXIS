@@ -9,6 +9,7 @@ Status: accepted by the owner (2026-12-20) and merged. Accepted on Linux in lab 
 - **Format 7 carries what only the old paths had (2026-12-20):**
   - *Desktop exits.* The administrator signs the exit role (`axis mesh set-exit`). A device opts in with `axis exit MEMBER_IP|off`, kept in its private home; a roster cannot set it. The exit's two IPv4 halves join its allowed prefixes, so `kcore` and the userspace engine keep every other owner by longest match (spec §7.6, commit ee23b7a); the default routes and system DNS follow the exit pair's first DNS answer.
   - *Gateway subnets.* The administrator signs one private subnet per member (`axis mesh set-subnet`), a new roster field. Every member accepts that member as its source and routes it unless it overlaps an attached network. On OpenWrt, `axis gateway on` opens forwarding for the router's signed roles.
+  - *Public discovery on by default (owner, 2026-12-20).* Cross-network discovery (public STUN, encrypted address exchange over public MQTT) needs no per-device consent: `axis mesh internet on|off` and the `allow-internet` home file are removed. The documentation states what the providers see; `AXIS_INVITE_STUN` and `AXIS_HINT_MQTT` replace or, when empty, disable each list.
   - *Outer route protection, once in Mesh.* While an exit is chosen, Mesh keeps its own outer IPv4 sockets on the uplink found before the default routes, with one socket option per platform at the I/O boundary. This replaces the per-platform endpoint pins (`linux_exit.h`, `lan.c` on macOS, `win_control.h`), which could not follow automatic paths. ICE is off while an exit is chosen.
 - **Nothing in the core changes.** E047, its handshake, authentication, replay protection and denial-of-service defenses stay as they are. Mesh's engine edit rule (`mesh/native/live.h`) now lets only an exit's two halves contain other prefixes and keeps the table editable after the exit, because format 7 pairs arrive later.
 
@@ -32,5 +33,5 @@ There were about six ways to form a network, each with its own steps and limits.
 
 ## Open, for later owner decisions
 
-- How consent to public discovery services (STUN, MQTT) is given once instead of per device, and whether members replace them as the default observers and rendezvous.
+- Whether members replace the public STUN and MQTT services as the default observers and rendezvous.
 - Signed subnets on iPhone (Xtrim routes members and the exit only).
