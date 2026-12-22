@@ -204,6 +204,15 @@ static int opens(axis_keypair *rx, const uint8_t *pk) { // an 18-byte payload (a
 }
 
 int main(void) {
+    // Keep multiple allocations live so allocator reuse cannot mask misalignment.
+    axis_device devices[16];
+    for (size_t i = 0; i < 16; i++) {
+        CHECK(!axis_device_init(&devices[i], (uint8_t[32]){17}, i % 3));
+        CHECK((uintptr_t)devices[i].peers % _Alignof(axis_dpeer) == 0);
+    }
+    for (size_t i = 0; i < 16; i++) axis_device_free(&devices[i]);
+    CHECK(axis_device_init(devices, (uint8_t[32]){17}, SIZE_MAX) != 0);
+    CHECK(axis_device_init(devices, (uint8_t[32]){17}, SIZE_MAX / sizeof(axis_dpeer)) != 0);
     // A new signed roster changes future handshakes, not the active traffic key.
     {
         reset(3);
