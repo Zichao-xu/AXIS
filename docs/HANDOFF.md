@@ -4,7 +4,7 @@ Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/) and [mesh/AUDIT.md](../mesh/AUDIT.md), history to git.
 The per-change log that used to live here ends at commit 107b7ee (`git show 107b7ee:docs/HANDOFF.md`).
 
-Updated 2026-12-23 · v27 is published; the macOS exit fixes below are on `codex/mac-exit-isolation` and three ported fixes on `codex/port-measured-fixes` on top of it. Neither is merged or released. See [published previews](https://github.com/Zichao-xu/AXIS/releases).
+Updated 2026-12-23 · v27 is published; the macOS exit fixes below are merged but not in v27. Three ported fixes on `codex/port-measured-fixes` await review. See [published previews](https://github.com/Zichao-xu/AXIS/releases).
 
 ## Now
 
@@ -26,7 +26,7 @@ Updated 2026-12-23 · v27 is published; the macOS exit fixes below are on `codex
 
 ## Open, in order
 
-1. **Kernel exit in networks of three or more ([D016](kb/decisions/D016-no-silent-userspace.md)):** `kcore` owns sources by longest match across peers and Mesh keeps the kernel path. v27 on macOS drops received packets of 285–572 bytes, loses its outer path once the exit's default routes are installed, and refuses to select an exit again. All three are fixed on `codex/mac-exit-isolation` and accepted on one Mac with an OpenWrt exit, kernel paths at both ends ([evidence](kb/experiments/macos-rx-sizes.md)). On that branch `make test`, `interop.py`, the four `three.py` cases (Linux x86-64, userspace) and the macOS ARM64, Linux and Windows client builds and the kext build pass (macOS x86-64 not built). Next: merge, release. Still open: timeouts under heavy host load, handover with an exit, IPv6, duplicate prefixes, limits, missing driver.
+1. **Kernel exit in networks of three or more ([D016](kb/decisions/D016-no-silent-userspace.md)):** `kcore` owns sources by longest match across peers and Mesh keeps the kernel path. v27 on macOS drops received packets of 285–572 bytes, loses its outer path once the exit's default routes are installed, and refuses to select an exit again. All three are fixed on `main` and accepted on one Mac with an OpenWrt exit, kernel paths at both ends ([evidence](kb/experiments/macos-rx-sizes.md)). For that change `make test`, `interop.py`, the four `three.py` cases (Linux x86-64, userspace) and the macOS ARM64, Linux and Windows client builds and the kext build pass (macOS x86-64 not built). Next: release. Still open: timeouts under heavy host load, handover with an exit, IPv6, duplicate prefixes, limits, missing driver.
 2. **iPhone daily use:** cellular handover, sleep and wake, browsing latency and sustained throughput on the current Xtrim build.
 3. **Windows:** Mesh on the kernel driver, live edits, exit DNS, ARM64 on hardware.
 4. **E054 one-sided WAN setup failure:** still unexplained.
