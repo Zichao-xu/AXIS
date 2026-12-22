@@ -2,21 +2,6 @@
 
 #include "axis/dataplane.h"
 
-static inline void put32(uint8_t *p, uint32_t v) {
-    p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24);
-}
-static inline uint32_t get32(const uint8_t *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
-static inline void put64(uint8_t *p, uint64_t v) {
-    for (int i = 0; i < 8; i++) p[i] = (uint8_t)(v >> (8 * i));
-}
-static inline uint64_t get64(const uint8_t *p) {
-    uint64_t v = 0;
-    for (int i = 7; i >= 0; i--) v = v << 8 | p[i];
-    return v;
-}
-
 int axis_keypair_init(axis_keypair *kp, const uint8_t tx_key[AXIS_KEY_LEN], const uint8_t rx_key[AXIS_KEY_LEN],
                       uint32_t local_index, uint32_t remote_index, uint64_t tx_first_seq) {
     memset(kp, 0, sizeof *kp);
@@ -59,8 +44,8 @@ size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, unsigned lane, axis_b
         uint32_t len = b->len;
         uint64_t ctr = (uint64_t)lane << AXIS_LANE_SHIFT | (base + i);
         h[0] = AXIS_MSG_DATA, h[1] = AXIS_PROTOCOL_VERSION, h[2] = h[3] = 0;
-        put32(h + 4, kp->remote_index);
-        put64(h + 8, ctr);
+        axis_put32(h + 4, kp->remote_index);
+        axis_put64(h + 8, ctr);
         axis_aead_seal(tx, ctr, h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
                        h + AXIS_HDR_LEN + len);
         b->len = len + AXIS_OVERHEAD;
@@ -70,7 +55,7 @@ size_t axis_seal_batch_on(axis_keypair *kp, axis_aead *tx, unsigned lane, axis_b
 
 int axis_peek_index(const uint8_t *data, size_t len, uint32_t *receiver_index) {
     if (len < AXIS_OVERHEAD || data[0] != AXIS_MSG_DATA || data[1] != AXIS_PROTOCOL_VERSION || data[2] | data[3]) return -1;
-    *receiver_index = get32(data + 4);
+    *receiver_index = axis_get32(data + 4);
     return 0;
 }
 
@@ -115,10 +100,10 @@ size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_
         uint32_t idx;
         if (axis_peek_index(b->data, b->len, &idx)) { status[i] = AXIS_EFORMAT; continue; }
         if (idx != kp->local_index) { status[i] = AXIS_EINDEX; continue; }
-        if (get64(b->data + 8) >> AXIS_LANE_SHIFT >= AXIS_LANES) { status[i] = AXIS_EFORMAT; continue; }
+        if (axis_get64(b->data + 8) >> AXIS_LANE_SHIFT >= AXIS_LANES) { status[i] = AXIS_EFORMAT; continue; }
         uint32_t len = b->len - AXIS_OVERHEAD;
         uint8_t *h = b->data;
-        if (axis_aead_open(rx, get64(h + 8), h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
+        if (axis_aead_open(rx, axis_get64(h + 8), h, AXIS_HDR_LEN, h + AXIS_HDR_LEN, h + AXIS_HDR_LEN, len,
                            h + AXIS_HDR_LEN + len)) {
             status[i] = AXIS_EAUTH;
             continue;
@@ -129,7 +114,7 @@ size_t axis_open_batch_on(axis_keypair *kp, axis_aead *rx, axis_buf *bufs, size_
     axis_lane *held = NULL;
     for (size_t i = 0; i < n; i++) {
         if (status[i] != AXIS_OK) continue;
-        uint64_t c = get64(bufs[i].data + 8);
+        uint64_t c = axis_get64(bufs[i].data + 8);
         axis_lane *l = &kp->lane[c >> AXIS_LANE_SHIFT];
         if (l != held) {
             if (held) atomic_flag_clear_explicit(&held->lock, memory_order_release);
