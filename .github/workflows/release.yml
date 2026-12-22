@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['*.md', '**/*.md', 'docs/**', 'lab/**', 'LICENSE', '.github/workflows/release.yml', '.github/workflows/feeds.yml']
+    paths-ignore: ['*.md', '**/*.md', 'docs/**', 'lab/**', 'LICENSE', 'packages/scripts/winget.py', 'packages/scripts/test_winget.py', '.github/workflows/release.yml', '.github/workflows/feeds.yml']
   workflow_dispatch:
     inputs:
       sync_only:
