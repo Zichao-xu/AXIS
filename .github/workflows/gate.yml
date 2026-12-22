@@ -1,0 +1,25 @@
+# One required status for main, computed from all other runs on the commit (.github/gate.py).
+# Runs the copy on main and never checks out the commit it judges.
+name: gate
+on:
+  workflow_run:
+    workflows: ["AXIS terminal client", "Documentation and size", "Linux package checks", "WinGet", "linux-kmod", "macOS terminal", "macos-kext", "windows-driver", "x86-tiers"]
+    types: [requested, completed]
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+concurrency:
+  group: gate-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: github.event.workflow_run.event != 'push' || github.event.workflow_run.head_branch != 'main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: python3 .github/gate.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
