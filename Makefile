@@ -16,6 +16,7 @@ client:
 mesh:
 	./mesh/package.sh
 test:
+	sh mesh/tests/exit-routes.sh
 	python3 docs/check.py
 	sh lab/privacy/e047-size.sh
 	python3 core/tests/datapath.py

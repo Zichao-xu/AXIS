@@ -118,14 +118,14 @@ static void lane_worker(void *arg, wait_result_t wr) {
     thread_terminate(current_thread());
 }
 
-// ---- receive ----
+// ax_demux reads the first mbuf. With an empty chain, mbuf_copyback grows only the last one.
 static void deliver(ax_dev *d, void **w, size_t n) {
     for (size_t i = 0; i < n; i++) {
         uint8_t *ip = (uint8_t *)w[i] + AXIS_HDR_LEN;
         uint32_t pl = (uint32_t)ip[2] << 8 | ip[3], af = htonl(AF_INET);
         struct ifnet_stat_increment_param st = { .packets_in = 1, .bytes_in = pl };
         mbuf_t m = NULL;
-        if (mbuf_allocpacket(MBUF_WAITOK, 4 + pl, NULL, &m) || mbuf_copyback(m, 0, 4, &af, MBUF_WAITOK) ||
+        if (mbuf_allocpacket(MBUF_WAITOK, 4 + pl, &(unsigned int){1}, &m) || mbuf_copyback(m, 0, 4, &af, MBUF_WAITOK) ||
             mbuf_copyback(m, 4, pl, ip, MBUF_WAITOK)) {
             if (m) mbuf_freem(m);
             ifnet_stat_increment_in(d->ifp, 0, 0, 1);
