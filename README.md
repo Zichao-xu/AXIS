@@ -72,3 +72,5 @@ The AXIS core is written in C. wolfGuard is included for reference. Record the u
 ## License
 
 AXIS's own code is MIT-licensed ([LICENSE](LICENSE)). Third-party directories keep their own licenses, listed above.
+
+[broken on purpose](docs/does-not-exist.md)
