@@ -1,59 +1,61 @@
 # AXIS
 
-AXIS is an experimental IP tunnel with fully post-quantum public-key cryptography. The standalone client and Mesh use the same [protocol](docs/spec/axis-e047.md).
+**Secure connections that stay up as machines and networks change.**
 
-- **Identity** — ML-DSA-44 signs device cards and enrollment records.
-- **Pairing** — ML-KEM-768 protects the unique secret shared by each pair of devices.
-- **Sessions** — Each handshake uses fresh ML-KEM-768 keys and authenticates the exchange with the pair secret. AES-256-GCM encrypts traffic.
+AXIS connects your devices over encrypted IP tunnels, one to one or as a mesh. It uses post-quantum key exchange and runs on Linux, macOS and Windows, including OpenWrt routers.
 
-[Pair two devices](app/README.md#manage-a-local-profile) or [create a Mesh network](app/README.md#form-a-network). Verify identity fingerprints independently. Pairing and handshakes both rely on ML-KEM-768. There is no classical fallback.
+> **Experimental.** Every release is a preview, and AXIS has not had an independent security review. Keep all devices on the same version.
 
-**The connection is the invariant. Machines and paths are variables.**
+## Connect two devices
 
-AXIS is a kernel-driven tunnel: on every platform the data path runs in the kernel (a Linux module, a Windows NDIS driver, a macOS kext), all built on one shared kernel core, while the handshake, rekeying and path selection stay in the userspace `axis-tun`. Protocol logic exists once. The userspace data path in `axis-tun` is the reference implementation and the fallback where a kernel path is not available yet. Platform-specific code handles only network interfaces, sockets and the control channel. See [platform integrations](platform/README.md).
-
-Peers and kernel drivers must run matching versions. Upgrade them together and check the [release notes](https://github.com/Zichao-xu/AXIS/releases) for compatibility. AXIS is the transport core for Xtrim and CustHub. NAT traversal, relays and configuration distribution live outside the core; the core keeps a set of paths per peer and recovers from a peer restart.
-
-## Run AXIS
-
-[Download the latest release](https://github.com/Zichao-xu/AXIS/releases) or [add a signed package repository](https://zichao-xu.github.io/AXIS/).
-
-For Windows, check [WinGet availability and installation](packages/README.md#windows).
-
-The main package is `axis-<os>-<arch>.zip` for macOS (`darwin`), Linux and Windows. Use `arm64` or `amd64` to match the host. Extract the entire directory. The `axis` command opens the terminal interface and `axis-tun` runs the tunnel. See the [build instructions](app/README.md) for unreleased versions.
+[Download a release](https://github.com/Zichao-xu/AXIS/releases) or add the [signed Linux package repository](https://zichao-xu.github.io/AXIS/). Extract the whole ZIP, keep its files together, then run these as root or administrator:
 
 ```sh
-axis                  # Open the dashboard. Press m for actions.
-axis status           # Print one snapshot.
-axis up -f FILE       # Start a foreground tunnel.
+axis create    # first device: create the network
+axis invite    # first device: print a single-use ticket
+axis join      # new device: paste the ticket
 ```
 
-[Linux packages](packages/README.md), including OpenWrt, are built automatically on main code changes and release tags. Add the [signed package repository](https://zichao-xu.github.io/AXIS/) once for APT, DNF/YUM, pacman, Alpine apk and OpenWrt opkg or apk.
+Send the ticket privately. `create` and `join` install a background service that starts at boot. Run `axis` for the dashboard or `axis status` for a snapshot. The [client guide](app/README.md) covers the rest, including [pairing two devices by hand](app/README.md#manage-a-local-profile) without Mesh.
 
-On Linux, macOS and Windows, use [axis create, invite and join](app/README.md#form-a-network) for Mesh. Keep the full ZIP contents together. Run `axis mesh` for commands or press **m**
-then **M** in the dashboard. For a minimal Linux installation,
-the native Mesh archive also works without the terminal application.
+By default, Mesh uses public STUN and MQTT services to find devices across networks. They carry no tunnel traffic. See the [privacy notice](PRIVACY.md) for what they can see and how to turn them off.
 
-## Build from one checkout
+## What it does
 
-| Command | Output |
-| --- | --- |
-| `make` | Local terminal client and engine under `core/build`, including Mesh on Linux |
-| `make test` | Core, terminal and Mesh unit checks |
-| `make mesh` | Static Linux arm64 and amd64 archives in `mesh/native/build/pq/packages` |
-| `make packages RELEASE_DIR=/input` | [Linux packages](packages/README.md) including OpenWrt |
+- **Keeps sessions through network changes.** A tunnel can move between Wi-Fi, cellular, IPv4 and IPv6 without starting over.
+- **Finds a path.** Mesh tries direct connections first. A third device can relay if you [allow it to](mesh/native/MANAGED.md).
+- **Routes through your devices.** Send IPv4 and DNS through a chosen [exit](mesh/native/README.md#exits-and-gateway-subnets), or reach the private network behind a gateway.
+- **Uses one cryptographic design.** ML-KEM-768 for key exchange, ML-DSA-44 for identities and AES-256-GCM for traffic, with no negotiation and no classical fallback. The [specification](docs/spec/axis-e047.md) is public.
 
-The [client](app/README.md), [Mesh](mesh/native/README.md#build) and
-[distribution tools](packages/README.md) share this source tree. No sibling
-checkout is needed. Mesh handles membership and discovery outside the core.
+Not every network pair can connect directly. Two devices behind strict routers may need a relay.
 
-## Documentation
+## Platform support
 
-- [Terminal client](app/README.md) — local CLI and live terminal view
-- [Protocol specification](docs/spec/axis-e047.md) and [test vectors](docs/spec/axis-e047-vectors.txt)
-- [Design principles](docs/PRINCIPLES.md) and [review guide](docs/REVIEW.md)
-- [Platform integrations and deployment files](platform/README.md), [Mesh implementation](mesh/README.md), [Mesh design](docs/mesh.md), [App plan](docs/app.md)
-- [Research notes](docs/kb/README.md), including the [cryptography survey](docs/kb/03-cryptography.md), and [experiments](lab/)
+AXIS moves traffic in the kernel where a driver is available and otherwise in userspace. All drivers share [one core](platform/README.md).
+
+| System | Kernel driver | Without the driver |
+| --- | --- | --- |
+| Linux, OpenWrt | [Module](platform/linux/kmod/README.md), built for your kernel | Userspace |
+| Windows | [NDIS driver](platform/windows/kmod/README.md); Mesh on it is not yet accepted | Userspace through Wintun |
+| macOS, Apple silicon | [Kernel extension](platform/macos/kext/README.md), requires reduced system security | Userspace |
+| macOS, Intel | None | Userspace |
+
+AXIS is also the transport core for the Xtrim app, including on [iPhone](platform/ios/README.md). See [device test results](docs/HANDOFF.md#accepted-on-real-devices) for what has been tried on real hardware.
+
+## Build
+
+```sh
+make                                  # client and engine in core/build
+make test                             # core, client and Mesh checks
+make mesh                             # static Linux Mesh archives
+make packages RELEASE_DIR=/input      # Linux packages, including OpenWrt
+```
+
+## Learn more
+
+- **Use:** [client](app/README.md), [Mesh](mesh/native/README.md), [packages and WinGet](packages/README.md)
+- **Design:** [principles](docs/PRINCIPLES.md), [protocol](docs/spec/axis-e047.md) and [test vectors](docs/spec/axis-e047-vectors.txt), [Mesh design](docs/mesh.md), [app plan](docs/app.md)
+- **Review:** [review guide](docs/REVIEW.md), [current status](docs/HANDOFF.md), [Mesh audit](mesh/AUDIT.md), [experiments](docs/kb/README.md)
 
 ## Third-party code
 
