@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/axis-light.png">
+  <img src="docs/brand/axis-dark.png" width="128" height="128" alt="AXIS logo">
+</picture>
+
 # AXIS
 
 **Secure connections that stay up as machines and networks change.**
