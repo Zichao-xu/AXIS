@@ -16,4 +16,4 @@ Status: accepted by the owner (2026-12-23 and 2026-12-24). It replaces [D015](D0
 
 1. The engine interface and separate programs: done.
 2. Mesh, the client, packages, updates and the iOS adapter moved to Xtrim with their history: done. The hand-pairing commands of the client went with it, because the engine has its own.
-3. The owner chose to switch both `main` branches at once (2026-12-24), before Xtrim publishes the client and package feeds. Until then the feeds stay at v29.
+3. The owner chose to switch both `main` branches at once (2026-12-24), before Xtrim publishes the client and package feeds. Xtrim published both the same day with new signing keys. The AXIS feeds stay at v29.

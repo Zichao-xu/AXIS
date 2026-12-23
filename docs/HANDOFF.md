@@ -24,7 +24,7 @@ Updated 2026-12-24 · the split is on `main` in both repositories.
 
 ## Open, in order
 
-1. **Publication gap.** v29 is the last AXIS release with the client. The package feeds stay at v29 until Xtrim publishes its own. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
+1. **Former client.** v29 is the last AXIS release with the client. Xtrim publishes the client and its own feeds since `cli-v1` (2026-12-24). The old AXIS feeds stay online at v29 and are no longer updated. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
 2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
 4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, duplicate prefixes, limits, missing driver.
