@@ -123,8 +123,8 @@ int axis_aead_copy(axis_aead *dst, const axis_aead *src) {
 }
 
 void axis_aead_wipe(axis_aead *a) {
-    volatile uint8_t *p = a->opaque;
-    for (size_t i = 0; i < sizeof a->opaque; i++) p[i] = 0;
+    volatile uint64_t *p = (volatile uint64_t *)(void *)a->opaque; // 16-byte aligned
+    for (size_t i = 0; i < sizeof a->opaque / sizeof *p; i++) p[i] = 0;
 }
 
 static inline void ctr_block(uint8_t b[16], uint64_t counter, uint32_t c) {

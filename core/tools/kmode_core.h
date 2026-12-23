@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "axis/allowedips.h"
 #include "axis/device.h"
 #include "axis/crypto.h"
 #include "axis_kif.h"
@@ -19,7 +20,9 @@ typedef struct km km;
 typedef int (*km_cmd_fn)(km *k, int cmd, const void *body, int len, void *reply, int rlen);
 struct km {
     _Atomic int failed;
-    km_cmd_fn cmd;
+    km_cmd_fn cmd;       // NULL in userspace, where km only describes the peers
+    axis_aip *aip;       // the peers' allowed IPs
+    int controlled;      // peers come over the UAPI (edit.h)
     void *tp;            // the transport's state
     axis_device *dev;
     axis_load load;      // cookie gate counter for dev

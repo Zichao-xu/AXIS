@@ -1,10 +1,9 @@
-// Local, read-only UAPI. One outstanding operation on the service event loop.
+// Local UAPI, for administrators. One outstanding operation on the service event loop.
 // A stalled reader never blocks driver events, rekeys or STOP.
 #pragma once
 #include <fcntl.h>
 #include <io.h>
 #include <sddl.h>
-#include "status.h"
 
 #define PIPE_BASE "\\\\.\\pipe\\axis\\"
 typedef struct {
@@ -12,14 +11,14 @@ typedef struct {
     OVERLAPPED io;
     enum { CONNECT, READ_OP, WRITE_OP } phase;
     DWORD used;
-    char op[7];
+    char op[UAPI_OP];
     uint64_t deadline;
     status_reply reply;
 } status_pipe;
 
 static void status_listen(status_pipe *p) {
     p->phase = CONNECT;
-    p->deadline = 0;
+    p->deadline = p->used = 0;
     DisconnectNamedPipe(p->h);
     ResetEvent(p->io.hEvent);
     if (ConnectNamedPipe(p->h, &p->io) || GetLastError() != ERROR_IO_PENDING)
@@ -52,22 +51,31 @@ static void status_complete(status_pipe *p, km *k, int port, uint64_t now) {
     DWORD n;
     if (p->phase != CONNECT && (!GetOverlappedResult(p->h, &p->io, &n, FALSE) || !n)) return status_listen(p);
     ResetEvent(p->io.hEvent);
-    if (p->phase != READ_OP) {
-        p->used = 0;
-        p->deadline = now + 500000000ULL; // five service ticks for a local request
-    } else p->used += n;
+    if (p->phase == READ_OP) p->used += n;
+    else p->deadline = now + 500000000ULL; // five service ticks for a local request
+    size_t len = uapi_end(p->op, p->used);
     BOOL ok;
-    if (p->used < sizeof p->op) {
+    if (!len) {
         p->phase = READ_OP;
         ok = ReadFile(p->h, p->op + p->used, sizeof p->op - p->used, NULL, &p->io);
     } else {
-        if (status_request(&p->reply, p->op, p->used)) {
+        int kind = uapi_kind(p->op, len);
+        p->reply.len = 0;
+        if (kind == UAPI_GET) {
             // The Windows device clock counts from boot. UAPI timestamps use Unix time.
             struct timespec wall;
             timespec_get(&wall, TIME_UTC);
             uint64_t epoch = (uint64_t)wall.tv_sec * 1000000000ULL + wall.tv_nsec - now;
             status_get(&p->reply, port, k->dev, k->npeers, k->aips, k->ptx, k->prx, epoch);
+        } else { // on the thread that owns the data path, between packets
+            peer_edit e;
+            int err = kind == UAPI_SET ? edit_parse(k, p->op + 6, &e) : EINVAL;
+            if (!err) err = edit_peer(k, &e);
+            axis_wipe(&e, sizeof e);
+            emit(&p->reply, "errno=%d\n\n", err);
         }
+        memmove(p->op, p->op + len, p->used -= (DWORD)len);
+        axis_wipe(p->op + p->used, len);
         if (p->reply.len >= STATUS_CAP) return status_listen(p);
         p->phase = WRITE_OP;
         ok = WriteFile(p->h, p->reply.buf, (DWORD)p->reply.len, NULL, &p->io);

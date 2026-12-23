@@ -8,7 +8,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <process.h>
+#include <stdint.h>
+static uint64_t now_ns(void) { return GetTickCount64() * 1000000ULL; }
+#include "axis/core.h"
+#include "../tools/conf.h"
 #include "../tools/kmode_core.h"
+#include "../tools/status.h"
+#include "../tools/edit.h"
 #include "../tools/status_win.h"
 
 static status_pipe server;
@@ -68,7 +74,7 @@ int main(int argc, char **argv) {
         assert(ReadFile(client, buf, sizeof buf - 1, &n, NULL));
         buf[n] = 0;
         assert(!strstr(buf, "private_key") && !strstr(buf, "preshared_key"));
-        if (i == 2) assert(!strcmp(buf, "errno=95\n\n"));
+        if (i == 2) assert(!strncmp(buf, "errno=", 6) && atoi(buf + 6) == EOPNOTSUPP); // peers from a profile
         else {
             assert(strstr(buf, "tx_bytes=1024\nrx_bytes=2048") && strstr(buf, "errno=0\n\n"));
             assert(strstr(buf, "path_endpoint=192.0.2.2:4321\npath_state=up\npath_rtt_usec=1500"));

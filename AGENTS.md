@@ -6,7 +6,7 @@ Before changing anything, read [the handoff](docs/HANDOFF.md) (where things stan
 
 - Hold the principles. Do not trade one away to ship a feature, widen platform support, or pass a benchmark. If a change needs an exception, bring the evidence and the principle it bends to the owner first.
 - Explore alternatives in isolated experiments. Adopt a new mechanism, platform path or constant only with a measurement or proof that the current design falls short.
-- The core owns session identity across paths: authentication, replay protection, denial-of-service defenses and endpoint changes. Membership, addressing, path discovery, relays and user interfaces live outside it ([Mesh](docs/mesh.md), [Platform](platform/README.md), [App](docs/app.md)).
+- The core owns session identity across paths: authentication, replay protection, denial-of-service defenses and endpoint changes. Membership, addressing, path discovery, relays and user interfaces live outside it and move to Xtrim, the product built on this core ([D020](docs/kb/decisions/D020-core-and-product.md)) ([Mesh](docs/mesh.md), [Platform](platform/README.md), [App](docs/app.md)).
 - Kernel first, logic once: protocol logic once, the data path once per side (kernel `kcore`, userspace core), platform differences only at the I/O boundary. Stay within the size limits of principle 11. Moving or compressing code to hide complexity is not a reduction.
 - Never leave the kernel path silently. A kernel gap is a defect, not a fallback: userspace only through `leave_kernel` with a listed reason, and a new reason needs an owner decision first ([D016](docs/kb/decisions/D016-no-silent-userspace.md)).
 - Check `git status --short --branch` first. Use a separate branch and worktree for simultaneous edits.

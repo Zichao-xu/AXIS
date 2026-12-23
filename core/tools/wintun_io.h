@@ -9,7 +9,7 @@ static void udp_emit(void *ctx, const axis_out *o) {
     if (o->len) udp_write(*(SOCKET *)ctx, &o->to, o->msg, o->len);
 }
 
-static int user_run(conf *cf, km *k, const char *name, int retry) {
+static int user_run(conf *cf, km *k, const char *name) {
     HMODULE dll = LoadLibraryExW(L"wintun.dll", NULL, LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!dll) { fprintf(stderr, "AXIS Core: missing Wintun runtime\n"); return 1; }
 #define LOAD(type, fn) WINTUN_##type##_FUNC *fn = (void *)GetProcAddress(dll, "Wintun" #fn); if (!fn) return 1
@@ -26,7 +26,6 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
 #undef LOAD
     fprintf(stderr, "AXIS Core: userspace data path (%s)\n", user_reason_name[cf->why]);
     int rc = 1;
-    axis_aip allowed = {0};
     axis_device *dev = k->dev;
     int port = cf->port ? cf->port : 51820;
     SOCKET s = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
@@ -36,7 +35,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
     if (setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&off, sizeof off)) goto done;
     if (bind(s, (struct sockaddr *)&local, sizeof local)) {
         // An older driver can retain its UDP socket after the control handle closes.
-        if (!retry || WSAGetLastError() != WSAEADDRINUSE) goto done;
+        if (cf->why != USER_NO_DRIVER || WSAGetLastError() != WSAEADDRINUSE) goto done;
         for (int i = 0; i < k->npeers; i++) if (!dev->peers[i].have_ep) goto done;
         local.sin6_port = 0;
         int len = sizeof local;
@@ -48,7 +47,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
         char ips[sizeof cf->peer[i].aips], *save;
         strcpy(ips, k->aips[i]);
         for (char *a = strtok_s(ips, ", ", &save); a; a = strtok_s(NULL, ", ", &save))
-            if (axis_aip_add(&allowed, a, &dev->peers[i])) goto done;
+            if (axis_aip_add(k->aip, a, &dev->peers[i])) goto done;
     }
     WCHAR label[128];
     swprintf(label, 128, L"AXIS %lu", GetCurrentProcessId());
@@ -68,6 +67,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
     net_up(cf);
     static status_pipe pipe;
     int serving = status_open(&pipe, name);
+    if (!serving && cf->controlled) { net_down(); goto finish; } // no way to give it a peer
     HANDLE handles[] = {g_stop, event, GetReadWaitEvent(session), pipe.io.hEvent};
     svc_state(SERVICE_RUNNING, 0);
     fprintf(stderr, "AXIS Core: userspace via Wintun, udp :%d\n", port);
@@ -82,7 +82,6 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
     uint8_t wire[1500];
     for (;;) {
         uint64_t now = now_ns();
-        if (managed_poll) managed_poll(k, &allowed, port);
         if (now >= next) {
             axis_device_tick(dev, now, udp_emit, &s);
             next = now + 100000000ULL;
@@ -121,7 +120,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
                         if (status == AXIS_OK && axis_is_frame(ip, b.len)) {
                             axis_device_frame(dev, p, kp, ip, b.len, &from, now, &out);
                             axis_device_rx_ok(dev, p, kp, NULL, now, 0);
-                        } else if (status == AXIS_OK && (!b.len || axis_aip_lookup(&allowed, ip, b.len, 1) == p)) {
+                        } else if (status == AXIS_OK && (!b.len || axis_aip_lookup(k->aip, ip, b.len, 1) == p)) {
                             axis_device_rx_ok(dev, p, kp, wire[15] ? NULL : &from, now, b.len != 0);
                             k->prx[p - dev->peers] += n;
                             BYTE *pkt = b.len ? AllocateSendPacket(session, b.len) : NULL;
@@ -140,7 +139,7 @@ static int user_run(conf *cf, km *k, const char *name, int retry) {
             if (GetLastError() != ERROR_NO_MORE_ITEMS) break;
             continue;
         }
-        axis_dpeer *p = axis_aip_lookup(&allowed, pkt, size, 0);
+        axis_dpeer *p = axis_aip_lookup(k->aip, pkt, size, 0);
         if (p && size <= sizeof wire - AXIS_OVERHEAD) {
             axis_keypair *kp = axis_device_tx(dev, p, now, &out);
             udp_emit(&s, &out);
@@ -165,7 +164,6 @@ finish:
     EndSession(session);
     CloseAdapter(adapter);
 done:
-    axis_aip_free(&allowed);
     WSACloseEvent(event);
     closesocket(s);
     FreeLibrary(dll);

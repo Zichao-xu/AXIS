@@ -17,7 +17,7 @@
 #endif
 
 // HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
-static int resolve(const char *hostport, struct sockaddr_in6 *out) {
+static int resolve(const char *hostport, struct sockaddr_in6 *out, int flags) {
     char host[256];
     snprintf(host, sizeof host, "%s", hostport);
     char *colon = strrchr(host, ':'), *h = host;
@@ -28,18 +28,14 @@ static int resolve(const char *hostport, struct sockaddr_in6 *out) {
         if (!e || e[1]) return -1;
         *e = 0;
     }
-    struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL}, *res;
+    struct addrinfo hints = {.ai_family = AF_INET6, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_V4MAPPED | AI_ALL | flags}, *res;
     if (getaddrinfo(h, colon + 1, &hints, &res)) return -1;
     memcpy(out, res->ai_addr, sizeof *out);
     freeaddrinfo(res);
     return 0;
 }
 
-#ifdef AXIS_MESH_ENGINE
-enum { TUN_PEERS = AXIS_KIF_PEERS }; // managed service capacity
-#else
-enum { TUN_PEERS = 16 }; // standalone profiles
-#endif
+enum { TUN_PEERS = AXIS_KIF_PEERS, CONF_PEERS = 16 }; // on an interface, in a profile
 enum { PATH_USER, PATH_KERNEL, PATH_AUTO };
 static int data_path(const char *s) {
     if (!strcasecmp(s, "auto")) return PATH_AUTO;
@@ -53,10 +49,10 @@ static const char *const user_reason_name[USER_NREASONS] = {"configured", "ipv6-
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
     uint8_t priv[32];
-    int has_priv, port, table_off, lanes, workers, dup, naddr, npeers, kernel; // kernel: DataPath = kernel (D011)
+    int has_priv, controlled, port, table_off, lanes, workers, dup, naddr, npeers, kernel; // kernel: DataPath = kernel (D011)
     int why; // with kernel == PATH_USER: a USER_ reason
     char addr[8][64];
-    peer_cfg peer[16];
+    peer_cfg peer[CONF_PEERS];
 } conf;
 
 // An automatic choice leaves the kernel path only here; an explicit DataPath is kept.
@@ -159,11 +155,14 @@ static int finish_peer(peer_cfg *pc, const pq_identity *id, pairing *rec) {
 // Table (off = add no routes); AXIS's own Lanes, Workers, Duplicate (off = no small-packet
 // copies). [Peer] PublicKey, PresharedKey, Endpoint (several = paths, D008), AllowedIPs,
 // PersistentKeepalive. DNS, MTU, Pre/Post hooks belong to whoever brings the interface up.
+// A controller sends "-" on standard input, up to an empty line: PrivateKey (the node key alone)
+// instead of PQIdentity, no peers, and optionally why it needs userspace (DataPath = userspace REASON).
 static int load_conf(const char *path, conf *cf) {
-    FILE *f = fopen(path, "r");
+    int input = !strcmp(path, "-");
+    FILE *f = input ? stdin : fopen(path, "r");
     if (!f) { perror(path); return -1; }
     struct stat st;
-    if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
+    if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE && !input) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
     char line[PQ_LINE];
     pq_identity id={0}; pairing rec={0};
     int sec = 0, ln = 0;
@@ -176,6 +175,7 @@ static int load_conf(const char *path, conf *cf) {
         if (!strchr(line, '\n') && !feof(f)) goto bad;
         if (strchr(line, '#')) *strchr(line, '#') = 0;
         char *t = trim(line), *eq, *k, *v, *sv;
+        if (!*t && input) break;
         if (!*t) continue;
         if (!strcasecmp(t, "[Interface]")) {
             if (sec) goto bad;
@@ -183,7 +183,7 @@ static int load_conf(const char *path, conf *cf) {
             continue;
         }
         if (!strcasecmp(t, "[Peer]")) {
-            if (!cf->has_priv || cf->npeers == 16 || finish_peer(p, &id, &rec)) goto bad;
+            if (!cf->has_priv || cf->controlled || cf->npeers == CONF_PEERS || finish_peer(p, &id, &rec)) goto bad;
             p = &cf->peer[cf->npeers++], sec = 2;
             continue;
         }
@@ -193,6 +193,9 @@ static int load_conf(const char *path, conf *cf) {
             if (cf->has_priv || pq_decode(v, &id, sizeof id)) goto bad;
             memcpy(cf->priv, id.node, 32);
             cf->has_priv = 1;
+        } else if (sec == 1 && input && !strcasecmp(k, "PrivateKey")) {
+            if (cf->has_priv || parse_key(v, cf->priv)) goto bad;
+            cf->has_priv = cf->controlled = 1;
         } else if (sec == 2 && !strcasecmp(k, "PQPeer")) {
             if (rec.present || strlen(v) != 64 + 2 * sizeof rec.pair || parse_hex(v, rec.pin, 32) ||
                 pq_decode(v + 64, &rec.pair, sizeof rec.pair))
@@ -206,7 +209,11 @@ static int load_conf(const char *path, conf *cf) {
         else if (sec == 1 && !strcasecmp(k, "Lanes")) cf->lanes = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Workers")) cf->workers = atoi(v);
         else if (sec == 1 && !strcasecmp(k, "Duplicate")) cf->dup = strcasecmp(v, "off") != 0;
-        else if (sec == 1 && !strcasecmp(k, "DataPath")) { if ((cf->kernel = data_path(v)) < 0) goto bad; }
+        else if (sec == 1 && !strcasecmp(k, "DataPath")) {
+            if ((eq = strchr(v, ' '))) *eq++ = 0;
+            if ((cf->kernel = data_path(v)) < 0) goto bad;
+            while (eq && strcmp(eq, user_reason_name[cf->why])) if (cf->kernel != PATH_USER || ++cf->why == USER_NREASONS) goto bad;
+        }
         else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
             fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (rec.pub++ || parse_key(v, p->pub)) goto bad; }
@@ -219,8 +226,8 @@ static int load_conf(const char *path, conf *cf) {
     if (ferror(f) || finish_peer(p, &id, &rec)) goto bad;
     axis_wipe(&id, sizeof id);
     axis_wipe(line, sizeof line);
-    fclose(f);
-    if (cf->has_priv && cf->npeers) return 0;
+    if (!input) fclose(f);
+    if (cf->has_priv && (cf->npeers || cf->controlled)) return 0;
     fprintf(stderr, "%s: needs [Interface] PQIdentity and at least one [Peer]\n", path);
     return -1;
 bad:
@@ -228,7 +235,7 @@ bad:
     axis_wipe(line, sizeof line);
     axis_wipe(cf, sizeof *cf);
     fprintf(stderr, "%s:%d: invalid configuration or PQ pairing. Use axis init and axis pair\n", path, ln);
-    fclose(f);
+    if (!input) fclose(f);
     return -1;
 }
 

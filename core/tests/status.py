@@ -1,4 +1,5 @@
 """Run as root with axis-tun and the kernel driver. No addresses or routes."""
+import errno
 import re
 import socket
 import subprocess as sp
@@ -76,7 +77,7 @@ PersistentKeepalive = 1
                 assert data.count(b"protocol_version=247\n") == 2
                 assert b"private_key" not in data and b"preshared_key" not in data
                 idle.sendall(b"set=1\n\n")
-                assert idle.recv(100) == b"errno=95\n\n"
+                assert idle.recv(100) == b"errno=%d\n\n" % errno.EOPNOTSUPP  # peers from a profile
             with socket.socket(socket.AF_UNIX) as stalled:
                 stalled.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
                 stalled.settimeout(2)

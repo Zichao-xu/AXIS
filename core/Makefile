@@ -36,7 +36,7 @@ SSL_LIB := -lcrypto
 LIBS :=
 endif
 PQ := -I../third_party/mldsa-native/mldsa
-TUN_HEADERS := ../platform/kernel/axis_kif.h tools/pair.h src/auth.c include/axis/auth.h tools/conf.h tools/capacity.h tools/kmode.h tools/kmode_core.h tools/status.h
+TUN_HEADERS := ../platform/kernel/axis_kif.h tools/pair.h src/auth.c include/axis/auth.h tools/conf.h tools/capacity.h tools/kmode.h tools/kmode_core.h tools/status.h tools/edit.h include/axis/rtnl.h
 OBJ := $(OUT)/obj
 NATIVE := $(addprefix $(OBJ)/,$(SRC:.c=.o) $(ASM_PQ:.S=.o) $(ASM_NATIVE:.S=.o))
 AUTH := $(OBJ)/src/auth.o
@@ -131,13 +131,16 @@ $(WT)/include/wintun.h: ../packages/axiscore/wintun.sh
 	sh $<
 WIN_IO := tools/axis-tun-win.c tools/wintun_io.h $(WT)/include/wintun.h
 WIN_FLAGS := -isystem $(WT)/include -I../platform/windows/compat src/allowedips.c
+# The core each CPU links, in the service and in its pipe test.
+WIN_CORE := src/auth.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 build/axis-tun.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_OBJ)
-	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) src/auth.c -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) -o $@ tools/axis-tun-win.c $(WIN_CORE)
 # Windows ARM64 (D012): the same service, the OpenSSL win64-flavour AArch64 assembly (GNU syntax, COFF)
 WIN_ARM_ASM := $(wildcard arch/aarch64/*-win64.S)
+WIN_ARM_CORE := src/auth.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
 build/arm64/axis-tun.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_ARM_ASM)
 	@mkdir -p build/arm64
-	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) src/auth.c -o $@ tools/axis-tun-win.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
+	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) -o $@ tools/axis-tun-win.c $(WIN_ARM_CORE)
 win: build/axis-tun.exe
 	cp $(WT)/bin/amd64/wintun.dll build/
 	cp $(WT)/LICENSE.txt build/LICENSE-Wintun.txt
@@ -148,6 +151,6 @@ win-arm64: build/arm64/axis-tun.exe
 
 # Run each fixture elevated on Windows with its matching axis-tun.exe as argv[1].
 win-status-test: win win-arm64
-	zig cc -target x86_64-windows-gnu -O2 $(INC) -o build/status-x86_64.exe tests/status_win.c -lws2_32 -ladvapi32
-	zig cc -target aarch64-windows-gnu -O2 $(INC) -o build/status-aarch64.exe tests/status_win.c -lws2_32 -ladvapi32
+	zig cc -target x86_64-windows-gnu -O2 $(INC) $(PQ) $(WIN_FLAGS) -o build/status-x86_64.exe tests/status_win.c $(WIN_CORE)
+	zig cc -target aarch64-windows-gnu -O2 $(INC) $(PQ) $(WIN_FLAGS) -o build/status-aarch64.exe tests/status_win.c $(WIN_ARM_CORE)
 .PHONY: win-status-test

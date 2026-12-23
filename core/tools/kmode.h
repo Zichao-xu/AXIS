@@ -7,7 +7,7 @@
 // km_recv (one event), km_close.
 #if defined(__linux__)
 #include <linux/genetlink.h>
-#include "rtnl.h"
+#include "axis/rtnl.h"
 
 #include "kmode_core.h"
 #include "axis_uapi.h"
@@ -131,7 +131,7 @@ static axis_kif_event *km_recv(km_tp *t) {
 // Runs axis-tun on the kernel data path. The device and its peers are set up already.
 static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int nr) {
     km_tp t;
-    km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .load = c->load, .npeers = c->npeers, .aips = c->aips, .ptx = c->ptx, .prx = c->prx };
+    km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .load = c->load, .npeers = c->npeers, .aips = c->aips, .aip = &c->aip, .controlled = cf->controlled, .ptx = c->ptx, .prx = c->prx };
     char *ifn = c->ifn;
     uint16_t lport = (uint16_t)(cf->port ? cf->port : 51820);
     int open_err = km_open(&t, name, ifn, sizeof c->ifn, lport);
@@ -142,9 +142,7 @@ static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int 
         die("Cannot start tunnel. Check the AXIS E047 driver and listening port");
     }
     c->port = lport;
-#ifdef AXIS_MESH_ENGINE
-    c->driver = &k;
-#endif
+    c->km = &k;
     pthread_mutex_lock(&c->smu);
     interface_ready(c, cf, routes, nr);
     fprintf(stderr, "axis-tun: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);

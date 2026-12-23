@@ -1,6 +1,6 @@
 # D015 — What lives in this repository
 
-Status: accepted by the owner (2026-12-17 to 2026-12-19).
+Status: accepted by the owner (2026-12-17 to 2026-12-19). Being replaced by [D020](D020-core-and-product.md); it holds for every part that has not moved yet.
 
 ## Decision
 

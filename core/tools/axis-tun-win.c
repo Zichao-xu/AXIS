@@ -3,6 +3,8 @@
 // (kmode_core.h, shared); the driver (platform/windows/kmod) seals and opens data. The adapter
 // is the driver's "AXIS Tunnel"; addresses and routes go to it through the IP Helper API.
 //   axis-tun -f CONF                          in the foreground (Ctrl-C stops it)
+//   axis-tun -f -                             for a controller: the interface on standard input (conf.h),
+//                                             peers over the pipe axis0 (edit.h), the end when the input closes
 //   axis-tun /installtunnelservice CONF       as a Windows service AxisTunnel$NAME (NAME.conf), as
 //   axis-tun /uninstalltunnelservice NAME     wireguard.exe: LocalSystem, at boot, restarted on failure;
 //                                             log in %ProgramData%\AXIS\NAME.log
@@ -22,7 +24,6 @@
 #include "../../platform/windows/kmod/axis_ioctl.h"
 #include "conf.h"
 #include "kmode_core.h"
-#include "status_win.h"
 
 static void name_of(const char *, char *, size_t);
 
@@ -33,6 +34,10 @@ static uint64_t now_ns(void) {
     QueryPerformanceCounter(&t);
     return (uint64_t)((double)t.QuadPart * 1e9 / (double)f.QuadPart);
 }
+
+#include "status.h"
+#include "edit.h"
+#include "status_win.h"
 
 // ---- IOCTL transport of km->cmd: one overlapped handle, commands waited for ----
 typedef struct { HANDLE h; OVERLAPPED ev; axis_kif_event e; } km_nt;
@@ -57,7 +62,6 @@ static int km_nt_arm(km_nt *t) { // a pended read for the next event (inverted c
 }
 
 // ---- the adapter, its addresses and routes ----
-static conf *managed;
 static NET_LUID g_luid;
 static int g_naddr, g_nroute;
 static MIB_UNICASTIPADDRESS_ROW g_addr[8];
@@ -96,7 +100,7 @@ static void net_up(conf *cf) {
         if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis-tun: Address %s: IPv4 only so far\n", cf->addr[i]); continue; }
         DWORD e = CreateUnicastIpAddressEntry(r);
         if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis-tun: address %s: error %lu\n", cf->addr[i], e);
-        else if (!e || !managed) g_naddr++;
+        else g_naddr++;
     }
     if (cf->table_off) return;
     for (int i = 0; i < cf->npeers; i++) {
@@ -134,23 +138,47 @@ static void svc_state(DWORD state, DWORD code) {
     SetServiceStatus(g_svc, &st);
 }
 
-// The managed engine drains edits on the owning I/O thread, between packets.
-static void (*managed_poll)(km *, axis_aip *, int);
+// The controller holds our standard input open: the interface ends with it, however it ends.
+static DWORD WINAPI controller(void *arg) {
+    char b;
+    DWORD n;
+    while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), &b, 1, &n, NULL) && n) ;
+    SetEvent(g_stop);
+    return arg != NULL;
+}
+
 #include "wintun_io.h"
 static int run(const char *path) {
     static conf cf;
     static axis_device dev;
     static char *aips[TUN_PEERS];
     static uint64_t ptx[TUN_PEERS], prx[TUN_PEERS];
+    static axis_aip allowed;
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
+    char name[128];
+    name_of(path, name, sizeof name);
     int retry = 0;
 restart:
-    if (managed) cf = *managed;
-    else if (load_conf(path, &cf)) return 2;
+    if (load_conf(path, &cf)) return 2;
+    if (cf.controlled) CloseHandle(CreateThread(NULL, 0, controller, NULL, 0, NULL));
     if (retry) leave_kernel(&cf, USER_NO_DRIVER);
     select_path_mode(&cf);
-    if (axis_device_init(&dev, cf.priv, managed ? TUN_PEERS : (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
+    km_nt t = { 0 };
+    km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .load = { .limit = handshake_capacity() / 2 }, .aips = aips,
+             .aip = &allowed, .controlled = cf.controlled, .ptx = ptx, .prx = prx };
+    axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
+    int rc = 1;
+    if (cf.kernel != PATH_USER) {
+        t.h = CreateFileW(AXIS_IOC_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+        if (t.h == INVALID_HANDLE_VALUE || find_adapter(&g_luid) || km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0)) {
+            if (t.h != INVALID_HANDLE_VALUE) CloseHandle(t.h);
+            t.h = NULL;
+            if (cf.kernel == PATH_KERNEL) { fprintf(stderr, "AXIS: tunnel failed, check driver, adapter and port\n"); return 1; }
+            leave_kernel(&cf, USER_NO_DRIVER);
+        }
+    }
+    if (axis_device_init(&dev, cf.priv, cf.controlled ? TUN_PEERS : (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
     dev.export_keys = cf.kernel != PATH_USER; // the driver gets the session keys
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < cf.npeers; i++) {
@@ -164,7 +192,7 @@ restart:
         for (char *h = strtok_s(eps, ", ", &sv); h; h = strtok_s(NULL, ", ", &sv), first = 0) {
             struct sockaddr_in6 sa;
             axis_endpoint e;
-            if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
+            if (resolve(h, &sa, 0)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
             memset(&e, 0, sizeof e);
             e.len = sizeof sa, memcpy(e.b, &sa, sizeof sa);
             if (first) dp->ep = e, dp->have_ep = 1;
@@ -173,23 +201,18 @@ restart:
         dp->keepalive_ns = (uint64_t)pc->keepalive * 1000000000ULL;
         aips[i] = _strdup(pc->aips);
     }
-    km_nt t = { 0 };
-    km k = { .cmd = km_nt_cmd, .tp = &t, .dev = &dev, .load = { .limit = handshake_capacity() / 2 }, .npeers = cf.npeers, .aips = aips, .ptx = ptx, .prx = prx };
-    axis_kif_dev d = { .port = (uint16_t)(cf.port ? cf.port : 51820), .version = AXIS_KIF_VERSION };
-    char name[128];
-    name_of(path, name, sizeof name);
-    int rc = 1;
+    k.npeers = cf.npeers;
     if (cf.kernel == PATH_USER) {
-        rc = user_run(&cf, &k, name, retry);
+        k.cmd = NULL;
+        rc = user_run(&cf, &k, name);
         goto cleanup;
     }
-    t.h = CreateFileW(AXIS_IOC_DEVICE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    if (t.h == INVALID_HANDLE_VALUE || find_adapter(&g_luid)) goto cleanup;
     t.ev.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!t.ev.hEvent || km_nt_cmd(&k, AXIS_KIF_SET_DEV, &d, sizeof d, NULL, 0)) goto cleanup;
+    if (!t.ev.hEvent) goto cleanup;
     static status_pipe pipe;
     int serving = status_open(&pipe, name);
     if (!serving) fprintf(stderr, "axis-tun: status unavailable for %s\n", name);
+    if (!serving && cf.controlled) goto cleanup; // no way to give it a peer
     net_up(&cf);
     fprintf(stderr, "axis-tun: kernel data path, port %u, %d peer(s)\n", d.port, cf.npeers);
     svc_state(SERVICE_RUNNING, 0);
@@ -199,7 +222,6 @@ restart:
     if (km_nt_arm(&t)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1; }
     HANDLE hs[] = { g_stop, t.ev.hEvent, pipe.io.hEvent };
     while (!rc && !k.failed) {
-        if (managed_poll) managed_poll(&k, NULL, d.port);
         DWORD wait = (DWORD)((next > now ? next - now : 0) / 1000000ULL);
         DWORD r = WaitForMultipleObjects(serving ? 3 : 2, hs, FALSE, wait);
         if (r == WAIT_OBJECT_0) break;
@@ -236,11 +258,12 @@ restart:
             }
 cleanup:
     if (t.ev.hEvent) CloseHandle(t.ev.hEvent);
-    if (t.h && t.h != INVALID_HANDLE_VALUE) CloseHandle(t.h);
+    if (t.h) CloseHandle(t.h);
     axis_device_free(&dev);
-    for (int i = 0; i < k.npeers; i++) free(aips[i]);
+    axis_aip_free(&allowed);
+    for (int i = 0; i < k.npeers; i++) free(aips[i]), aips[i] = NULL;
     if (rc && cf.kernel == PATH_AUTO && WaitForSingleObject(g_stop, 0) == WAIT_TIMEOUT) {
-        if (managed && k.npeers) return 75; // EX_TEMPFAIL: supervisor replays the signed map
+        if (cf.controlled) return 75; // EX_TEMPFAIL, as on Unix: start over and set the peers again
         retry = 1;
         goto restart;
     }
@@ -254,6 +277,7 @@ cleanup:
 static char g_conf[MAX_PATH];
 
 static void name_of(const char *path, char *name, size_t n) { // C:\x\wg0.conf -> wg0
+    if (!strcmp(path, "-")) path = "axis0"; // as on Linux
     const char *b = strrchr(path, '\\'), *f = strrchr(path, '/');
     b = b > f ? b : f;
     snprintf(name, n, "%s", b ? b + 1 : path);

@@ -8,11 +8,9 @@ static void fmt_ep(const struct sockaddr_in6 *sa, char *o, size_t n) { // IPv4 a
     else inet_ntop(AF_INET6, &sa->sin6_addr, a, sizeof a), snprintf(o, n, "[%s]:%d", a, ntohs(sa->sin6_port));
 }
 
-// WireGuard's UAPI "get" (wireguard.com/xplatform), read-only: the same keys without the
-// private key, protocol_version=247, and the paths (D008) as path_endpoint / _state / _rtt_usec
-// 99 direct peers, each with at most one 256-byte managed request and
-// four paths. Standalone profiles have at most 16 peers with longer lists.
-enum { STATUS_CAP = 128 + 99 * (1024 + AXIS_PATHS * 256) };
+// WireGuard's UAPI "get" (wireguard.com/xplatform): the same keys with the public key in place of
+// the private one, protocol_version=247, and the paths (D008) as path_endpoint / _state / _rtt_usec.
+enum { STATUS_CAP = 128 + TUN_PEERS * (1024 + AXIS_PATHS * 256), UAPI_OP = 1024 }; // UAPI_OP: one peer, 512 bytes of prefixes
 typedef struct { char buf[STATUS_CAP]; size_t len; } status_reply;
 
 static void emit(status_reply *o, const char *fmt, ...) {
@@ -29,11 +27,9 @@ static void status_get(status_reply *o, int port, axis_device *dev, int npeers, 
     static const char *st[] = {"none", "new", "up", "down"};
     char ep[96], tmp[512], *sv;
     emit(o, "listen_port=%d\n", port);
-#ifdef AXIS_MESH_ENGINE
     emit(o, "local_public_key=");
     for (int k = 0; k < 32; k++) emit(o, "%02x", dev->id.pub[k]);
     emit(o, "\n");
-#endif
     for (int i = 0; i < npeers; i++) {
         if (dev->peers[i].removed) continue;
         axis_dpeer *p = &dev->peers[i];
@@ -58,12 +54,17 @@ static void status_get(status_reply *o, int port, axis_device *dev, int npeers, 
 }
 
 
-// Return true for a complete read request. UAPI error numbers are platform independent.
-static int status_request(status_reply *o, const char *op, size_t n) {
-    o->len = 0;
-    if (n == 7 && !memcmp(op, "get=1\n\n", 7)) return 1;
-    emit(o, "errno=%d\n\n", n >= 6 && !memcmp(op, "set=1\n", 6) ? 95 : 22);
-    return 0;
+// A request ends with an empty line. "set" edits one peer (edit.h).
+static size_t uapi_end(const char *op, size_t n) { // length of the first whole request, 0: read on
+    for (size_t i = 1; i < n; i++) if (op[i - 1] == '\n' && op[i] == '\n') return i + 1;
+    return n == UAPI_OP ? n : 0;
+}
+enum { UAPI_GET, UAPI_SET, UAPI_BAD };
+static int uapi_kind(char *op, size_t n) {
+    if (n == 7 && !memcmp(op, "get=1\n\n", 7)) return UAPI_GET;
+    if (n < 7 || n == UAPI_OP || memchr(op, 0, n) || memcmp(op, "set=1\n", 6)) return UAPI_BAD;
+    op[n - 1] = 0;
+    return UAPI_SET;
 }
 
 static void bytes(uint64_t b, char *o, size_t n) {

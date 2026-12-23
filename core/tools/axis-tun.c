@@ -9,6 +9,8 @@
 //
 //   axis-tun show IFACE       # live state of a running tunnel (like `wg show`)
 //   axis-tun -f CONF          # signed offline pairing, see pair.h
+//   axis-tun -f -             # for a controller: the interface on standard input (conf.h), peers
+//                             # over the status socket (edit.h), the end when the input closes
 //     -L forces cookies. Use Lanes, Workers and PersistentKeepalive in the profile.
 //     Each PREFIX other than a default route gets a route into the tunnel unless one exists
 //     (the LAN we are on keeps its own). The first HOST is looked up again while handshakes
@@ -27,10 +29,8 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
-#ifdef AXIS_MESH_ENGINE
-#include <sys/time.h>
-#endif
 #include <sys/stat.h>
+#include <sysexits.h>
 #include <sys/un.h>
 #include <sys/uio.h>
 #include <time.h>
@@ -74,10 +74,6 @@ typedef struct {
     axis_device dev;
     int listener, stop_status[2];
     pthread_t status_thread;
-#ifdef AXIS_MESH_ENGINE
-    struct km *driver;
-    pthread_rwlock_t membership;
-#endif
     pthread_mutex_t smu; // guards dev
     axis_aip aip;        // allowed IPs (spec 8.6)
     int npeers, offload, gso, gro, dup;
@@ -94,6 +90,9 @@ typedef struct {
     char *aips[TUN_PEERS];            // per peer, allowed IPs as configured (UAPI allowed_ip)
     int port;
     char ifn[64];
+    struct km *km;       // the peers as the UAPI edits them; in kernel mode also the driver
+    _Alignas(64) _Atomic int hold; // an edit wants every source between two batches
+    _Atomic int busy[2][MAXL]; // per sending and receiving source: inside a batch
 } tun_ctx;
 
 typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to, dup; int has_dup; size_t off, n; } run_t;
@@ -106,7 +105,7 @@ typedef struct { axis_keypair *kp; axis_dpeer *dp; struct sockaddr_in6 to, dup; 
 #include <linux/if.h>
 #include <linux/if_tun.h>
 #include <netinet/udp.h>
-#include "rtnl.h"
+#include "axis/rtnl.h"
 #ifndef UDP_SEGMENT
 #define UDP_SEGMENT 103
 #endif
@@ -500,10 +499,8 @@ static void ep_of(axis_endpoint *e, const struct sockaddr_in6 *sa) {
 enum { STATUS_CLIENTS = 4, STATUS_STOP = 1 + STATUS_CLIENTS }; // existing listen backlog
 #define UAPI_DIR "/var/run/axis" // wireguard-go: /var/run/wireguard/IFACE.sock
 #include "status.h"
-#ifdef AXIS_MESH_ENGINE
 #include "kmode_core.h"
-#include "live.h"
-#endif
+#include "edit.h"
 
 static void uapi_path(const char *ifn, struct sockaddr_un *a) {
     memset(a, 0, sizeof *a);
@@ -529,16 +526,36 @@ static int uapi_open(const char *ifn) {
     return s;
 }
 
+// The controller holds our standard input open: the interface ends with it, however it ends.
+static void *controller(void *arg) {
+    char b;
+    while (read(0, &b, 1) > 0) ;
+    g_stop = 1;
+    return arg;
+}
+
+static void hold(tun_ctx *c);
+static int uapi_set(tun_ctx *c, char *op) {
+    peer_edit e;
+    int err = edit_parse(c->km, op, &e);
+    if (!err) {
+        hold(c);
+        pthread_mutex_lock(&c->smu);
+        err = edit_peer(c->km, &e);
+        c->npeers = c->km->npeers;
+        pthread_mutex_unlock(&c->smu);
+        atomic_store(&c->hold, 0);
+    }
+    axis_wipe(&e, sizeof e);
+    return err;
+}
+
 static void *uapi_serve(void *arg) {
     tun_ctx *c = arg;
     pipe_setname("uapi");
     static status_reply reply;
     struct pollfd fds[STATUS_STOP + 1] = {{.fd = c->listener, .events = POLLIN}, [STATUS_STOP] = {.fd = c->stop_status[0], .events = POLLIN}};
-#ifdef AXIS_MESH_ENGINE
-    char op[1 + STATUS_CLIENTS][256];
-#else
-    char op[1 + STATUS_CLIENTS][7];
-#endif
+    static char op[1 + STATUS_CLIENTS][UAPI_OP];
     size_t used[1 + STATUS_CLIENTS] = {0};
     for (int i = 1; i <= STATUS_CLIENTS; i++) fds[i].fd = -1;
     int next = 1;
@@ -550,35 +567,21 @@ static void *uapi_serve(void *arg) {
             ssize_t n = recv(fd, op[i] + used[i], sizeof op[i] - used[i], MSG_DONTWAIT);
             if (n > 0) {
                 used[i] += (size_t)n;
-#ifdef AXIS_MESH_ENGINE
-                size_t len = used[i];
-                if (len < 7) continue;
-                if (!memcmp(op[i], "peer=2\n", 7)) {
-                    int complete = !memcmp(op[i] + len - 2, "\n\n", 2);
-                    if (!complete && len < sizeof op[i]) continue;
-                    op[i][len - 2] = 0;
-                    int err = complete && len > 9 && !memchr(op[i]+7, 0, len-9)
-                        ? live_request(c, fd, op[i] + 7) : EINVAL;
-                    axis_wipe(op[i], sizeof op[i]);
+                int kind = UAPI_GET;
+                for (size_t len; kind != UAPI_BAD && (len = uapi_end(op[i], used[i]));) {
+                    kind = uapi_kind(op[i], len);
                     reply.len = 0;
-                    emit(&reply, "errno=%d\n\n", err);
-                    send(fd, reply.buf, reply.len, MSG_NOSIGNAL | MSG_DONTWAIT);
-                    close(fd);
-                    fds[i].fd = -1;
-                    continue;
+                    if (kind == UAPI_GET) {
+                        pthread_mutex_lock(&c->smu);
+                        status_get(&reply, c->port, &c->dev, c->npeers, c->aips, c->ptx, c->prx, 0);
+                        pthread_mutex_unlock(&c->smu);
+                    } else emit(&reply, "errno=%d\n\n", kind == UAPI_SET ? uapi_set(c, op[i] + 6) : EINVAL);
+                    memmove(op[i], op[i] + len, used[i] -= len);
+                    axis_wipe(op[i] + used[i], len);
+                    // A stalled reader loses only its own connection. Never send under smu.
+                    if (reply.len >= STATUS_CAP || send(fd, reply.buf, reply.len, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)reply.len) kind = UAPI_BAD;
                 }
-#else
-                if (used[i] < sizeof op[i]) continue;
-#endif
-                int get = status_request(&reply, op[i], used[i]);
-                used[i] = 0;
-                if (get) {
-                    pthread_mutex_lock(&c->smu);
-                    status_get(&reply, c->port, &c->dev, c->npeers, c->aips, c->ptx, c->prx, 0);
-                    pthread_mutex_unlock(&c->smu);
-                }
-                // A stalled reader loses only its own connection. Never send under smu.
-                if (reply.len < STATUS_CAP && send(fd, reply.buf, reply.len, MSG_NOSIGNAL | MSG_DONTWAIT) == (ssize_t)reply.len && get) continue;
+                if (kind != UAPI_BAD) continue;
             }
             close(fd);
             fds[i].fd = -1;
@@ -604,6 +607,7 @@ static void interface_ready(tun_ctx *c, conf *cf, char **routes, int nr) {
     link_up(c->ifn);
     for (int i = 0; i < nr; i++) route_add(c->ifn, routes[i]);
     c->listener = uapi_open(c->ifn);
+    if (c->listener < 0 && cf->controlled) exit(1); // no way to give it a peer
     if (c->listener >= 0 && (pipe(c->stop_status) || pthread_create(&c->status_thread, NULL, uapi_serve, c))) die("status thread");
 }
 
@@ -694,7 +698,7 @@ static void reresolve(tun_ctx *c, uint64_t now) {
             continue;
         c->resolved_ns[i] = now;
         struct sockaddr_in6 sa;
-        if (resolve(c->host[i], &sa)) continue;
+        if (resolve(c->host[i], &sa, 0)) continue;
         axis_endpoint e;
         ep_of(&e, &sa);
         pthread_mutex_lock(&c->smu);
@@ -714,8 +718,8 @@ static void ticks(tun_ctx *c) { // 10 Hz: rotation, erasure, retries, keepalives
     axis_device_tick(&c->dev, now, send_out, c);
     for (int i = 0; i < c->npeers; i++) {
         axis_dpeer *p = &c->dev.peers[i];
-        if (p->switches == c->switches[i]) continue;
-        c->switches[i] = p->switches;
+        uint64_t seen = c->switches[i];
+        if ((c->switches[i] = p->switches) <= seen) continue; // lower: the slot has a new peer
         char a[INET6_ADDRSTRLEN] = "?";
         const struct sockaddr_in6 *sa = (const void *)p->ep.b;
         inet_ntop(AF_INET6, &sa->sin6_addr, a, sizeof a);
@@ -734,21 +738,24 @@ static pload g_load;
 typedef struct { pring r; pjob *slot[RJ]; } src_ring;
 static src_ring g_txr[MAXL], g_rxr[MAXL];
 
-// per-thread AEAD copies (a context is not shareable); keyed by keypair and its index, so a
-// recycled slot misses and is copied afresh
-typedef struct { const axis_keypair *kp; uint32_t idx; int used; axis_aead a; } aead_slot;
-static __thread aead_slot t_aead[2][8];
-static __thread unsigned t_aead_rr[2];
-static axis_aead *aead_for(int rx, axis_keypair *kp) {
-    uint32_t idx = rx ? kp->local_index : kp->remote_index;
-    aead_slot *s = t_aead[rx];
-    for (int i = 0; i < 8; i++)
-        if (s[i].used && s[i].kp == kp && s[i].idx == idx) return &s[i].a;
-    aead_slot *e = &s[t_aead_rr[rx]++ % 8];
-    if (e->used) axis_aead_wipe(&e->a);
-    e->used = !axis_aead_copy(&e->a, rx ? &kp->rx : &kp->tx);
-    e->kp = kp, e->idx = idx;
-    return e->used ? &e->a : (rx ? &kp->rx : &kp->tx);
+// A source marks each batch; an edit waits until none is inside one, then for the jobs the pool
+// and the ordered rings still hold. No thread refers to a peer or a keypair after that.
+static void enter(tun_ctx *c, _Atomic int *busy) {
+    while (atomic_store(busy, 1), atomic_load(&c->hold)) {
+        atomic_store(busy, 0);
+        while (atomic_load(&c->hold)) sched_yield();
+    }
+}
+static void hold(tun_ctx *c) {
+    atomic_store(&c->hold, 1);
+    for (int l = 0; l < c->L; l++) {
+        while (atomic_load(&c->busy[0][l]) || atomic_load(&c->busy[1][l])) sched_yield();
+        for (int k = 0; k < RJ; k++)
+            for (int d = 0; d < 2; d++) {
+                pjob *j = (d ? g_rxr : g_txr)[l].slot[k]; // none yet while the engine starts
+                while (j && atomic_load(&j->state) != PJ_FREE) sched_yield();
+            }
+    }
 }
 
 // TUN queue for an inner packet: a symmetric flow hash, so both directions of a flow use the
@@ -778,9 +785,12 @@ static int inner_q(const uint8_t *ip, uint32_t len, int L) {
 static void tx_process(pjob *h) {
     txjob *j = (txjob *)h;
     size_t n = 0;
+    axis_aead a; // a context is not shareable: a copy per run, so no key outlives its session here
     for (size_t k = 0; k < j->nruns; k++) {
         run_t *u = &j->run[k];
-        n += u->n = axis_seal_batch_on(u->kp, aead_for(0, u->kp), (unsigned)j->lane, j->bufs + u->off, u->n);
+        axis_aead_copy(&a, &u->kp->tx);
+        n += u->n = axis_seal_batch_on(u->kp, &a, (unsigned)j->lane, j->bufs + u->off, u->n);
+        axis_aead_wipe(&a);
     }
     PROF_LAP(PS_SEAL, n);
 }
@@ -808,18 +818,6 @@ static void tx_deliver(pjob *h) {
     atomic_store_explicit(&h->state, PJ_FREE, memory_order_release);
 }
 
-#ifdef AXIS_MESH_ENGINE
-// Managed reference mode runs crypto inline. No job or cached key survives
-// the read section, so the writer can safely reclaim a peer without moving others.
-static void live_done(tun_ctx *c) {
-    for (int d = 0; d < 2; d++) for (int i = 0; i < 8; i++) {
-        aead_slot *s = &t_aead[d][i];
-        if (s->used) axis_aead_wipe(&s->a), s->used = 0;
-    }
-    pthread_rwlock_unlock(&c->membership);
-}
-
-#endif
 static void *tx_source(void *arg) {
     tun_ctx *c = ((void **)arg)[0];
     int l = (int)(intptr_t)((void **)arg)[1], sat = 0;
@@ -835,9 +833,7 @@ static void *tx_source(void *arg) {
         txjob *j = (txjob *)pring_acquire(r);
         int drained;
         size_t n = tun_read(c, l, j, &drained), bytes = 0, m = 0;
-#ifdef AXIS_MESH_ENGINE
-        pthread_rwlock_rdlock(&c->membership);
-#endif
+        enter(c, &c->busy[0][l]);
         if (n) PROF_BATCH();
         PROF_LAP(PS_TUNRD, n);
         for (size_t i = 0; i < n; i++) {
@@ -862,9 +858,7 @@ static void *tx_source(void *arg) {
         }
         PROF_LAP(PS_KEY, n);
         if (j->nruns) pring_submit_auto(r, &j->h, &g_pool, &g_load); // else the job stays free
-#ifdef AXIS_MESH_ENGINE
-        live_done(c);
-#endif
+        atomic_store(&c->busy[0][l], 0);
     }
     PROF_DUMP(nm, PS_SEAL);
     return NULL;
@@ -873,9 +867,12 @@ static void *tx_source(void *arg) {
 static void rx_process(pjob *h) {
     rxjob *j = (rxjob *)h;
     size_t n = 0;
+    axis_aead a;
     for (size_t k = 0; k < j->nruns; k++) {
         run_t *u = &j->run[k];
-        axis_open_batch_on(u->kp, aead_for(1, u->kp), j->bufs + u->off, u->n, j->st + u->off);
+        axis_aead_copy(&a, &u->kp->rx);
+        axis_open_batch_on(u->kp, &a, j->bufs + u->off, u->n, j->st + u->off);
+        axis_aead_wipe(&a);
         n += u->n;
     }
     PROF_LAP(PS_OPEN, n);
@@ -945,15 +942,11 @@ static void *rx_source(void *arg) {
     pring *ring = &g_rxr[r].r;
     PROF_START();
     while (!g_stop) {
-#ifdef AXIS_MESH_ENGINE
         if (r == 0) {
-            pthread_rwlock_rdlock(&c->membership);
+            enter(c, &c->busy[1][0]);
             ticks(c);
-            pthread_rwlock_unlock(&c->membership);
+            atomic_store(&c->busy[1][0], 0);
         }
-#else
-        if (r == 0) ticks(c);
-#endif
         int ready = wait_in(c->rs[r], r ? 500 : 100); // source 0 also runs the device ticks
         PROF_LAP(PS_WAIT, 0);
         if (!ready) { pload_mark(&g_load, &sat, 0); continue; }
@@ -964,9 +957,7 @@ static void *rx_source(void *arg) {
         for (int i = 0; i < got; i++) bytes += j->mlen[i];
         pload_mark(&g_load, &sat, got == want && bytes >= BURST);
         if (got <= 0) continue;
-#ifdef AXIS_MESH_ENGINE
-        pthread_rwlock_rdlock(&c->membership);
-#endif
+        enter(c, &c->busy[1][r]);
         PROF_BATCH();
         ADD(c->rx_msg, (uint64_t)got), ADD(c->rx_by, bytes);
         for (int i = 0; i < got; i++) // datagrams -> packets (a GRO burst holds several)
@@ -1012,9 +1003,7 @@ static void *rx_source(void *arg) {
         }
         PROF_LAP(PS_DEMUX, n);
         pring_submit_auto(ring, &j->h, &g_pool, &g_load);
-#ifdef AXIS_MESH_ENGINE
-        live_done(c);
-#endif
+        atomic_store(&c->busy[1][r], 0);
     }
     PROF_DUMP(nm, PS_OPEN);
     return NULL;
@@ -1033,11 +1022,6 @@ int main(int argc, char **argv) {
     const char *conff = NULL;
     char *routes[64];
     int nr = 0, np, kernel_mode = -1, no_driver = 0;
-#ifdef AXIS_MESH_ENGINE
-    if (argc != 2 || strcmp(argv[1], "-R") || live_init(&cf) ||
-        pthread_rwlock_init(&c.membership, NULL)) return 2;
-    const size_t capacity = TUN_PEERS;
-#else
     int opt;
 #ifdef AXISCORE_VERSION
     if (argc == 2 && !strcmp(argv[1], "--version")) { puts(AXISCORE_VERSION); return 0; }
@@ -1061,15 +1045,13 @@ int main(int argc, char **argv) {
     }
 restart:
     if (load_conf(conff, &cf)) return 2;
-    const size_t capacity = (size_t)cf.npeers;
-#endif
     pthread_mutex_init(&c.smu, NULL);
     np = cf.npeers, c.dup = cf.dup;
     if (kernel_mode >= 0) cf.kernel = kernel_mode;
     if ((cf.kernel == PATH_AUTO || kernel_mode == PATH_USER) && !cf.port) cf.port = 51820;
     if (no_driver) leave_kernel(&cf, USER_NO_DRIVER);
     select_path_mode(&cf);
-    if (axis_device_init(&c.dev, cf.priv, capacity)) { fprintf(stderr, "bad private key\n"); return 1; }
+    if (axis_device_init(&c.dev, cf.priv, cf.controlled ? TUN_PEERS : (size_t)cf.npeers)) { fprintf(stderr, "bad private key\n"); return 1; }
     c.dev.export_keys = !!cf.kernel; // the kernel data path gets the session keys (D011)
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < np; i++) {
@@ -1083,7 +1065,7 @@ restart:
         for (char *h = strtok_r(eps, ", ", &sv); h; h = strtok_r(NULL, ", ", &sv), first = 0) { // every endpoint is a path (D008)
             struct sockaddr_in6 sa;
             axis_endpoint e;
-            if (resolve(h, &sa)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
+            if (resolve(h, &sa, 0)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
             ep_of(&e, &sa);
             if (cf.kernel == PATH_AUTO && !IN6_IS_ADDR_V4MAPPED(&sa.sin6_addr))
                 leave_kernel(&cf, USER_V6_ENDPOINT), c.dev.export_keys = 0;
@@ -1099,24 +1081,23 @@ restart:
         if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
+    pthread_t input;
+    if (cf.controlled && pthread_create(&input, NULL, controller, NULL)) die("controller");
     struct sigaction sa = {.sa_handler = on_sig};
     sigaction(SIGINT, &sa, NULL), sigaction(SIGTERM, &sa, NULL);
     c.load.limit = handshake_capacity() / 2;
 #if defined(__linux__) || defined(__APPLE__)
     if (cf.kernel) { // D011; the interface is named after the configuration file, as wg-quick (Linux)
         char name[16] = "";
-        if (conff) {
+        if (!cf.controlled) {
             const char *b = strrchr(conff, '/');
             snprintf(name, sizeof name, "%s", b ? b + 1 : conff);
             char *dot = strrchr(name, '.');
             if (dot) *dot = 0;
         }
         int result = kmode_run(&c, name, &cf, routes, nr);
-#ifdef AXIS_MESH_ENGINE
-        if (result >= 0) return result ? EX_TEMPFAIL : 0;
-        leave_kernel(&cf, USER_NO_DRIVER), c.dev.export_keys = 0;
-#else
-        if (result && cf.kernel == PATH_AUTO && !g_stop) {
+        if (result > 0 && cf.controlled) return EX_TEMPFAIL; // the peers are gone: start over and set them again
+        if (result > 0 && cf.kernel == PATH_AUTO && !g_stop) {
             axis_device_free(&c.dev);
             axis_aip_free(&c.aip);
             pthread_mutex_destroy(&c.smu);
@@ -1126,8 +1107,8 @@ restart:
             no_driver = 1;
             goto restart;
         }
-        return result;
-#endif
+        if (result >= 0) return result;
+        leave_kernel(&cf, USER_NO_DRIVER), c.dev.export_keys = 0;
     }
 #else
     if (cf.kernel) { fprintf(stderr, "axis-tun: no kernel data path on this system\n"); return 2; }
@@ -1142,10 +1123,9 @@ restart:
     int port = c.port = udp_open(&c, cf.port);
     char *ifn = c.ifn;
     tun_open(&c, ifn, sizeof c.ifn);
+    km peers = { .dev = &c.dev, .npeers = np, .aips = c.aips, .aip = &c.aip, .controlled = cf.controlled, .ptx = c.ptx, .prx = c.prx };
+    c.km = &peers;
     interface_ready(&c, &cf, routes, nr);
-#ifdef AXIS_MESH_ENGINE
-    if (c.listener < 0) return 1;
-#endif
     fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s, userspace data path (%s)\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
@@ -1187,13 +1167,13 @@ restart:
             (unsigned long long)c.tx_rd, (unsigned long long)c.rx_pk, (unsigned long long)c.rx_by, (unsigned long long)c.rx_bad,
             (unsigned long long)c.rx_msg, (unsigned long long)c.rx_wr);
     uint64_t keys = 0;
-    for (int i = 0; i < np; i++) keys += c.dev.peers[i].handshakes;
+    for (int i = 0; i < c.npeers; i++) keys += c.dev.peers[i].handshakes;
     fprintf(stderr, "axis-tun: handshake msgs ok %llu, rejected %llu, initiations sent %llu, keys installed %llu, cookies sent %llu / received %llu, no route %llu, spoofed source %llu\n",
             (unsigned long long)c.hs_ok, (unsigned long long)c.hs_bad, (unsigned long long)c.hs_sent, (unsigned long long)keys,
             (unsigned long long)c.ck_sent, (unsigned long long)c.ck_rx, (unsigned long long)c.tx_noroute, (unsigned long long)c.rx_spoof);
     fprintf(stderr, "axis-tun: paths: duplicates sent %llu, duplicates dropped %llu, resets sent %llu", (unsigned long long)c.tx_dup,
             (unsigned long long)c.rx_dup, (unsigned long long)c.resets);
-    for (int i = 0; i < np; i++)
+    for (int i = 0; i < c.npeers; i++)
         for (int k = 0; k < AXIS_PATHS; k++) {
             axis_path *q = &c.dev.peers[i].path[k];
             char a[INET6_ADDRSTRLEN] = "?";
