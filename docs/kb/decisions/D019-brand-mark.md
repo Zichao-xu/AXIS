@@ -6,4 +6,5 @@ The AXIS brand mark is the glossy V48 design: a white wave crossed by an orange 
 
 - Use [the black tile](../../brand/axis-dark.png) on light backgrounds and [the white tile](../../brand/axis-light.png) on dark ones. Both are 512 px with transparent corners.
 - The curved-glass V49 design is archived and is not part of the brand.
-- The mark appears in the README only. Application icons and the package site are unchanged.
+- The mark appears in the README and on the package site, which copies the black tile from `docs/brand` when it is published.
+- Windows executables carry no icon (owner, 2026-12-23).
