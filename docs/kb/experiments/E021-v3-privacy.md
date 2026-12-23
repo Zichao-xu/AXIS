@@ -50,7 +50,7 @@ produced these reply lengths. No session was confirmed.
 | Invalid mac1 | 0 | 0 |
 | Changed last byte of mac2 | 1188 | 48 |
 
-The load flag is a test input. [Userspace](../../../core/tools/axis-tun.c#L689)
+The load flag is a test [input. Userspace](../../../core/tools/axis.c)
 measures load. The [shared kernel service](../../../core/tools/kmode_core.h#L119)
 passes zero to control processing for raw handshakes. The [kernel](../../../platform/kernel/kcore.c#L253)
 forwards them. Verify overload handling on each driver before claiming parity.
@@ -95,7 +95,7 @@ all three to 1224 increases their combined payload from 2544 to 3672
 bytes (+44.3%) and leaves a fixed sequence. Padding an unauthenticated
 reply can also worsen amplification. See [RFC 8085 §3.2](https://www.rfc-editor.org/rfc/rfc8085.html#section-3.2).
 
-The [reference tunnel](../../../core/tools/axis-tun.c#L50) sets inner
+The [reference tunnel](../../../core/tools/axis.c) sets inner
 MTU 1420. At full size, 1420 + 32 = 1452 bytes of UDP payload, leaving
 zero room on a 1500-byte IPv6 path. This exceeds the literal principle 1
 limit by 220 bytes **before** any new layer. At 1280 outer MTU the inner

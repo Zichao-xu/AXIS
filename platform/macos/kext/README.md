@@ -1,6 +1,6 @@
 # AXIS kernel data path for macOS (D012, experimental)
 
-`axis.kext` seals and opens AXIS data in the kernel; `axis-tun` keeps the handshake and drives it
+`axis.kext` seals and opens AXIS data in the kernel; `axis` keeps the handshake and drives it
 over a kernel control socket (`org.axis.kif`), as on Linux and Windows (D011). The protocol work is
 the shared kernel core, `platform/kernel/kcore.c`; this kext is the macOS I/O around it: an ifnet
 `axisN`, a UDP socket, lane workers that seal and send, a receiver that opens and delivers.
@@ -21,11 +21,11 @@ This lowers the Mac's protection: any kext can then load. Undo with `csrutil ena
 
 ```
 sudo ./install.sh              # copies to /Library/Extensions and loads it (approve and reboot the first time)
-sudo axis-tun -f axis.conf     # with DataPath = kernel in [Interface]; the interface is axisN
+sudo axis -f axis.conf     # with DataPath = kernel in [Interface]; the interface is axisN
 sudo ./uninstall.sh
 ```
 
-The interface lives as long as `axis-tun` is connected: it goes when the service exits.
+The interface lives as long as `axis` is connected: it goes when the service exits.
 
 ## Build
 

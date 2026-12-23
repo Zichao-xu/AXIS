@@ -14,7 +14,7 @@ when another path is up. Normal probes require a current key. A restarted
 node has none. The [RESP handler](../../../core/src/device.c#L328) sends
 CONF to the stored destination. Cookie resends also use that destination.
 Duplicating only HELLO therefore leaves a broken return path.
-[Userspace DNS refresh](../../../core/tools/axis-tun.c#L745) checks the
+Userspace [DNS refresh](../../../core/tools/axis.c) checks the
 first host after 15 seconds of unanswered initiation and at least 30 seconds
 since resolution. No DNS or OS callbacks were used here.
 

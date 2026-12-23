@@ -1,4 +1,4 @@
-// axis-tun: AXIS tunnel (spec docs/spec/axis-e047.md) over the device layer: one identity, peers
+// axis: AXIS tunnel (spec docs/spec/axis-e047.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->
 // [seal: inline or by a free pool worker (D007)] -> ordered UDP send on socket l; receive:
@@ -7,9 +7,9 @@
 // multi-queue TUN with TSO/GRO offload (E011), UDP GSO/GRO, recvmmsg/sendmmsg and a
 // reuseport group steered by lane; macOS has one utun queue, so one lane.
 //
-//   axis-tun show IFACE       # live state of a running tunnel (like `wg show`)
-//   axis-tun -f CONF          # signed offline pairing, see pair.h
-//   axis-tun -f -             # for a controller: the interface on standard input (conf.h), peers
+//   axis show IFACE       # live state of a running tunnel (like `wg show`)
+//   axis -f CONF          # signed offline pairing, see pair.h
+//   axis -f -             # for a controller: the interface on standard input (conf.h), peers
 //                             # over the status socket (edit.h), the end when the input closes
 //     -L forces cookies. Use Lanes, Workers and PersistentKeepalive in the profile.
 //     Each PREFIX other than a default route gets a route into the tunnel unless one exists
@@ -222,17 +222,17 @@ static void tun_open(tun_ctx *c, char *name, size_t nlen) {
 // (2) interface, through rtnetlink (rtnl.h): addresses, then link up, then routes
 static void configure_addr(const char *ifn, const char *a) {
     int err = rt_set(RTM_NEWADDR, if_nametoindex(ifn), a, NULL);
-    if (err) fprintf(stderr, "axis-tun: address %s on %s: %s\n", a, ifn, strerror(-err)), exit(1);
+    if (err) fprintf(stderr, "axis: address %s on %s: %s\n", a, ifn, strerror(-err)), exit(1);
 }
 
 static void link_up(const char *ifn) {
     int err = rt_link_set(RTM_NEWLINK, if_nametoindex(ifn), MTU);
-    if (err) fprintf(stderr, "axis-tun: %s up: %s\n", ifn, strerror(-err)), exit(1);
+    if (err) fprintf(stderr, "axis: %s up: %s\n", ifn, strerror(-err)), exit(1);
 }
 
 static void route_add(const char *ifn, const char *prefix) {
     int err = rt_set(RTM_NEWROUTE, if_nametoindex(ifn), prefix, NULL);
-    if (err) fprintf(stderr, "axis-tun: route %s not added: %s\n", prefix, strerror(-err));
+    if (err) fprintf(stderr, "axis: route %s not added: %s\n", prefix, strerror(-err));
 }
 
 // (3) sockets: a SO_REUSEPORT group on the listening port, one socket per lane; a classic BPF
@@ -261,7 +261,7 @@ static int udp_open(tun_ctx *c, int lport) {
     };
     struct sock_fprog prog = {.len = sizeof code / sizeof code[0], .filter = code};
     if (c->L > 1 && setsockopt(c->rs[0], SOL_SOCKET, SO_ATTACH_REUSEPORT_CBPF, &prog, sizeof prog))
-        fprintf(stderr, "axis-tun: reuseport BPF unavailable (%s): lanes spread by hash\n", strerror(errno));
+        fprintf(stderr, "axis: reuseport BPF unavailable (%s): lanes spread by hash\n", strerror(errno));
     c->us = c->ss[0] = c->rs[0];
     for (int l = 1; l < c->L; l++) {
         int s = udp6_socket(c);
@@ -374,7 +374,7 @@ retry:;
             if (errno == EINTR) continue;
             if (gso && off == 0 && (errno == EIO || errno == EINVAL || errno == ENOPROTOOPT)) {
                 c->gso = 0; // no UDP GSO on this path: one packet per message
-                fprintf(stderr, "axis-tun: UDP GSO unavailable (%s), falling back\n", strerror(errno));
+                fprintf(stderr, "axis: UDP GSO unavailable (%s), falling back\n", strerror(errno));
                 goto retry;
             }
             ADD(c->tx_drop, m - off);
@@ -386,7 +386,7 @@ retry:;
 #else // macOS
 static int run(const char *cmd) {
     int rc = system(cmd);
-    if (rc != 0) fprintf(stderr, "axis-tun: command failed (%d): %s\n", rc, cmd);
+    if (rc != 0) fprintf(stderr, "axis: command failed (%d): %s\n", rc, cmd);
     return rc;
 }
 
@@ -425,7 +425,7 @@ static void link_up(const char *ifn) {
 static void route_add(const char *ifn, const char *prefix) {
     char cmd[256];
     snprintf(cmd, sizeof cmd, "route -q -n add %s %s -interface %s >/dev/null 2>&1", strchr(prefix, ':') ? "-inet6" : "-net", prefix, ifn);
-    if (system(cmd)) fprintf(stderr, "axis-tun: route %s not added (exists?)\n", prefix);
+    if (system(cmd)) fprintf(stderr, "axis: route %s not added (exists?)\n", prefix);
 }
 
 static int udp_open(tun_ctx *c, int lport) {
@@ -515,7 +515,7 @@ static int uapi_open(const char *ifn) {
     uapi_path(ifn, &a);
     mkdir(UAPI_DIR, 0755);
     int s = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (s >= 0 && !connect(s, (struct sockaddr *)&a, sizeof a)) { fprintf(stderr, "axis-tun: %s in use\n", a.sun_path); close(s); return -1; }
+    if (s >= 0 && !connect(s, (struct sockaddr *)&a, sizeof a)) { fprintf(stderr, "axis: %s in use\n", a.sun_path); close(s); return -1; }
     if (s >= 0) close(s);
     unlink(a.sun_path);
     s = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -704,7 +704,7 @@ static void reresolve(tun_ctx *c, uint64_t now) {
         pthread_mutex_lock(&c->smu);
         if (!p->have_ep || p->ep.len != e.len || memcmp(p->ep.b, e.b, e.len)) {
             p->ep = e, p->have_ep = 1, p->ep_evicted = 0;
-            fprintf(stderr, "axis-tun: peer %d: %s re-resolved\n", i, c->host[i]);
+            fprintf(stderr, "axis: peer %d: %s re-resolved\n", i, c->host[i]);
         }
         pthread_mutex_unlock(&c->smu);
     }
@@ -723,7 +723,7 @@ static void ticks(tun_ctx *c) { // 10 Hz: rotation, erasure, retries, keepalives
         char a[INET6_ADDRSTRLEN] = "?";
         const struct sockaddr_in6 *sa = (const void *)p->ep.b;
         inet_ntop(AF_INET6, &sa->sin6_addr, a, sizeof a);
-        fprintf(stderr, "axis-tun: peer %d: path to %s port %d down, traffic moved (%llu switches)\n", i, a, ntohs(sa->sin6_port),
+        fprintf(stderr, "axis: peer %d: path to %s port %d down, traffic moved (%llu switches)\n", i, a, ntohs(sa->sin6_port),
                 (unsigned long long)p->switches);
     }
     pthread_mutex_unlock(&c->smu);
@@ -1040,7 +1040,7 @@ int main(int argc, char **argv) {
         }
     }
     if (!conff || optind != argc) {
-        fprintf(stderr, "usage: axis-tun -f PROFILE [-M auto|kernel|userspace] [-L] | show IFACE | init FILE | pair PROFILE CARD OUTPUT\n");
+        fprintf(stderr, "usage: axis -f PROFILE [-M auto|kernel|userspace] [-L] | show IFACE | init FILE | pair PROFILE CARD OUTPUT\n");
         return 2;
     }
 restart:
@@ -1078,7 +1078,7 @@ restart:
             if (axis_aip_add(&c.aip, tok, dp)) { fprintf(stderr, "peer %d: bad allowed prefix %s\n", i, tok); return 2; }
             if (!cf.table_off && nr < 64 && strcmp(tok, "0.0.0.0/0") && strcmp(tok, "::/0")) routes[nr++] = strdup(tok); // never take the default route
         }
-        if (!*pc->aips) fprintf(stderr, "axis-tun: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
+        if (!*pc->aips) fprintf(stderr, "axis: peer %d has no allowed IPs (nothing routed to or accepted from it)\n", i);
     }
     c.npeers = np;
     pthread_t input;
@@ -1111,7 +1111,7 @@ restart:
         leave_kernel(&cf, USER_NO_DRIVER), c.dev.export_keys = 0;
     }
 #else
-    if (cf.kernel) { fprintf(stderr, "axis-tun: no kernel data path on this system\n"); return 2; }
+    if (cf.kernel) { fprintf(stderr, "axis: no kernel data path on this system\n"); return 2; }
 #endif
 
     // the one derived quantity: how many lanes this machine can drive at full rate
@@ -1126,7 +1126,7 @@ restart:
     km peers = { .dev = &c.dev, .npeers = np, .aips = c.aips, .aip = &c.aip, .controlled = cf.controlled, .ptx = c.ptx, .prx = c.prx };
     c.km = &peers;
     interface_ready(&c, &cf, routes, nr);
-    fprintf(stderr, "axis-tun: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
+    fprintf(stderr, "axis: %s, %d peer(s), aead %s, udp :%d, %d lane(s), %d crypto worker(s), tun offload %s, udp gro %s, "
                     "under load above %llu handshake msgs/s%s, userspace data path (%s)\n",
             ifn, np, axis_aead_impl(), port, c.L, c.C, c.offload == 3 ? "tso+uso" : c.offload == 2 ? "tso" : "off", c.gro ? "on" : "off",
             (unsigned long long)c.load.limit, c.load.force ? " (forced)" : "", user_reason_name[cf.why]);
@@ -1137,7 +1137,7 @@ restart:
     }
 
 #ifdef AXIS_PROF
-    if (c.C) fprintf(stderr, "axis-tun: AXIS_PROF needs -c 0 (seal/open on pool workers are not timed)\n");
+    if (c.C) fprintf(stderr, "axis: AXIS_PROF needs -c 0 (seal/open on pool workers are not timed)\n");
 #endif
     ppool_start(&g_pool, c.C, &g_pool_stop);
     static void *args[2 * MAXL][2];
@@ -1162,16 +1162,16 @@ restart:
     g_pool_stop = 1;
     for (int i = 0; i < g_pool.n; i++) pthread_join(g_pool.th[i], NULL);
 
-    fprintf(stderr, "axis-tun: tx %llu pkts %llu B (dropped %llu, no key %llu, tun reads %llu), rx %llu pkts %llu B (rejected %llu, udp msgs %llu, tun writes %llu)\n",
+    fprintf(stderr, "axis: tx %llu pkts %llu B (dropped %llu, no key %llu, tun reads %llu), rx %llu pkts %llu B (rejected %llu, udp msgs %llu, tun writes %llu)\n",
             (unsigned long long)c.tx_pk, (unsigned long long)c.tx_by, (unsigned long long)c.tx_drop, (unsigned long long)c.tx_nokey,
             (unsigned long long)c.tx_rd, (unsigned long long)c.rx_pk, (unsigned long long)c.rx_by, (unsigned long long)c.rx_bad,
             (unsigned long long)c.rx_msg, (unsigned long long)c.rx_wr);
     uint64_t keys = 0;
     for (int i = 0; i < c.npeers; i++) keys += c.dev.peers[i].handshakes;
-    fprintf(stderr, "axis-tun: handshake msgs ok %llu, rejected %llu, initiations sent %llu, keys installed %llu, cookies sent %llu / received %llu, no route %llu, spoofed source %llu\n",
+    fprintf(stderr, "axis: handshake msgs ok %llu, rejected %llu, initiations sent %llu, keys installed %llu, cookies sent %llu / received %llu, no route %llu, spoofed source %llu\n",
             (unsigned long long)c.hs_ok, (unsigned long long)c.hs_bad, (unsigned long long)c.hs_sent, (unsigned long long)keys,
             (unsigned long long)c.ck_sent, (unsigned long long)c.ck_rx, (unsigned long long)c.tx_noroute, (unsigned long long)c.rx_spoof);
-    fprintf(stderr, "axis-tun: paths: duplicates sent %llu, duplicates dropped %llu, resets sent %llu", (unsigned long long)c.tx_dup,
+    fprintf(stderr, "axis: paths: duplicates sent %llu, duplicates dropped %llu, resets sent %llu", (unsigned long long)c.tx_dup,
             (unsigned long long)c.rx_dup, (unsigned long long)c.resets);
     for (int i = 0; i < c.npeers; i++)
         for (int k = 0; k < AXIS_PATHS; k++) {

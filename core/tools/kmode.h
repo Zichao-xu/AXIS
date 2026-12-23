@@ -1,8 +1,8 @@
-// axis-tun kernel mode (D011, D012): the device layer stays here (handshakes, rekeying, timers,
+// axis kernel mode (D011, D012): the device layer stays here (handshakes, rekeying, timers,
 // keepalives, the path set, reset tokens, UAPI); the kernel data path (platform/linux/kmod,
 // platform/macos/kext) seals and opens data. One thread: kernel events in, a 10 Hz tick that polls
 // counters, runs the device timers and keeps the kernel's keys, send key and data endpoint in step
-// with the device. Included by axis-tun.c; uses its tun_ctx, helpers and the core device layer.
+// with the device. Included by axis.c; uses its tun_ctx, helpers and the core device layer.
 // A platform gives the transport: km_tp, km_open (the interface and the event socket), km_cmd_fn,
 // km_recv (one event), km_close.
 #if defined(__linux__)
@@ -128,7 +128,7 @@ static axis_kif_event *km_recv(km_tp *t) {
 #define km_cmd_fn km_ctl_cmd
 #endif
 
-// Runs axis-tun on the kernel data path. The device and its peers are set up already.
+// Runs axis on the kernel data path. The device and its peers are set up already.
 static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int nr) {
     km_tp t;
     km k = { .cmd = km_cmd_fn, .tp = &t, .dev = &c->dev, .load = c->load, .npeers = c->npeers, .aips = c->aips, .aip = &c->aip, .controlled = cf->controlled, .ptx = c->ptx, .prx = c->prx };
@@ -145,7 +145,7 @@ static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int 
     c->km = &k;
     pthread_mutex_lock(&c->smu);
     interface_ready(c, cf, routes, nr);
-    fprintf(stderr, "axis-tun: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);
+    fprintf(stderr, "axis: %s on the kernel data path (D011), %d peer(s), udp :%d\n", ifn, c->npeers, lport);
     uint64_t now = now_ns(), next_tick = now;
     km_start(&k, now);
     pthread_mutex_unlock(&c->smu);

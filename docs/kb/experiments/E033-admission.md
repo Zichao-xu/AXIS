@@ -113,9 +113,9 @@ security, replay freshness, metadata privacy, truncated tags, physical
 erasure or kernel behavior. The session key schedule is unchanged.
 
 All three production call sites need review before any migration.
-[Userspace](../../../core/tools/axis-tun.c) measures load. The
+[Userspace](../../../core/tools/axis.c) measures load. The
 [kernel service](../../../core/tools/kmode_core.h) passes zero for raw
-handshakes. [Native Mesh](../../../mesh/native/transport.c) also passes
+handshakes. Native Mesh (Xtrim `mesh/native/transport.c`) also passes
 zero and defers hub peer setup until CONF. A hub would need a prebuilt
 admission table outside per-connection setup and consistent CONF bytes
 for login binding. An actual multi-peer receiver must bind the selected

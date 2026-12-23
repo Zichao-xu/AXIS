@@ -36,7 +36,7 @@ class Engine:
                            f"Table = off\nDataPath = {path}\n\n")
         self.p.stdin.flush()
         for line in self.p.stderr:
-            m = re.search(r"axis-tun: (\w+)(?:, | on the ).*peer\(s\)", line)
+            m = re.search(r"axis: (\w+)(?:, | on the ).*peer\(s\)", line)
             if m:
                 break
         else:

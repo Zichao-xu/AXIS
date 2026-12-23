@@ -9,8 +9,8 @@ Fixed in `8e6c45b`: an administrator edit now clears the delegation, and
 `three.py --managed-offline` edits every role after redemption (not rerun
 for this record).
 
-[D017](../decisions/D017-one-way-to-form-a-network.md), the [delegation design](../../mesh-phase-two.md)
-and the [client guide](../../../mesh/native/MANAGED.md) govern enrollment.
+[D017](../decisions/D017-one-way-to-form-a-network.md), the delegation design (Xtrim `docs/mesh-phase-two.md`)
+and the client guide (Xtrim `mesh/native/MANAGED.md`) govern enrollment.
 [E047](../../spec/axis-e047.md) §§1, 3 and 10 exclude it from the transport proof.
 Source references without a directory are under `mesh/native/`.
 

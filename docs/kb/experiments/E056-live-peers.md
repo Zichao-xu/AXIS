@@ -18,6 +18,8 @@
 
 `three.py --managed`, `--managed-v6`, `--managed-offline` and `--exit` pass on x86-64 userspace and on the ARM64 VM with the driver loaded; a repeat of `--managed` there showed both engines on the kernel path. `wan.py --invite-nat`, `--invite-remap` and `--invite-hints` pass on x86-64 userspace.
 
+On macOS ARM64, userspace, Mesh ran beside the engine against Linux x86-64 on one LAN: create, invitation, join, bulk TCP both ways, and removal that stopped a running flow. When the controller was killed outright, the engine and its interface were gone within two seconds.
+
 ## Speed
 
 Two namespaces on the x86-64 host, userspace, hand-paired profiles, old and new alternating each round, one second per run. Other services ran on the host, so single runs vary.
@@ -32,4 +34,4 @@ The first version was 5–8% slower with one stream. Moving the job allocation b
 
 ## Not covered
 
-Windows and macOS engines were built, not run with live peers. No OpenWrt or iPhone device was used. Speed on the kernel path was not compared; its packet code did not change.
+The Windows engine and the macOS kernel path were built, not run with live peers. No OpenWrt or iPhone device was used. Speed on the kernel path was not compared; its packet code did not change.

@@ -1,12 +1,12 @@
-// axis-tun for Windows: the AXIS service over the kernel data path (D011). The device layer
-// (handshakes, rekeys, timers, paths, RESET) runs here, as in axis-tun's kernel mode on Linux
+// axis for Windows: the AXIS service over the kernel data path (D011). The device layer
+// (handshakes, rekeys, timers, paths, RESET) runs here, as in axis's kernel mode on Linux
 // (kmode_core.h, shared); the driver (platform/windows/kmod) seals and opens data. The adapter
 // is the driver's "AXIS Tunnel"; addresses and routes go to it through the IP Helper API.
-//   axis-tun -f CONF                          in the foreground (Ctrl-C stops it)
-//   axis-tun -f -                             for a controller: the interface on standard input (conf.h),
+//   axis -f CONF                          in the foreground (Ctrl-C stops it)
+//   axis -f -                             for a controller: the interface on standard input (conf.h),
 //                                             peers over the pipe axis0 (edit.h), the end when the input closes
-//   axis-tun /installtunnelservice CONF       as a Windows service AxisTunnel$NAME (NAME.conf), as
-//   axis-tun /uninstalltunnelservice NAME     wireguard.exe: LocalSystem, at boot, restarted on failure;
+//   axis /installtunnelservice CONF       as a Windows service AxisTunnel$NAME (NAME.conf), as
+//   axis /uninstalltunnelservice NAME     wireguard.exe: LocalSystem, at boot, restarted on failure;
 //                                             log in %ProgramData%\AXIS\NAME.log
 // CONF is wg-quick's format; run as administrator.
 #define WIN32_LEAN_AND_MEAN
@@ -97,9 +97,9 @@ static void net_up(conf *cf) {
         MIB_UNICASTIPADDRESS_ROW *r = &g_addr[g_naddr];
         InitializeUnicastIpAddressEntry(r);
         r->InterfaceLuid = g_luid;
-        if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis-tun: Address %s: IPv4 only so far\n", cf->addr[i]); continue; }
+        if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis: Address %s: IPv4 only so far\n", cf->addr[i]); continue; }
         DWORD e = CreateUnicastIpAddressEntry(r);
-        if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis-tun: address %s: error %lu\n", cf->addr[i], e);
+        if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis: address %s: error %lu\n", cf->addr[i], e);
         else g_naddr++;
     }
     if (cf->table_off) return;
@@ -114,7 +114,7 @@ static void net_up(conf *cf) {
             if (!r->DestinationPrefix.PrefixLength) continue; // never the default route (as on Linux)
             r->NextHop.si_family = AF_INET, r->Metric = 0, r->Protocol = MIB_IPPROTO_NETMGMT;
             DWORD e = CreateIpForwardEntry2(r);
-            if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis-tun: route %s: error %lu\n", t, e);
+            if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis: route %s: error %lu\n", t, e);
             else g_nroute++;
         }
     }
@@ -211,15 +211,15 @@ restart:
     if (!t.ev.hEvent) goto cleanup;
     static status_pipe pipe;
     int serving = status_open(&pipe, name);
-    if (!serving) fprintf(stderr, "axis-tun: status unavailable for %s\n", name);
+    if (!serving) fprintf(stderr, "axis: status unavailable for %s\n", name);
     if (!serving && cf.controlled) goto cleanup; // no way to give it a peer
     net_up(&cf);
-    fprintf(stderr, "axis-tun: kernel data path, port %u, %d peer(s)\n", d.port, cf.npeers);
+    fprintf(stderr, "axis: kernel data path, port %u, %d peer(s)\n", d.port, cf.npeers);
     svc_state(SERVICE_RUNNING, 0);
     uint64_t now = now_ns(), next = now + 100000000ULL;
     km_start(&k, now);
     rc = 0;
-    if (km_nt_arm(&t)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1; }
+    if (km_nt_arm(&t)) { fprintf(stderr, "axis: events: error %lu\n", GetLastError()); rc = 1; }
     HANDLE hs[] = { g_stop, t.ev.hEvent, pipe.io.hEvent };
     while (!rc && !k.failed) {
         DWORD wait = (DWORD)((next > now ? next - now : 0) / 1000000ULL);
@@ -228,7 +228,7 @@ restart:
         if (r == WAIT_FAILED) { rc = 1; break; }
         if (r == WAIT_OBJECT_0 + 1) {
             DWORD got = 0;
-            if (!GetOverlappedResult(t.h, &t.ev, &got, FALSE)) { fprintf(stderr, "axis-tun: events: error %lu\n", GetLastError()); rc = 1; break; }
+            if (!GetOverlappedResult(t.h, &t.ev, &got, FALSE)) { fprintf(stderr, "axis: events: error %lu\n", GetLastError()); rc = 1; break; }
             km_event(&k, &t.e, now_ns());
             if (km_nt_arm(&t)) { rc = 1; break; }
         }
@@ -269,7 +269,7 @@ cleanup:
     }
     if (rc) fprintf(stderr, "AXIS: tunnel failed, check driver, adapter and port\n");
     WSACleanup();
-    fprintf(stderr, "axis-tun: stopped\n");
+    fprintf(stderr, "axis: stopped\n");
     return rc;
 }
 
@@ -304,7 +304,7 @@ static void WINAPI svc_main(DWORD argc, char **argv) {
     if (freopen(log, "a", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
     SYSTEMTIME tm;
     GetLocalTime(&tm);
-    fprintf(stderr, "axis-tun: %04u-%02u-%02u %02u:%02u:%02u service start, %s\n", tm.wYear, tm.wMonth, tm.wDay, tm.wHour, tm.wMinute, tm.wSecond, g_conf);
+    fprintf(stderr, "axis: %04u-%02u-%02u %02u:%02u:%02u service start, %s\n", tm.wYear, tm.wMonth, tm.wDay, tm.wHour, tm.wMinute, tm.wSecond, g_conf);
     int rc = run(g_conf);
     svc_state(SERVICE_STOPPED, (DWORD)rc);
 }
@@ -319,10 +319,10 @@ static int svc_install(const char *conf_path) {
     snprintf(svc, sizeof svc, "AxisTunnel$%s", name), snprintf(disp, sizeof disp, "AXIS Tunnel: %s", name);
     snprintf(cmd, sizeof cmd, "\"%s\" /tunnelservice \"%s\"", exe, full);
     SC_HANDLE m = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS), s;
-    if (!m) { fprintf(stderr, "axis-tun: service manager: error %lu (administrator?)\n", GetLastError()); return 1; }
+    if (!m) { fprintf(stderr, "axis: service manager: error %lu (administrator?)\n", GetLastError()); return 1; }
     s = CreateServiceA(m, svc, disp, SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, cmd,
                        NULL, NULL, "Nsi\0TcpIp\0", NULL, NULL);
-    if (!s) { fprintf(stderr, "axis-tun: create %s: error %lu\n", svc, GetLastError()); CloseServiceHandle(m); return 1; }
+    if (!s) { fprintf(stderr, "axis: create %s: error %lu\n", svc, GetLastError()); CloseServiceHandle(m); return 1; }
     SC_ACTION act[3] = { { SC_ACTION_RESTART, 1000 }, { SC_ACTION_RESTART, 2000 }, { SC_ACTION_RESTART, 5000 } };
     SERVICE_FAILURE_ACTIONSA fa = { .dwResetPeriod = 60, .cActions = 3, .lpsaActions = act };
     SERVICE_FAILURE_ACTIONS_FLAG ff = { TRUE }; // a nonzero exit (not only a crash) restarts it
@@ -331,8 +331,8 @@ static int svc_install(const char *conf_path) {
     ChangeServiceConfig2A(s, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, &ff);
     ChangeServiceConfig2A(s, SERVICE_CONFIG_DESCRIPTION, &desc);
     int rc = 0;
-    if (!StartServiceA(s, 0, NULL)) fprintf(stderr, "axis-tun: start %s: error %lu\n", svc, GetLastError()), rc = 1;
-    else fprintf(stderr, "axis-tun: %s installed and started\n", svc);
+    if (!StartServiceA(s, 0, NULL)) fprintf(stderr, "axis: start %s: error %lu\n", svc, GetLastError()), rc = 1;
+    else fprintf(stderr, "axis: %s installed and started\n", svc);
     CloseServiceHandle(s), CloseServiceHandle(m);
     return rc;
 }
@@ -341,14 +341,14 @@ static int svc_uninstall(const char *name) {
     char svc[160];
     snprintf(svc, sizeof svc, "AxisTunnel$%s", name);
     SC_HANDLE m = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS), s;
-    if (!m) { fprintf(stderr, "axis-tun: service manager: error %lu (administrator?)\n", GetLastError()); return 1; }
+    if (!m) { fprintf(stderr, "axis: service manager: error %lu (administrator?)\n", GetLastError()); return 1; }
     s = OpenServiceA(m, svc, SERVICE_STOP | SERVICE_QUERY_STATUS | DELETE);
-    if (!s) { fprintf(stderr, "axis-tun: %s: error %lu\n", svc, GetLastError()); CloseServiceHandle(m); return 1; }
+    if (!s) { fprintf(stderr, "axis: %s: error %lu\n", svc, GetLastError()); CloseServiceHandle(m); return 1; }
     SERVICE_STATUS st;
     if (ControlService(s, SERVICE_CONTROL_STOP, &st)) // it removes its addresses, routes and keys itself
         for (int i = 0; i < 100 && QueryServiceStatus(s, &st) && st.dwCurrentState != SERVICE_STOPPED; i++) Sleep(100);
     int rc = DeleteService(s) ? 0 : 1;
-    fprintf(stderr, rc ? "axis-tun: delete %s: error %lu\n" : "axis-tun: %s removed\n", svc, GetLastError());
+    fprintf(stderr, rc ? "axis: delete %s: error %lu\n" : "axis: %s removed\n", svc, GetLastError());
     CloseServiceHandle(s), CloseServiceHandle(m);
     return rc;
 }
@@ -373,6 +373,6 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && !_stricmp(argv[1], "/installtunnelservice")) return svc_install(argv[2]);
     if (argc == 3 && !_stricmp(argv[1], "/uninstalltunnelservice")) return svc_uninstall(argv[2]);
-    fprintf(stderr, "usage: axis-tun show NAME | -f CONF | /installtunnelservice CONF | /uninstalltunnelservice NAME   (as administrator)\n");
+    fprintf(stderr, "usage: axis show NAME | -f CONF | /installtunnelservice CONF | /uninstalltunnelservice NAME   (as administrator)\n");
     return 2;
 }

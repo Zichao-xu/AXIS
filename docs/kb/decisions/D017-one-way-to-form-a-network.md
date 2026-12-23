@@ -21,7 +21,7 @@ There were about six ways to form a network, each with its own steps and limits.
 ## Consequences
 
 - Rosters signed before the subnet field cannot be read: existing format 7 networks, including those on the acceptance devices, must be created again.
-- The WAN and 101-member labs now use invitations, live roster sync and member relays. See the [audit](../../../mesh/AUDIT.md#format-7-lab) for coverage and differences from the retired hub tests.
+- The WAN and 101-member labs now use invitations, live roster sync and member relays. See the audit (Xtrim `mesh/AUDIT.md`) for coverage and differences from the retired hub tests.
 - A change of uplink while an exit is chosen needs a restart.
 
 ## Requirements for the flow

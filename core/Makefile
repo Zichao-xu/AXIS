@@ -3,8 +3,8 @@
 #                     OpenSSL's assembly directly (arch/); OpenSSL itself is linked only by the
 #                     tests that compare against it. test_hs checks ML-KEM against OpenSSL >= 3.5 only
 #   make op           op (BPI-R4, aarch64-linux-musl via zig, static)
-#   make win          build/axis-tun.exe: the Windows service over the kernel driver (D011; zig + nasm)
-#   make win-arm64    build/arm64/axis-tun.exe: the same for Windows ARM64 (D012; zig)
+#   make win          build/axis.exe: the Windows service over the kernel driver (D011; zig + nasm)
+#   make win-arm64    build/arm64/axis.exe: the same for Windows ARM64 (D012; zig)
 #   make linux-x86    x86_64 Linux tunnel binary into build/x86 (CI release, lab scripts)
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-parameter
 INC := -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod
@@ -44,7 +44,7 @@ AUTH := $(OBJ)/src/auth.o
 VECTORS := $(subst $(OBJ)/src/pq.o,$(OBJ)/src/pq-vectors.o,$(NATIVE))
 TESTS := $(addprefix $(OUT)/test_,core offload hs device vectors auth path)
 
-all: $(filter-out $(OUT)/test_auth $(OUT)/test_path,$(TESTS)) $(OUT)/axis-tun
+all: $(filter-out $(OUT)/test_auth $(OUT)/test_path,$(TESTS)) $(OUT)/axis
 
 # Reuse objects only within the same native compiler configuration.
 .PHONY: check-flags
@@ -67,7 +67,7 @@ $(OUT)/test_vectors: TEST_FLAGS := -DAXIS_TEST_RNG
 $(OUT)/test_device: tests/test_device.c $(NATIVE)
 $(OUT)/test_hs: tests/test_hs.c $(NATIVE)
 $(OUT)/test_offload: tests/test_offload.c $(OBJ)/src/offload.o
-$(OUT)/axis-tun: tools/axis-tun.c $(AUTH) $(NATIVE)
+$(OUT)/axis: tools/axis.c $(AUTH) $(NATIVE)
 $(OUT)/test_core: tests/test_core.c $(NATIVE)
 $(OUT)/test_auth: tests/test_auth.c $(AUTH) $(NATIVE)
 $(OUT)/test_auth: TEST_FLAGS := $(SSL_INC) $(PQ)
@@ -75,26 +75,26 @@ $(OUT)/test_path: tests/test_path.c $(AUTH) $(NATIVE)
 $(OUT)/test_path: TEST_FLAGS := $(PQ) -Wno-unused-function
 $(OUT)/test_hs $(OUT)/test_core: TEST_FLAGS := $(SSL_INC) -DAXIS_TEST_OPENSSL
 $(OUT)/test_auth $(OUT)/test_hs $(OUT)/test_core: TEST_LIBS := $(SSL_LIB)
-$(TESTS) $(OUT)/axis-tun:
+$(TESTS) $(OUT)/axis:
 	$(CC) $(CFLAGS) $(INC) $(TEST_FLAGS) -pthread -MMD -MP -MT $@ -MF $@.d -o $@ $(firstword $(filter %.c,$^)) $(filter %.o,$^) $(TEST_LIBS) $(LIBS)
 
--include $(addsuffix .d,$(TESTS) $(OUT)/axis-tun) $(NATIVE:.o=.d) $(AUTH:.o=.d) $(OBJ)/src/pq-vectors.d
+-include $(addsuffix .d,$(TESTS) $(OUT)/axis) $(NATIVE:.o=.d) $(AUTH:.o=.d) $(OBJ)/src/pq-vectors.d
 
-op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis-tun
+op: $(OUT)/op/test_core $(OUT)/op/test_hs $(OUT)/op/axis
 $(OUT)/op/test_hs: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_hs.c
-$(OUT)/op/axis-tun: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c tools/pipe.h tools/prof.h $(TUN_HEADERS)
+$(OUT)/op/axis: $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis.c tools/pipe.h tools/prof.h $(TUN_HEADERS)
 	mkdir -p $(OUT)/op
-	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) $(PQ) src/auth.c -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis-tun.c
+	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) $(PQ) src/auth.c -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tools/axis.c
 $(OUT)/op/test_core: $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/op
 	zig cc -target aarch64-linux-musl -mcpu=cortex_a53 -static $(CFLAGS) $(INC) -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_LINUX) tests/test_core.c
 
-linux-x86: $(OUT)/x86/test_core $(OUT)/x86/test_vectors $(OUT)/x86/axis-tun
-$(OUT)/x86/axis-tun: $(SRC) $(ASM_X86) tools/axis-tun.c tools/pipe.h tools/prof.h $(TUN_HEADERS)
+linux-x86: $(OUT)/x86/test_core $(OUT)/x86/test_vectors $(OUT)/x86/axis
+$(OUT)/x86/axis: $(SRC) $(ASM_X86) tools/axis.c tools/pipe.h tools/prof.h $(TUN_HEADERS)
 	mkdir -p $(OUT)/x86
-	$(CC) $(CFLAGS) $(INC) $(PQ) src/auth.c -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tools/axis-tun.c
+	$(CC) $(CFLAGS) $(INC) $(PQ) src/auth.c -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tools/axis.c
 $(OUT)/x86/test_core: $(SRC) $(ASM_X86) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_core.c -lcrypto
@@ -129,27 +129,27 @@ build/win/%.obj: arch/x86_64/%.asm
 WT := build/sdk/wintun
 $(WT)/include/wintun.h: ../packages/axiscore/wintun.sh
 	sh $<
-WIN_IO := tools/axis-tun-win.c tools/wintun_io.h $(WT)/include/wintun.h
+WIN_IO := tools/axis-win.c tools/wintun_io.h $(WT)/include/wintun.h
 WIN_FLAGS := -isystem $(WT)/include -I../platform/windows/compat src/allowedips.c
 # The core each CPU links, in the service and in its pipe test.
 WIN_CORE := src/auth.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_x86_64.c $(WIN_OBJ) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
-build/axis-tun.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_OBJ)
-	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) -o $@ tools/axis-tun-win.c $(WIN_CORE)
+build/axis.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_OBJ)
+	zig cc -target x86_64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) -o $@ tools/axis-win.c $(WIN_CORE)
 # Windows ARM64 (D012): the same service, the OpenSSL win64-flavour AArch64 assembly (GNU syntax, COFF)
 WIN_ARM_ASM := $(wildcard arch/aarch64/*-win64.S)
 WIN_ARM_CORE := src/auth.c src/device.c src/handshake.c src/pq.c src/dataplane.c src/aead_aarch64.c src/pq_asm.S $(WIN_ARM_ASM) -lws2_32 -liphlpapi -lbcrypt -ladvapi32
-build/arm64/axis-tun.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_ARM_ASM)
+build/arm64/axis.exe: $(WIN_IO) $(TUN_HEADERS) tools/conf.h tools/status.h tools/status_win.h $(SRC) $(WIN_ARM_ASM)
 	@mkdir -p build/arm64
-	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) -o $@ tools/axis-tun-win.c $(WIN_ARM_CORE)
-win: build/axis-tun.exe
+	zig cc -target aarch64-windows-gnu -O2 -Wall $(INC) $(PQ) $(WIN_FLAGS) -o $@ tools/axis-win.c $(WIN_ARM_CORE)
+win: build/axis.exe
 	cp $(WT)/bin/amd64/wintun.dll build/
 	cp $(WT)/LICENSE.txt build/LICENSE-Wintun.txt
-win-arm64: build/arm64/axis-tun.exe
+win-arm64: build/arm64/axis.exe
 	cp $(WT)/bin/arm64/wintun.dll build/arm64/
 	cp $(WT)/LICENSE.txt build/arm64/LICENSE-Wintun.txt
 .PHONY: win win-arm64
 
-# Run each fixture elevated on Windows with its matching axis-tun.exe as argv[1].
+# Run each fixture elevated on Windows with its matching axis.exe as argv[1].
 win-status-test: win win-arm64
 	zig cc -target x86_64-windows-gnu -O2 $(INC) $(PQ) $(WIN_FLAGS) -o build/status-x86_64.exe tests/status_win.c $(WIN_CORE)
 	zig cc -target aarch64-windows-gnu -O2 $(INC) $(PQ) $(WIN_FLAGS) -o build/status-aarch64.exe tests/status_win.c $(WIN_ARM_CORE)

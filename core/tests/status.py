@@ -1,4 +1,4 @@
-"""Run as root with axis-tun and the kernel driver. No addresses or routes."""
+"""Run as root with axis and the kernel driver. No addresses or routes."""
 import errno
 import re
 import socket
@@ -48,7 +48,7 @@ PersistentKeepalive = 1
             p = sp.Popen([exe, "-f", cfg], stderr=sp.PIPE, text=True)
             procs.append(p)
             for line in p.stderr:
-                m = re.search(r"axis-tun: (\w+).*peer\(s\)", line)
+                m = re.search(r"axis: (\w+).*peer\(s\)", line)
                 if m:
                     names.append(m[1])
                     break

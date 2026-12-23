@@ -1,10 +1,10 @@
 #!/bin/bash
-# D011 acceptance in two network namespaces: axis-tun on the kernel data path (kma) against
-# axis-tun in userspace (kmb; MODE_B=kernel puts kmb on the kernel path too). Real handshakes:
+# D011 acceptance in two network namespaces: axis on the kernel data path (kma) against
+# axis in userspace (kmb; MODE_B=kernel puts kmb on the kernel path too). Real handshakes:
 # signed profile pairs, no session keys given. Run as root from the kmod directory after make
-# and `make -C ../../../core build/axis-tun`. "kmode-netns.sh down" removes everything.
-X=${X:-../../../core/build/axis-tun}
-pkill -f "axis-tun .*-f /tmp/axis-km[.]" 2>/dev/null; sleep 0.5
+# and `make -C ../../../core build/axis`. "kmode-netns.sh down" removes everything.
+X=${X:-../../../core/build/axis}
+pkill -f "axis .*-f /tmp/axis-km[.]" 2>/dev/null; sleep 0.5
 ip netns del kma 2>/dev/null; ip netns del kmb 2>/dev/null
 [ "$1" = down ] && exit 0
 set -e

@@ -53,14 +53,14 @@ See [recovery comparisons](kb/experiments/E044-slack.md) and
 
 ## 四、一个人读得完
 
-**9. 逻辑一份。** 协议逻辑全平台只有一份。数据面是内核态驱动的：内核里一份（kcore，Linux、Windows、macOS 的驱动共用），用户态里一份（核心的数据面，所有 `axis-tun` 共用，作参照实现和内核路径到位前的后备）。平台差异只允许出现在 I/O 边界（网卡接口、套接字、控制通道、卸载）。
+**9. 逻辑一份。** 协议逻辑全平台只有一份。数据面是内核态驱动的：内核里一份（kcore，Linux、Windows、macOS 的驱动共用），用户态里一份（核心的数据面，所有 `axis` 共用，作参照实现和内核路径到位前的后备）。平台差异只允许出现在 I/O 边界（网卡接口、套接字、控制通道、卸载）。
 - 判据：同一个行为在内核侧、用户态侧各最多一份实现；新平台只写 I/O。
 
 **10. 常数要有来处。** 每个常数要么来自标准或证明，要么由约束推导出来，要么明确标为"经验值，待推导"。经验值只是过渡状态，不是终点。
 - 判据：常数表里没有说不出来源的数。
 
 **11. 小到能被审完。** 协议本身两小时读完；连同密码学胶水、平台和性能机制，一天读完。
-- Limits for protocol lines, total and the iOS adapter: the last entry of each column in the [D014](kb/decisions/D014-size-budget.md) ledger, which also holds the counting rules and every approved allowance. Mesh is counted separately. `make test` checks them with `sh lab/privacy/e047-size.sh`. An allowance applies only to its own work and does not transfer. Moving or compressing code to meet a limit is not a reduction.
+- Limits for protocol lines, total and the iOS adapter: the last entry of each column in the [D014](kb/decisions/D014-size-budget.md) ledger, which also holds the counting rules and every approved allowance. `make test` checks them with `sh lab/privacy/e047-size.sh`. An allowance applies only to its own work and does not transfer. Moving or compressing code to meet a limit is not a reduction.
 - 性能机制（TSO/GRO 卸载、多核流水线）不算协议，但也要守预算：它们存在的理由是实测收益（E011：卸载约 2.4 倍；D007：单流约 +35%），收益消失就删。
 
 ## AXIS 不是什么

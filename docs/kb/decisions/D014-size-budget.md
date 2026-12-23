@@ -24,6 +24,7 @@ Count physical lines, comments and blank lines included. Run `sh lab/privacy/e04
 | 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |
 | 2026-12-19 | iOS handover and packet queues (+7) | — | — | 761 |
 | 2026-12-19 | iOS single source: host bridge and export moved to Xtrim (−146) | — | — | 615 |
+| 2026-12-24 | iOS adapter moved to Xtrim ([D020](D020-core-and-product.md), −610); its entropy fallback stays in core | — | — | 5 |
 
 Each allowance applies only to its own work. Unused allowance does not transfer. A removed allowance lowers the limit. A larger change requires a new review.
 

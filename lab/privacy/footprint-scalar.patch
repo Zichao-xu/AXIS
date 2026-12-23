@@ -474,10 +474,10 @@ index a3decc2..334a938 100644
  int axis_hs3_finish(const axis_peer *p, const axis_hs3 *r, axis_session_keys *keys);
  
  // Message type of a received datagram, or -1.
-diff --git a/core/tools/axis-tun.c b/core/tools/axis-tun.c
+diff --git a/core/tools/axis.c b/core/tools/axis.c
 index 7c02397..bf10b56 100644
---- a/core/tools/axis-tun.c
-+++ b/core/tools/axis-tun.c
+--- a/core/tools/axis.c
++++ b/core/tools/axis.c
 @@ -709,7 +709,7 @@ static uint64_t handshake_capacity(void) {
          axis_hs3 h;
          axis_hs1_create(&pa, (uint32_t)i + 1, m1);

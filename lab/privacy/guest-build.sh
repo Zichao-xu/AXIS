@@ -2,7 +2,7 @@
 # E035. Only run in a disposable guest copy with a built core and module.
 set -eu
 test -f platform/linux/kmod/build/axis.ko
-test -f core/build/axis-tun
+test -f core/build/axis
 test -z "$(find . -maxdepth 1 -name .git)"
 mkdir -p gate
 cp core/tools/*.[ch] gate/
@@ -14,4 +14,4 @@ s/axis_device_control(k->dev, now, 0, e->data/lab35_rx(k->dev, now, e->data/
 ' gate/kmode_core.h
 sed -i '/^    km_start(\&k, now);/a\    atexit(lab35_wipe);' gate/kmode.h
 cd core
-cc -O2 -march=armv8-a+crypto -pthread -Iinclude -Isrc -Iarch/aarch64 -I../platform/kernel -I../platform/linux/kmod -I../third_party/mldsa-native/mldsa -o ../gate/axis-tun ../gate/axis-tun.c ../lab/privacy/kernel-gate.c $(find build/obj -name '*.o' ! -name device.o ! -name pq-vectors.o)
+cc -O2 -march=armv8-a+crypto -pthread -Iinclude -Isrc -Iarch/aarch64 -I../platform/kernel -I../platform/linux/kmod -I../third_party/mldsa-native/mldsa -o ../gate/axis ../gate/axis.c ../lab/privacy/kernel-gate.c $(find build/obj -name '*.o' ! -name device.o ! -name pq-vectors.o)

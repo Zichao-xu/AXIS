@@ -1,5 +1,5 @@
 // axis-kctl: drives the AXIS Linux kernel data path over generic netlink (D011 interface; test tool,
-// axis-tun is the real service).
+// axis is the real service).
 //   axis-kctl IFACE port PORT
 //   axis-kctl IFACE peer SLOT [tx HEX rx HEX lidx N ridx N] [ep ADDR:PORT] [aip CIDR,...]
 //   axis-kctl IFACE show SLOT

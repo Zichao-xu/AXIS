@@ -87,7 +87,7 @@ static void status_complete(status_pipe *p, km *k, int port, uint64_t now) {
 static int show(const char *name) {
     char path[MAX_PATH];
     if (!*name || strlen(name) >= 128 || strpbrk(name, "/\\")) {
-        fprintf(stderr, "axis-tun: use the tunnel name without its directory or .conf extension\n");
+        fprintf(stderr, "axis: use the tunnel name without its directory or .conf extension\n");
         return 2;
     }
     snprintf(path, sizeof path, PIPE_BASE "%s", name);
@@ -99,7 +99,7 @@ static int show(const char *name) {
     }
     DWORD n;
     if (h == INVALID_HANDLE_VALUE || !WriteFile(h, "get=1\n\n", 7, &n, NULL) || n != 7) {
-        fprintf(stderr, "axis-tun: cannot query %s. Check the tunnel name, service and administrator rights.\n", name);
+        fprintf(stderr, "axis: cannot query %s. Check the tunnel name, service and administrator rights.\n", name);
         if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
         return 1;
     }

@@ -2,7 +2,7 @@
 // userspace and keeps the kernel data path's keys, send key and data endpoint in step with it.
 // The platform gives a command function (Linux: generic netlink, Windows: IOCTL) and feeds
 // kernel events to km_event; km_tick runs at 10 Hz. Callers hold their device lock.
-// Endpoints are sockaddr_in6 (IPv4 mapped), as axis-tun keeps them; the platform includes the
+// Endpoints are sockaddr_in6 (IPv4 mapped), as axis keeps them; the platform includes the
 // socket headers first.
 #pragma once
 #include <stddef.h>

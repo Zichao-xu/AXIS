@@ -14,7 +14,7 @@ The [UDP fixture](../../../lab/privacy/rebind.c) forwards between
 test-owned IPv4 loopback sockets. A keeps its socket. The forwarder
 changes its outgoing source port without a host event. B processes the
 same sealed bytes in two independent receive contexts. One follows the
-single-packet [userspace rules](../../../core/tools/axis-tun.c#L943).
+single-packet [userspace rules](../../../core/tools/axis.c).
 The other runs [kcore](../../../platform/kernel/kcore.c#L286) with a
 [single-threaded OS adapter](../../../core/tests/host/kc_os.h).
 The latter checks the internal endpoint, not a driver or service.

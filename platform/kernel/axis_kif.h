@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT OR GPL-2.0 */
-/* Control interface between axis-tun (kernel mode) and the kernel data paths (D011): the same
+/* Control interface between axis (kernel mode) and the kernel data paths (D011): the same
  * messages on Linux (generic netlink, one binary attribute), Windows (IOCTL buffers) and macOS (kernel control).
  * Fixed layouts, little-endian hosts, no pointers. */
 #pragma once

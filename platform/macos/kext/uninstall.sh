@@ -1,5 +1,5 @@
 #!/bin/sh
-# Unloads and removes the AXIS kext. Stop axis-tun first (a connected service keeps it loaded).
+# Unloads and removes the AXIS kext. Stop axis first (a connected service keeps it loaded).
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
 kmutil unload -b org.axis.kext 2>/dev/null
 rm -rf /Library/Extensions/axis.kext

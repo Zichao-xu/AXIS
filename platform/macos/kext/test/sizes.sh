@@ -2,7 +2,7 @@
 # Run on an idle Mac with the test kext loaded. No DNS or default route changes.
 set -eu
 [ "$(id -u)" = 0 ] && [ "$(uname)" = Darwin ]
-x=$(realpath "${1:?pass the axis-tun binary}")
+x=$(realpath "${1:?pass the axis binary}")
 src=$(dirname "$0")/sizes.c
 umask 077
 tmp=$(mktemp -d)

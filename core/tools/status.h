@@ -100,6 +100,6 @@ static int status_print(const char *ifn, FILE *in) {
         else if (!strcmp(l, "path_state")) printf(" %s", v);
         else if (!strcmp(l, "path_rtt_usec")) atof(v) > 0 ? printf(", rtt %.2f ms\n", atof(v) / 1000) : printf("\n");
     }
-    fprintf(stderr, "axis-tun: incomplete status reply for %s\n", ifn);
+    fprintf(stderr, "axis: incomplete status reply for %s\n", ifn);
     return 1;
 }

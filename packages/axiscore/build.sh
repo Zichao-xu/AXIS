@@ -18,7 +18,7 @@ cc=(zig cc)
 src=(src/*.c src/pq_asm.S)
 flags=(-O2 -g0 -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod -I../third_party/mldsa-native/mldsa "-DAXISCORE_VERSION=\"$v\"")
 lib=libaxiscore.so
-tool=tools/axis-tun.c
+tool=tools/axis.c
 bin=axiscore
 link=(-pthread)
 shared=(-shared)
@@ -40,7 +40,7 @@ linux|openwrt)
   if [[ $arch = arm64 ]]; then src+=(arch/aarch64/*-linux64.S); else src+=(arch/x86_64/*-elf.S); fi;;
 windows)
   cc+=(-target "$cpu-windows-gnu")
-  bin=axiscore.exe lib=axiscore.dll tool=tools/axis-tun-win.c
+  bin=axiscore.exe lib=axiscore.dll tool=tools/axis-win.c
   link=(-s -lws2_32 -liphlpapi -lbcrypt -ladvapi32)
   shared+=(-Wl,--export-all-symbols)
   wt=build/sdk/wintun

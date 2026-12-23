@@ -92,7 +92,7 @@ static int edit_peer(km *k, const peer_edit *e) {
     if (found && e->has_psk && !axis_device_configure(k->dev, e->pub, e->psk, NULL, 1)) goto undo;
     if (e->remove) {
         if (axis_device_remove_peer(k->dev, i)) { // a stopped data path holds no key
-            fprintf(stderr, "axis-tun: a removed peer's key is still in use\n");
+            fprintf(stderr, "axis: a removed peer's key is still in use\n");
             exit(1);
         }
         k->ptx[i] = k->prx[i] = 0;

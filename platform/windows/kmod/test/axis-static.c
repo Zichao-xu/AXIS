@@ -1,7 +1,7 @@
 // axis-static: a Linux AXIS peer with static session keys, for measuring the kernel data paths
 // (D009, D010) without the handshake. Core dataplane.c and AEAD; TUN on one side, UDP on the
 // other; a send thread and a two-stage receive (socket, then open and TUN), batched with recvmmsg / sendmmsg, TUN TSO / GRO through the core's
-// offload.c as axis-tun does (E011). Test tool, not for deployment.
+// offload.c as axis does (E011). Test tool, not for deployment.
 //   axis-static -l PORT -t TXKEY -r RXKEY -i LOCAL_INDEX -j REMOTE_INDEX -e PEER_IP:PORT -a LOCAL_IP -p PEER_IP
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -65,7 +65,7 @@ static void *tx_loop(void *arg) {
             int k = axis_gso_split(&vh, big + AXIS_VNET_HDR_LEN, (size_t)r - AXIS_VNET_HDR_LEN, outs + n, lens + n, SEGS - n, MTU + 64);
             if (k > 0) n += (size_t)k;
         }
-        // lanes follow the inner flow, as the AXIS peers do (Linux module, axis-tun): group by lane,
+        // lanes follow the inner flow, as the AXIS peers do (Linux module, axis): group by lane,
         // keeping each flow's order, and seal each group on its lane
         size_t cnt[AXIS_LANES] = { 0 }, pos[AXIS_LANES], start[AXIS_LANES];
         uint8_t ln[SEGS];

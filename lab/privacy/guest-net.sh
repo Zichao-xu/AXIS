@@ -1,7 +1,7 @@
 #!/bin/bash
 # E035. Disposable Linux VM only. Run as root after guest-build.sh.
 set -euo pipefail
-X=$PWD/gate/axis-tun
+X=$PWD/gate/axis
 [[ -x $X && ! -e .git && ! -d /sys/module/axis && -z $(ip netns list) ]]
 umask 077
 d=$(mktemp -d)

@@ -214,10 +214,10 @@ index 4bddb4b..7c9bd01 100644
          conf_core(r->ck, m3);
          r->sidi = get32(m3 + M3_SIDI), r->sidr = get32(m3 + M3_SIDR);
          memcpy(r->auth, m3 + M3_AUTH, sizeof r->auth);
-diff --git a/core/tools/axis-tun.c b/core/tools/axis-tun.c
+diff --git a/core/tools/axis.c b/core/tools/axis.c
 index 7c02397..bf10b56 100644
---- a/core/tools/axis-tun.c
-+++ b/core/tools/axis-tun.c
+--- a/core/tools/axis.c
++++ b/core/tools/axis.c
 @@ -709,7 +709,7 @@ static uint64_t handshake_capacity(void) {
          axis_hs3 h;
          axis_hs1_create(&pa, (uint32_t)i + 1, m1);
@@ -241,7 +241,7 @@ index 37661ef..e9b163a 100644
 -sed -i '/^    km_start(\&k, now);/a\    atexit(lab35_wipe);' gate/kmode.h
 +sed -i '/^    km_start(\&k, now);/i\    extern void init35(axis_device *); init35(k.dev); atexit(lab35_wipe);' gate/kmode.h
  cd core
- cc -O2 -march=armv8-a+crypto -pthread -Iinclude -Isrc -Iarch/aarch64 -I../platform/kernel -I../platform/linux/kmod -I../third_party/mldsa-native/mldsa -o ../gate/axis-tun ../gate/axis-tun.c ../lab/privacy/kernel-gate.c $(find build/obj -name '*.o' ! -name device.o ! -name pq-vectors.o)
+ cc -O2 -march=armv8-a+crypto -pthread -Iinclude -Isrc -Iarch/aarch64 -I../platform/kernel -I../platform/linux/kmod -I../third_party/mldsa-native/mldsa -o ../gate/axis ../gate/axis.c ../lab/privacy/kernel-gate.c $(find build/obj -name '*.o' ! -name device.o ! -name pq-vectors.o)
 diff --git a/lab/privacy/guest-net.sh b/lab/privacy/guest-net.sh
 index 0a739f6..f74912f 100644
 --- a/lab/privacy/guest-net.sh

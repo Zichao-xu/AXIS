@@ -3,7 +3,7 @@
 name: gate
 on:
   workflow_run:
-    workflows: ["AXIS terminal client", "Documentation and size", "Linux package checks", "WinGet", "linux-kmod", "macOS terminal", "macos-kext", "windows-driver", "x86-tiers"]
+    workflows: ["Documentation and size", "linux-kmod", "macos-kext", "windows-driver", "x86-tiers"]
     types: [requested, completed]
 permissions:
   actions: read

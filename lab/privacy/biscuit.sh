@@ -10,7 +10,7 @@ cp platform/kernel/kcore.c "$tmp/platform/kernel/"
 cp -R core/include core/src "$tmp/core/"
 cp core/tests/test_device.c "$tmp/core/tests/"
 mkdir -p "$tmp/core/tools"
-cp core/tools/axis-tun.c "$tmp/core/tools/"
+cp core/tools/axis.c "$tmp/core/tools/"
 cp lab/privacy/guest-net.sh lab/privacy/guest-build.sh "$tmp/lab/privacy/"
 cp lab/privacy/*.[ch] "$tmp/lab/privacy/"
 patch -s -d "$tmp" -p1 < lab/privacy/biscuit.patch

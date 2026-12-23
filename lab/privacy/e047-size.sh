@@ -23,8 +23,7 @@ total=$((core+shared+adapters))
 ios_rng=0
 if grep -q SecRandomCopyBytes core/src/pq.c; then ios_rng=5; fi
 base=$((total-ios_rng))
-# The Network Extension provider and its status transport are Objective-C.
-ios=$((ios_rng+$(sources platform/ios)+$(lines platform/ios/AxisTunnel.m)))
+ios=$ios_rng # the adapter itself is Xtrim's
 set -- $(awk -F'|' '$2 ~ /^ [0-9]{4}-/ { for (i = 4; i <= 6; i++) { v = $i; gsub(/[ ,]/, "", v); if (v ~ /^[0-9]+$/) l[i] = v } }
     END { print l[4], l[5], l[6] }' docs/kb/decisions/D014-size-budget.md)
 test $# -eq 3 || { echo "e047-size: cannot read the limits from D014" >&2; exit 1; }

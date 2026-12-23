@@ -1,5 +1,5 @@
 # Removes the AXIS adapter, the driver package and the test certificate install.ps1 trusted.
-# Stop tunnel services first (axis-tun /uninstalltunnelservice NAME). Run as administrator.
+# Stop tunnel services first (axis /uninstalltunnelservice NAME). Run as administrator.
 $ErrorActionPreference = 'Continue'
 Get-PnpDevice -FriendlyName 'AXIS*' -ErrorAction SilentlyContinue | ForEach-Object { pnputil /remove-device $_.InstanceId | Out-Null }
 $pub = (pnputil /enum-drivers | Out-String) -split "`r?`n`r?`n" | Where-Object { $_ -match 'axis\.inf' } |

@@ -1,4 +1,4 @@
-// Driver-free named pipe test. Run elevated, with the matching axis-tun.exe as argv[1].
+// Driver-free named pipe test. Run elevated, with the matching axis.exe as argv[1].
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>

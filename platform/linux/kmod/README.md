@@ -6,7 +6,7 @@ Phase 1 limits: arm64 (AES + PMULL) and x86-64 (AES-NI + PCLMULQDQ; core self-te
 
 The current E047 driver supports 100 remote slots per interface with a
 matching managed service. Standalone profiles keep their 16-peer limit.
-See [managed scale tests](../../../mesh/lab/README.md#offline-admission-experiments).
+See managed scale tests (Xtrim `mesh/lab/README.md`).
 
 ```sh
 make                      # build/axis.ko and axis-kctl, against the running kernel

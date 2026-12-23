@@ -1,5 +1,5 @@
-// axis-tun configuration file: wg-quick's format with AXIS additions (several Endpoints = paths,
-// Lanes, Workers, Duplicate, DataPath; keys in hex or base64). Shared by axis-tun and the Windows
+// axis configuration file: wg-quick's format with AXIS additions (several Endpoints = paths,
+// Lanes, Workers, Duplicate, DataPath; keys in hex or base64). Shared by axis and the Windows
 // service (D011), so both read the same file the same way.
 #pragma once
 #include "axis/allowedips.h"
@@ -162,7 +162,7 @@ static int load_conf(const char *path, conf *cf) {
     FILE *f = input ? stdin : fopen(path, "r");
     if (!f) { perror(path); return -1; }
     struct stat st;
-    if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE && !input) fprintf(stderr, "axis-tun: warning: %s is readable by others and holds a private key\n", path);
+    if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE && !input) fprintf(stderr, "axis: warning: %s is readable by others and holds a private key\n", path);
     char line[PQ_LINE];
     pq_identity id={0}; pairing rec={0};
     int sec = 0, ln = 0;
@@ -215,7 +215,7 @@ static int load_conf(const char *path, conf *cf) {
             while (eq && strcmp(eq, user_reason_name[cf->why])) if (cf->kernel != PATH_USER || ++cf->why == USER_NREASONS) goto bad;
         }
         else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
-            fprintf(stderr, "axis-tun: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
+            fprintf(stderr, "axis: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
         else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (rec.pub++ || parse_key(v, p->pub)) goto bad; }
         else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (p->has_psk || parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
         else if (sec == 2 && !strcasecmp(k, "Endpoint")) append(p->eps, sizeof p->eps, v);

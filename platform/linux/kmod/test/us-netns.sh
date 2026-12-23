@@ -1,9 +1,9 @@
 #!/bin/bash
-# Userspace axis-tun (core/build/axis-tun) in the same topology (namespaces usa / usb), for comparison.
+# Userspace axis (core/build/axis) in the same topology (namespaces usa / usb), for comparison.
 set -e
-X=${X:-../../../core/build/axis-tun}
-if [ "$1" = down ]; then pkill -f "axis-tun .*-f /tmp/axis-us[.]" || true; ip netns del usa 2>/dev/null; ip netns del usb 2>/dev/null; exit 0; fi
-pkill -f "axis-tun .*-f /tmp/axis-us[.]" || true; sleep 0.3
+X=${X:-../../../core/build/axis}
+if [ "$1" = down ]; then pkill -f "axis .*-f /tmp/axis-us[.]" || true; ip netns del usa 2>/dev/null; ip netns del usb 2>/dev/null; exit 0; fi
+pkill -f "axis .*-f /tmp/axis-us[.]" || true; sleep 0.3
 ip netns del usa 2>/dev/null || true; ip netns del usb 2>/dev/null || true
 ip netns add usa; ip netns add usb
 ip link add va netns usa type veth peer vb netns usb

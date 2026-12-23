@@ -29,14 +29,14 @@ for trial in stock scalar parallel; do
         wc -l src/*.c include/axis/*.h tools/*.[ch] | tail -1
         wc -l src/handshake.c src/device.c src/dataplane.c src/allowedips.c \
           include/axis/handshake.h include/axis/device.h include/axis/dataplane.h include/axis/allowedips.h | tail -1
-        make -s -f "$tmp/lab.mk" build/test_core build/test_hs build/test_device build/axis-tun
+        make -s -f "$tmp/lab.mk" build/test_core build/test_hs build/test_device build/axis
         for t in test_core test_hs test_device; do
             "build/$t" > "$tmp/result"
             tail -1 "$tmp/result"
         done
         if [ "$(uname -s)" = Darwin ]; then
-            size -m build/axis-tun | grep 'Section __text:'
-            stat -f 'bytes=%z' build/axis-tun
+            size -m build/axis | grep 'Section __text:'
+            stat -f 'bytes=%z' build/axis
         fi
         if [ "$trial" != stock ]; then make -s -f "$tmp/lab.mk" footprint; fi
     )

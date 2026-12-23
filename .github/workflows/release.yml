@@ -5,13 +5,9 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['*.md', '**/*.md', 'docs/**', 'lab/**', 'LICENSE', 'packages/scripts/winget.py', 'packages/scripts/test_winget.py', '.github/workflows/release.yml', '.github/workflows/feeds.yml', '.github/workflows/gate.yml', '.github/workflows/checks.yml', '.github/gate.py']
+    paths-ignore: ['*.md', '**/*.md', 'docs/**', 'lab/**', 'LICENSE', '.github/workflows/release.yml', '.github/workflows/gate.yml', '.github/workflows/checks.yml', '.github/gate.py']
   workflow_dispatch:
     inputs:
-      sync_only:
-        description: Refresh signed repositories from existing releases without building
-        type: boolean
-        default: false
       tag: { description: "existing release to add the assets to (built from the chosen ref)", required: false }
 
 permissions:
@@ -23,7 +19,6 @@ concurrency:
 
 jobs:
   plan:
-    if: inputs.sync_only != true
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.version.outputs.build }}
@@ -45,23 +40,15 @@ jobs:
       - uses: actions/checkout@v5
       - run: brew list openssl@3 >/dev/null || brew install openssl@3
       - run: make -C core -j"$(sysctl -n hw.ncpu)" all test CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
-      - name: Check macOS terminal against the release engine
-        run: |
-          sh app/build.sh core/build/axis
-          sh app/test.sh
-          bash .github/test-client.sh core/build
       - name: split debug symbols
         run: |
-          # clang writes core/build/axis-tun.dSYM when it compiles and links in one step
-          mv core/build/axis-tun.dSYM axis-tun-darwin-arm64.dSYM
-          test -s axis-tun-darwin-arm64.dSYM/Contents/Resources/DWARF/axis-tun
-          ditto -c -k --keepParent axis-tun-darwin-arm64.dSYM axis-tun-darwin-arm64.dSYM.zip
-          sh mesh/native/darwin.sh
-          python3 mesh/native/interop.py core/build/lib/axis-mesh/axis-mesh
-          cp core/build/lib/axis-mesh/axis-mesh mesh-darwin-arm64
-          strip -o axis-tun-darwin-arm64 core/build/axis-tun
+          # clang writes core/build/axis.dSYM when it compiles and links in one step
+          mv core/build/axis.dSYM axis-darwin-arm64.dSYM
+          test -s axis-darwin-arm64.dSYM/Contents/Resources/DWARF/axis
+          ditto -c -k --keepParent axis-darwin-arm64.dSYM axis-darwin-arm64.dSYM.zip
+          strip -o axis-darwin-arm64 core/build/axis
       - uses: actions/upload-artifact@v5
-        with: { name: darwin-arm64, path: "mesh-darwin-arm64\naxis-tun-darwin-arm64\naxis-tun-darwin-arm64.dSYM.zip" }
+        with: { name: darwin-arm64, path: "axis-darwin-arm64\naxis-darwin-arm64.dSYM.zip" }
 
   darwin-amd64: # Intel Macs: the x86-64 AEAD tiers in Mach-O form (D012)
     needs: plan
@@ -73,14 +60,12 @@ jobs:
       - run: make -C core -j"$(sysctl -n hw.ncpu)" all test CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
       - name: split debug symbols
         run: |
-          mv core/build/axis-tun.dSYM axis-tun-darwin-amd64.dSYM
-          test -s axis-tun-darwin-amd64.dSYM/Contents/Resources/DWARF/axis-tun
-          ditto -c -k --keepParent axis-tun-darwin-amd64.dSYM axis-tun-darwin-amd64.dSYM.zip
-          sh mesh/native/darwin.sh
-          cp core/build/lib/axis-mesh/axis-mesh mesh-darwin-amd64
-          strip -o axis-tun-darwin-amd64 core/build/axis-tun
+          mv core/build/axis.dSYM axis-darwin-amd64.dSYM
+          test -s axis-darwin-amd64.dSYM/Contents/Resources/DWARF/axis
+          ditto -c -k --keepParent axis-darwin-amd64.dSYM axis-darwin-amd64.dSYM.zip
+          strip -o axis-darwin-amd64 core/build/axis
       - uses: actions/upload-artifact@v5
-        with: { name: darwin-amd64, path: "mesh-darwin-amd64\naxis-tun-darwin-amd64\naxis-tun-darwin-amd64.dSYM.zip" }
+        with: { name: darwin-amd64, path: "axis-darwin-amd64\naxis-darwin-amd64.dSYM.zip" }
 
   macos-kext: # the kernel data path for Apple silicon, ad-hoc signed (D012; SIP off, see its README)
     needs: plan
@@ -100,11 +85,11 @@ jobs:
       - run: core/build/op/test_core
       - name: split debug symbols
         run: |
-          objcopy --only-keep-debug core/build/op/axis-tun axis-tun-linux-arm64.debug
-          strip -o axis-tun-linux-arm64 core/build/op/axis-tun
-          objcopy --add-gnu-debuglink=axis-tun-linux-arm64.debug axis-tun-linux-arm64
+          objcopy --only-keep-debug core/build/op/axis axis-linux-arm64.debug
+          strip -o axis-linux-arm64 core/build/op/axis
+          objcopy --add-gnu-debuglink=axis-linux-arm64.debug axis-linux-arm64
       - uses: actions/upload-artifact@v5
-        with: { name: linux-arm64, path: "axis-tun-linux-arm64*" }
+        with: { name: linux-arm64, path: "axis-linux-arm64*" }
 
   linux-amd64:
     needs: plan
@@ -119,11 +104,11 @@ jobs:
       - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-e047-vectors.txt
       - name: split debug symbols
         run: |
-          objcopy --only-keep-debug core/build/x86/axis-tun axis-tun-linux-amd64.debug
-          strip -o axis-tun-linux-amd64 core/build/x86/axis-tun
-          objcopy --add-gnu-debuglink=axis-tun-linux-amd64.debug axis-tun-linux-amd64
+          objcopy --only-keep-debug core/build/x86/axis axis-linux-amd64.debug
+          strip -o axis-linux-amd64 core/build/x86/axis
+          objcopy --add-gnu-debuglink=axis-linux-amd64.debug axis-linux-amd64
       - uses: actions/upload-artifact@v5
-        with: { name: linux-amd64, path: "axis-tun-linux-amd64*" }
+        with: { name: linux-amd64, path: "axis-linux-amd64*" }
 
   windows-driver: # test-signed driver package: the same job as every driver CI build
     needs: plan
@@ -141,13 +126,13 @@ jobs:
       - run: sudo apt-get install -y nasm >/dev/null
       - run: |
           make -C core win
-          cp core/build/axis-tun.exe core/build/LICENSE-Wintun.txt .
+          cp core/build/axis.exe core/build/LICENSE-Wintun.txt .
           cp core/build/wintun.dll wintun-amd64.dll
       - uses: actions/upload-artifact@v4
         with:
           name: windows-amd64
           path: |
-            axis-tun.exe
+            axis.exe
             wintun-amd64.dll
             LICENSE-Wintun.txt
 
@@ -161,13 +146,13 @@ jobs:
         with: { version: 0.15.2 }
       - run: |
           make -C core win-arm64
-          cp core/build/arm64/axis-tun.exe axis-tun-arm64.exe
+          cp core/build/arm64/axis.exe axis-arm64.exe
           cp core/build/arm64/wintun.dll wintun-arm64.dll
       - uses: actions/upload-artifact@v4
         with:
           name: windows-arm64
           path: |
-            axis-tun-arm64.exe
+            axis-arm64.exe
             wintun-arm64.dll
 
   publish:
@@ -184,45 +169,26 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: src
-      - uses: mlugg/setup-zig@v2
-        with: { version: 0.15.2 }
-      - run: sudo apt-get install -y nasm >/dev/null
-      - name: Build static Mesh archives from the same source
-        run: make -C src mesh
       - name: Windows packages (test-signed driver, service, scripts)
         run: |
-          for a in amd64:x64:axis-tun.exe arm64:ARM64:axis-tun-arm64.exe; do
-            IFS=: read arch plat exe <<< "$a"; W=axis-tun-windows-$arch
-            mkdir $W && cp $exe $W/axis-tun.exe && cp $plat/Release/axis/axis.sys $plat/Release/axis/axis.inf $plat/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
+          for a in amd64:x64:axis.exe arm64:ARM64:axis-arm64.exe; do
+            IFS=: read arch plat exe <<< "$a"; W=axis-windows-$arch
+            mkdir $W && cp $exe $W/axis.exe && cp $plat/Release/axis/axis.sys $plat/Release/axis/axis.inf $plat/Release/axis/axis.cat install.ps1 uninstall.ps1 README.md $W/
             cp wintun-$arch.dll $W/wintun.dll && cp LICENSE-Wintun.txt $W/
             zip -qr $W.zip $W && unzip -l $W.zip && rm -rf $W # a dir would break sha256sum axis-*
           done
-          rm axis-tun-arm64.exe # inside its zip; loose, it would be published as an asset
+          rm axis-arm64.exe # inside its zip; loose, it would be published as an asset
       - run: test -s src/.github/release-notes.md
-      - name: AXIS packages and checksums
+      - name: Checksums
         run: |
-          bash src/app/package.sh "${VERSION:-dev}"
-          cp src/mesh/native/build/pq/packages/axis-mesh-linux-*.tar.gz .
-          sha256sum axis-mesh-linux-*.tar.gz axis-tun-* axis-kext-* axis-{darwin,linux,windows}-*.zip > SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - name: Check the actual Linux release bundle
-        run: |
-          sh src/app/test.sh
-          unzip -q axis-linux-amd64.zip -d "$RUNNER_TEMP"
-          bash src/.github/test-client.sh "$RUNNER_TEMP/axis-linux-amd64"
-      - name: Build and inspect twelve Linux and OpenWrt packages
-        if: inputs.tag == ''
-        run: |
-          bash src/packages/scripts/release.sh "${VERSION:-$(cat src/packages/VERSION)}"
-          cp native/axis* native/openwrt-* .
-          cat native/SHA256SUMS-linux >> SHA256SUMS
+          sha256sum axis-* > SHA256SUMS
           sha256sum -c SHA256SUMS
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: inputs.tag != ''
         run: | # the release's other assets stay as published: only the package's line is added
           mkdir old && gh release download "$BACKFILL" -p SHA256SUMS -D old --repo "$GITHUB_REPOSITORY"
-          { grep -v ' axis-tun-windows-amd64.zip$' old/SHA256SUMS; sha256sum axis-tun-windows-amd64.zip; } > SHA256SUMS && cat SHA256SUMS
-          gh release upload "$BACKFILL" axis-tun-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          { grep -v ' axis-windows-amd64.zip$' old/SHA256SUMS; sha256sum axis-windows-amd64.zip; } > SHA256SUMS && cat SHA256SUMS
+          gh release upload "$BACKFILL" axis-windows-amd64.zip SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
       - env: { GH_TOKEN: '${{ github.token }}' }
         if: github.event_name == 'push'
         run: |
@@ -237,84 +203,3 @@ jobs:
           gh release create "$VERSION" --verify-tag "${assets[@]}" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --title "AXIS $VERSION" --prerelease \
             --notes-file release-notes.md
-
-  winget:
-    needs: [plan, publish]
-    if: github.event_name == 'push' && github.repository == 'Zichao-xu/AXIS'
-    uses: ./.github/workflows/winget.yml
-    with:
-      tag: ${{ needs.plan.outputs.tag }}
-    secrets:
-      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
-
-  feeds:
-    needs: publish
-    if: >-
-      !cancelled() && ((github.event_name == 'push' && needs.publish.result == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.sync_only && github.ref == 'refs/heads/main'))
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    concurrency:
-      group: axis-package-feeds
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Fetch the highest published version including previews
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft == false) | .tag_name' |
-            grep -Ex 'v[0-9]+(\.[0-9]+){0,2}' | sort -V | tail -1)
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ $(printf '%s\n' "$tag" "$GITHUB_REF_NAME" | sort -V | tail -1) == "$tag" ]]
-          fi
-          sums=SHA256SUMS
-          if [[ "$tag" == v6 ]]; then sums=SHA256SUMS-linux; fi
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D downloads -p "$sums" -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst' -p 'axis_*.apk' -p 'openwrt-*'
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D engine -p axis-tun-darwin-arm64
-          for header in core/include/axis/dataplane.h platform/kernel/axis_kif.h; do
-            gh api "repos/$GITHUB_REPOSITORY/contents/$header?ref=$tag" --jq .content | base64 -d > "engine/${header##*/}"
-          done
-          echo "FEED_TAG=$tag" >> "$GITHUB_ENV"
-      - name: Install repository tools
-        run: |
-          sudo apt-get update -qq
-          extra=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then extra=(pacman-package-manager dnf); fi
-          sudo apt-get install -y --no-install-recommends rpm createrepo-c zstd "${extra[@]}"
-      - name: Prepare pinned OpenWrt tools
-        run: |
-          work=$(mktemp -d)
-          mkdir "$work/bin" "$work/usign"
-          source packages/scripts/apk-tool.sh
-          curl -fsSL --retry 3 https://codeload.github.com/openwrt/usign/tar.gz/c4c72b1b07945ee192361dc751291a7c98d6adcd -o "$work/src.tgz"
-          echo "d647f4978f56a159fe29c6888fadb1c008d0be52168c3215338f14bc47a3ae25  $work/src.tgz" | sha256sum -c -
-          tar xzf "$work/src.tgz" -C "$work/usign" --strip-components=1
-          cd "$work/usign"
-          cc -O2 -std=gnu99 ed25519.c edsign.c f25519.c fprime.c sha512.c main.c base64.c -o "$work/bin/usign"
-          echo "$work/bin" >> "$GITHUB_PATH"
-      - name: Verify packages and sign all six feeds
-        env:
-          AXIS_APT_SECRET: ${{ secrets.AXIS_APT_SECRET }}
-          AXIS_APK_SECRET: ${{ secrets.AXIS_APK_SECRET }}
-          AXIS_OPKG_SECRET: ${{ secrets.AXIS_OPKG_SECRET }}
-        run: |
-          : "${AXIS_APT_SECRET:?Missing APT signing key}" "${AXIS_APK_SECRET:?Missing APK signing key}" "${AXIS_OPKG_SECRET:?Missing opkg signing key}"
-          bash packages/scripts/feeds.sh
-      - name: Check new repository clients on manual refresh
-        if: github.event_name == 'workflow_dispatch'
-        run: bash packages/scripts/feeds.test.sh
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - uses: actions/deploy-pages@v4
-        id: deployment
