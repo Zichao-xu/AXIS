@@ -3,7 +3,7 @@
 Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/), history to git.
 
-Updated 2026-12-24 · branch `core-only`, on top of `core-control-interface`. Neither is merged. `main` still holds the client, Mesh and packages.
+Updated 2026-12-24 · the split is on `main` in both repositories.
 
 ## Now
 
@@ -24,7 +24,7 @@ Updated 2026-12-24 · branch `core-only`, on top of `core-control-interface`. Ne
 
 ## Open, in order
 
-1. **Merge order.** Merging `core-only` ends client, package and feed publication from this repository. Xtrim must publish them first; pausing releases and the WinGet submission wait for the owner.
+1. **Publication gap.** v29 is the last AXIS release with the client. The package feeds stay at v29 until Xtrim publishes its own. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
 2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
 4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, duplicate prefixes, limits, missing driver.
@@ -35,4 +35,4 @@ Updated 2026-12-24 · branch `core-only`, on top of `core-control-interface`. Ne
 
 ## Merging and releases
 
-`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. Merging code to `main` publishes the next preview: on this branch, the engine and drivers only.
+`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. Merging code to `main` publishes the next preview: the engine and drivers only.
