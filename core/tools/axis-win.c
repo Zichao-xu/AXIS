@@ -247,7 +247,7 @@ restart:
         CloseHandle(pipe.h);
         CloseHandle(pipe.io.hEvent);
     }
-    if (k.failed) rc = 1;
+    if (k.failed) rc = 1, fprintf(stderr, "axis: kernel data path stopped: driver command failed\n");
     CancelIoEx(t.h, &t.ev);
     DWORD ignored;
     GetOverlappedResult(t.h, &t.ev, &ignored, TRUE);

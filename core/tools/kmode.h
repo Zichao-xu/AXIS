@@ -168,6 +168,7 @@ static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int 
             next_tick = now + 100000000ULL;
         }
     }
+    if (k.failed || !g_stop) fprintf(stderr, "axis: kernel data path stopped: %s\n", k.failed ? "driver command failed" : "event channel error");
     uapi_stop(c);
     km_close(&t);
     return k.failed || !g_stop;
