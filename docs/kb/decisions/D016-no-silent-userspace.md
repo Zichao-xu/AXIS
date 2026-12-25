@@ -7,7 +7,7 @@ Status: accepted by the owner (2026-12-20), with its size allowance ([D014](D014
 - **Kernel gaps are defects.** With `DataPath = auto` a session may still run in userspace, but only through `leave_kernel` in `core/tools/conf.h`, with a reason from its single list `user_reason_name`. Every reason except `configured` is a kernel gap to close, not a fallback to keep.
 - **Every userspace start says why.** The start line reads `userspace data path (<reason>)` on every platform. A controller names its reason in the profile (`DataPath = userspace REASON`); an unknown name stops the engine.
 - **New reasons need the owner.** A change that adds a reason, or widens one, comes with evidence and a decision record first.
-- **Checked by `make test`.** `core/tests/datapath.py` rejects any other code that sets `PATH_USER` and any Mesh reason missing from the list. `core/tests/test_path.c` keeps typical networks (two members, three members, site-to-site, one exit with two members) on the kernel path and pins each known gap to its reason. When a gap closes, that test fails until the gap is removed here and there.
+- **Checked by `make test`.** `core/tests/datapath.py` rejects any other code that sets `PATH_USER` and any Mesh reason missing from the list. `core/tests/test_path.c` keeps typical networks (two members, three members, site-to-site, one exit with two members) on the kernel path and pins each known gap to its reason. When a gap closes, that test fails until the gap is removed here and there. On the Linux kernel path, `platform/linux/kmod/test/midfail.sh` checks the line when the path stops mid-session.
 - **Acceptance reads the start line.** A device result names the data path the session reported, not the one expected.
 
 ## Known gaps
