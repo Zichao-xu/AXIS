@@ -4,7 +4,7 @@ Status: accepted by the owner (2026-12-13: "why develop one by one"; "fill in ev
 
 ## Decision
 
-The kernel-side logic that the Linux module and the Windows driver each wrote once is written once, in `platform/kernel/kcore.{h,c}`: the D011 commands (`kc_cmd`), the peer table (allowed IPs, data endpoint, three keypairs per peer, counters), sealing a peer's packets (`kc_seal`), opening received datagrams with the events for the service (`kc_open`), and the flow-to-lane hash. A driver keeps only its I/O: the interface, the UDP socket, the control channel, buffers, queues and timers. Each platform gives `kc_os.h`: allocation, the writers' lock, the deferred free of a keypair, vector sections, events, bind and send.
+The kernel-side logic that the Linux module and the Windows driver each wrote once is written once, in `platform/kernel/kcore.{h,c}`: the D011 commands (`kc_cmd`), the peer table (allowed IPs, data endpoint, every keypair the service holds for a peer, counters), sealing a peer's packets (`kc_seal`), opening received datagrams with the events for the service (`kc_open`), and the flow-to-lane hash. A driver keeps only its I/O: the interface, the UDP socket, the control channel, buffers, queues and timers. Each platform gives `kc_os.h`: allocation, the writers' lock, the deferred free of a keypair, vector sections, events, bind and send.
 
 | Platform | Readers | Writers | Keypair freed | Control channel |
 |---|---|---|---|---|
