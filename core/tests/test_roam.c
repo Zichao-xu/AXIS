@@ -137,13 +137,48 @@ static void ownership(void) {
     for (int i = 0; i < 2; i++) axis_keypair_wipe(remote + i);
     kc_reset(&k);
 }
+// Spec 7.6 on the kernel path: an exact duplicate belongs to the later peer, as in userspace.
+static kc dup_k;
+static int forward(km *service, int cmd, const void *body, int n, void *reply, int size) {
+    CHECK(cmd == AXIS_KIF_SET_PEER);
+    return set_peer(&dup_k, body);
+}
+static void duplicate(void) {
+    uint8_t seed[3][32] = {{7}, {8}, {9}}, pair[2][32] = {{10}, {11}};
+    axis_device d, r[2];
+    axis_aip table = {0};
+    axis_kif_ep ep = {.family = 4, .port = htons(1), .addr = {192,0,2,1}};
+    axis_endpoint e;
+    km_ep_from(&e, &ep);
+    CHECK(!axis_device_init(&d, seed[0], 2));
+    const char *aips[2][2] = {{"10.0.0.2/32", "10.1.0.0/16"}, {"10.0.0.2"}};
+    for (int i = 0; i < 2; i++) {
+        CHECK(!axis_device_init(&r[i], seed[i + 1], 1) && axis_device_add_peer(&d, r[i].id.pub, pair[i], &e));
+        for (int j = 0; j < 2 && aips[i][j]; j++) CHECK(!axis_aip_add(&table, aips[i][j], &d.peers[i]));
+    }
+    km service = {.dev = &d, .cmd = forward, .aip = &table};
+    km_sync(&service, 0, 1), km_sync(&service, 1, 1);
+    uint8_t ip[20] = {0x45};
+    for (uint32_t host = 0x0a000002; host <= 0x0a010005; host += 0x10003) {
+        uint32_t a = htonl(host);
+        memcpy(ip + 16, &a, 4);
+        axis_dpeer *want = axis_aip_lookup(&table, ip, sizeof ip, 0);
+        CHECK(want && kc_peer_of(&dup_k, a) == want - d.peers);
+    }
+    CHECK(dup_k.peer[0].naip == 1 && dup_k.peer[1].naip == 1 && !service.failed);
+    kc_reset(&dup_k);
+    axis_aip_free(&table);
+    for (int i = 0; i < 2; i++) axis_device_free(&r[i]);
+    axis_device_free(&d);
+}
 int main(void) {
     ownership();
+    duplicate();
     (void)km_start;
     (void)km_tick;
     for (int i = 0; i <= 3; i++) check(0, i);
     check(1, 0);
     cookie(0);
     cookie(100);
-    puts("roaming, source ownership and cookies: all passed");
+    puts("roaming, source ownership, duplicate prefixes and cookies: all passed");
 }

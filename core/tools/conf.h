@@ -44,8 +44,8 @@ static int data_path(const char *s) {
 }
 // Why a session runs in userspace, the only list (D016). Every reason but "configured" is a
 // kernel gap to close; leave_kernel is the only way out of the kernel path (core/tests/datapath.py).
-enum { USER_CONFIGURED, USER_V6_PREFIX, USER_PREFIX_LIMIT, USER_PREFIX_DUPLICATE, USER_V6_ENDPOINT, USER_PEER_LIMIT, USER_NO_DRIVER, USER_NREASONS };
-static const char *const user_reason_name[USER_NREASONS] = {"configured", "ipv6-prefix", "prefix-limit", "prefix-duplicate", "ipv6-endpoint", "peer-limit", "no-driver"};
+enum { USER_CONFIGURED, USER_V6_PREFIX, USER_PREFIX_LIMIT, USER_V6_ENDPOINT, USER_PEER_LIMIT, USER_NO_DRIVER, USER_NREASONS };
+static const char *const user_reason_name[USER_NREASONS] = {"configured", "ipv6-prefix", "prefix-limit", "ipv6-endpoint", "peer-limit", "no-driver"};
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
     uint8_t priv[32];
@@ -67,23 +67,17 @@ static int prefix_overlap(const axis_aip_entry *a, const axis_aip_entry *b) {
            (!bits || !((a->addr[bytes] ^ b->addr[bytes]) >> (8 - bits)));
 }
 
-// The kernel owns prefixes by longest match across peers, as userspace does (spec §7.6); on an exact
-// duplicate it keeps the first owner where userspace keeps the last.
+// The kernel gets each peer's prefixes from the userspace table (kmode_core.h km_sync), so both
+// paths own them alike: longest match, and the later configuration on a duplicate (spec §7.6).
 static void select_path_mode(conf *cf) {
-    if (cf->kernel != PATH_AUTO) return;
-    axis_aip table = {0};
-    for (int i = 0; i < cf->npeers; i++) {
+    for (int i = 0; i < cf->npeers && cf->kernel == PATH_AUTO; i++) {
         char ips[sizeof cf->peer[i].aips], *save;
         strcpy(ips, cf->peer[i].aips);
-        size_t start = table.n;
-        for (char *a = strtok_r(ips, ", ", &save); a; a = strtok_r(NULL, ", ", &save)) {
-            size_t prev = table.n;
+        int n = 0;
+        for (char *a = strtok_r(ips, ", ", &save); a; a = strtok_r(NULL, ", ", &save))
             if (strchr(a, ':')) leave_kernel(cf, USER_V6_PREFIX);
-            else if (table.n - start >= AXIS_KIF_AIPS) leave_kernel(cf, USER_PREFIX_LIMIT);
-            else if (axis_aip_add(&table, a, &cf->peer[i]) || prev == table.n) leave_kernel(cf, USER_PREFIX_DUPLICATE);
-        }
+            else if (++n > AXIS_KIF_AIPS) leave_kernel(cf, USER_PREFIX_LIMIT);
     }
-    axis_aip_free(&table);
 }
 
 static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
