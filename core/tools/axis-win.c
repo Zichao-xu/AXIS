@@ -253,7 +253,7 @@ restart:
     GetOverlappedResult(t.h, &t.ev, &ignored, TRUE);
     net_down();
     for (int i = 0; i < k.npeers; i++) // the driver forgets our keys: nothing is sealed for a session that is gone
-        for (int j = 0; j < AXIS_KIF_KEYS; j++)
+        for (int j = 0; j < 3; j++)
             if (k.keys[i][j]) {
                 axis_kif_txkey x = { .peer = (uint32_t)i, .local_index = k.keys[i][j] };
                 km_nt_cmd(&k, AXIS_KIF_DEL_KEY, &x, sizeof x, NULL, 0);

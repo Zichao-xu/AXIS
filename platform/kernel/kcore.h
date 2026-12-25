@@ -25,7 +25,7 @@
 #include "axis_kif.h"
 
 #define KC_PEERS AXIS_KIF_PEERS
-#define KC_KEYS AXIS_KIF_KEYS /* keypairs a peer holds: all the service holds, the peer may send under any */
+#define KC_KEYS 3 /* keypairs a peer holds: the sending one and the ones around a rekey (D011) */
 
 /* errno values, the same on Linux and XNU; Windows maps them */
 #define KC_ENOENT 2

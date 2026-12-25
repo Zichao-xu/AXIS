@@ -14,7 +14,6 @@ sudo ./test/netns.sh      # two namespaces, a device in each, static keys, ping
 sudo ./test/wg-netns.sh   # kernel WireGuard in the same topology
 sudo ./test/bench.sh axa axb      # latency, TCP, UDP; compare with wga wgb
 python3 test/wirecheck.py x.pcap KEY   # open captured packets with an independent AES-GCM
-sudo ./test/rekey.sh AXIS build/axis.ko   # both peers rekey together, 10 ms flows, no loss (issue 20)
 ```
 
 Not for deployment. Licensing: the OpenSSL-derived assembly is Apache-2.0; a binary module that links it with GPL-only kernel symbols is not to be distributed. Replace it with GPL-compatible code (CRYPTOGAMS dual-licensed originals or the kernel's own) before shipping binaries.
