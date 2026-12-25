@@ -17,7 +17,7 @@
 
 ## Seen in passing: the engine ends at a rekey
 
-In 4 of 8 runs, old and new builds alike, the engine at the receiving end ended at the rekey without a message, and the tunnel stopped. A build with diagnostics showed why: its kernel event socket reported `ENOBUFS` (`revents` POLLIN|POLLERR, `failed=0`), and `kmode_run` (`core/tools/kmode.h`) leaves its loop on any POLLERR. The kernel raises one event per DATA packet under an index it does not hold (`platform/kernel/kcore.c`, `open_one`), so packets under the new key that arrive before its receive key is installed can fill the socket at this rate. Not yet fixed: dropping events instead must not lose a key confirmation.
+In 4 of 8 runs, old and new builds alike, the engine at the receiving end ended at the rekey without a message, and the tunnel stopped. A build with diagnostics showed why: its kernel event socket reported `ENOBUFS` (`revents` POLLIN|POLLERR, `failed=0`), and `kmode_run` (`core/tools/kmode.h`) leaves its loop on any POLLERR. The kernel raises one event per DATA packet under an index it does not hold (`platform/kernel/kcore.c`, `open_one`), so packets under the new key that arrive before its receive key is installed can fill the socket at this rate. Fixed separately: [event queue overrun](event-overrun.md).
 
 ## Open
 
