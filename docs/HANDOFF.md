@@ -7,7 +7,7 @@ Updated 2026-12-24 · the split is on `main` in both repositories.
 
 ## Now
 
-- **Role:** AXIS is the core and Xtrim the product ([D020](kb/decisions/D020-core-and-product.md)). Mesh, the client, packages and the iOS adapter now live in Xtrim, which pins an AXIS revision.
+- **Role:** AXIS is the core and Xtrim the product ([D020](kb/decisions/D020-core-and-product.md)). Mesh, the client, packages and the iOS adapter now live in Xtrim, which compiles the newest AXIS release into its one program, `xtrim`.
 - **Wire:** E047 (wire and kernel interface 247), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
 - **Engine:** `axis` (formerly `axis-tun`). A controller gives it an interface on standard input and edits peers live over `set=1`, the same on both data paths ([interface](../platform/README.md#interface-to-a-host-application), [E056](kb/experiments/E056-live-peers.md)).
 - **Data paths:** kernel first through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace is the reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
