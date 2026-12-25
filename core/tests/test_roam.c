@@ -152,6 +152,7 @@ static void collect(int kind, uint32_t ix, uint32_t src, uint16_t port, const vo
     memcpy(e->from.addr, &src, 4);
     if (len) memcpy(e->data, data, len);
 }
+static int old_driver; // holds three keys per peer and does not say so
 static int kernel(km *m, int cmd, const void *body, int n, void *reply, int size) {
     side *s = m->tp;
     if (cmd == AXIS_KIF_SEND) {
@@ -164,10 +165,16 @@ static int kernel(km *m, int cmd, const void *body, int n, void *reply, int size
     uint8_t copy[sizeof(axis_kif_peer)];
     uint32_t rlen = (uint32_t)size;
     memcpy(copy, body, (size_t)n);
-    return kc_cmd(&s->k, cmd, copy, (uint32_t)n, reply, &rlen);
+    int err = kc_cmd(&s->k, cmd, copy, (uint32_t)n, reply, &rlen);
+    if (cmd == AXIS_KIF_GET_PEER && old_driver) ((axis_kif_stats *)reply)->keys = 0;
+    return err;
 }
 static void holds_sender_keys(void) {
     for (int i = 0; i < 2; i++) {
+        int n = 0;
+        for (int j = 0; j < KC_KEYS; j++) n += !!two[i].k.peer[0].key[j];
+        CHECK(!two[i].m.failed && (!old_driver || n <= 3));
+        if (old_driver) continue; // it may lose packets here, never the session
         kc_kp *tx = two[i].k.peer[0].tx;
         CHECK(!tx || find_key(&two[!i].k.peer[0], tx->kp.remote_index));
     }
@@ -210,7 +217,8 @@ static void simultaneous(int order) {
             axis_keypair *kp = axis_device_tx(&two[i].d, &two[i].d.peers[0], now, &out);
             if (kp) axis_keypair_put(kp);
             km_send(&two[i].m, &out);
-            km_sync(&two[i].m, 0, now);
+            km_tick(&two[i].m, now);
+            CHECK(two[i].m.all_keys == !old_driver);
         }
         for (int step = 0; queued; step++) deliver(order ? step & 1 : 1, now);
         CHECK(two[0].k.peer[0].tx && two[1].k.peer[0].tx);
@@ -262,5 +270,6 @@ int main(void) {
     cookie(100);
     simultaneous(0);
     simultaneous(1);
+    old_driver = 1, simultaneous(0), simultaneous(1);
     puts("roaming, source ownership, duplicate prefixes and cookies: all passed");
 }

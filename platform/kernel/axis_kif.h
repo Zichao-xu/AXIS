@@ -73,4 +73,5 @@ typedef struct {
     axis_u64 tx_nokey;   /* packets that found no send key (the service starts a handshake) */
     axis_u64 rx_data;    /* opened packets that were not frames */
     axis_kif_ep ep;      /* where data goes now (roaming follows lane 0) */
+    axis_u32 keys;       /* keypairs the driver holds per peer; 0 = a driver before v31, which holds 3 */
 } axis_kif_stats;

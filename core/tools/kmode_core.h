@@ -27,6 +27,7 @@ struct km {
     axis_device *dev;
     axis_load load;      // cookie gate counter for dev
     int npeers;
+    int all_keys;        // the driver holds every slot; an older one only cur, prev and next
     char **aips;         // per peer: allowed IPs as configured ("a.b.c.d/n, ...")
     uint64_t *ptx, *prx; // per peer: bytes sent / received, for the status interface
     uint32_t keys[AXIS_KIF_PEERS][AXIS_KIF_KEYS], tx[AXIS_KIF_PEERS];     // local indices installed per peer, and the send key
@@ -64,13 +65,16 @@ static void km_send(km *k, const axis_out *o) { // a datagram the device built, 
 }
 static void km_emit(void *ctx, const axis_out *o) { km_send((km *)ctx, o); }
 
+static int km_holds(const km *k, const axis_dpeer *p, const axis_slot *s) {
+    return s->in_use && (k->all_keys || s == p->cur || s == p->prev || s == p->next);
+}
 // keys, send key and data endpoint of peer i made equal to the device's view
 static void km_sync(km *k, int i, uint64_t now) {
     axis_dpeer *p = &k->dev->peers[i];
     _Static_assert(AXIS_KIF_KEYS >= AXIS_PEER_SLOTS, "every slot: the peer may send under an inactive one");
     for (int j = 0; j < AXIS_KIF_KEYS; j++) { // keys the device dropped
         int keep = 0;
-        for (int w = 0; w < AXIS_PEER_SLOTS; w++) keep |= p->slots[w].in_use && p->slots[w].kp.local_index == k->keys[i][j];
+        for (int w = 0; w < AXIS_PEER_SLOTS; w++) keep |= km_holds(k, p, &p->slots[w]) && p->slots[w].kp.local_index == k->keys[i][j];
         if (!k->keys[i][j] || keep) continue;
         axis_kif_txkey d = { .peer = (uint32_t)i, .local_index = k->keys[i][j] };
         if (k->cmd(k, AXIS_KIF_DEL_KEY, &d, sizeof d, NULL, 0)) k->failed = 1;
@@ -79,7 +83,7 @@ static void km_sync(km *k, int i, uint64_t now) {
     }
     for (int w = 0; w < AXIS_PEER_SLOTS; w++) { // keys the device has and the kernel not yet
         axis_slot *s = &p->slots[w];
-        if (!s->in_use) continue;
+        if (!km_holds(k, p, s)) continue;
         int have = 0, free_at = -1;
         for (int j = 0; j < AXIS_KIF_KEYS; j++) {
             have |= k->keys[i][j] == s->kp.local_index;
@@ -153,6 +157,7 @@ static void km_tick(km *k, uint64_t now) {
             k->failed = 1;
             return;
         }
+        k->all_keys = s->keys >= AXIS_PEER_SLOTS;
         if (k->ptx) k->ptx[i] = s->tx_bytes, k->prx[i] = s->rx_bytes;
         if (s->rx_data > k->rx_data[i] && p->cur) axis_device_rx_ok(k->dev, p, &p->cur->kp, NULL, now, 1); // liveness
         if (s->tx_packets > k->tx_pk[i] || s->tx_nokey > k->nokey[i]) { // data went out, or waited for a key

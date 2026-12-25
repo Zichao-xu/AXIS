@@ -134,7 +134,7 @@ Erase transient secrets once used.
 
 ### 7.1 Indices and slots
 
-An index refers to a pending initiation or a keypair. A peer keeps up to six keypair slots, at most three active: `cur` (sending), `prev` (the one before) and `next` (initiated, unconfirmed). A new keypair takes a free slot, else the oldest inactive slot. A peer receives under every slot it holds until REJECT_AFTER_TIME: after simultaneous initiations the other side may still send under a keypair that is no longer active here. A kernel data path holds the same slots.
+An index refers to a pending initiation or a keypair. A peer keeps up to six keypair slots, at most three active: `cur` (sending), `prev` (the one before) and `next` (initiated, unconfirmed). A new keypair takes a free slot, else the oldest inactive slot. A peer receives under every slot it holds until REJECT_AFTER_TIME: after simultaneous initiations the other side may still send under a keypair that is no longer active here. A kernel data path holds the same slots; a driver before v31 holds only the active ones.
 
 ### 7.2 Timers and limits
 
