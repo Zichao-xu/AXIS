@@ -28,7 +28,7 @@ Updated 2026-12-26 · the split is on `main` in both repositories. `core/tests/h
 2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
 4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, limits, missing driver.
-5. **Issue 20:** both ends rekeying together can lose a few packets on the kernel path. The fix (0746424) needs six keys in the driver. An older driver evicts one silently and the session then stops, so it ships only with a new driver and a check at start.
+5. **Mixed builds:** the kernel now holds every keypair the service holds, six per peer (issue 20). A new service with an older driver fails mid-session instead of refusing at start. Interface version 247 is tied to the wire by [D013](kb/decisions/D013-one-wire-version.md); separating them is the owner's call.
 6. **TCP with four streams** is about 3–4% slower than before live peers on the x86-64 host, userspace. Not explained.
 7. **E054 one-sided WAN setup failure:** still unexplained.
 8. **Independent review** of the protocol and the authenticated parsers before stable promotion.

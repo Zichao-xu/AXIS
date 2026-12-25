@@ -29,7 +29,7 @@ struct km {
     int npeers;
     char **aips;         // per peer: allowed IPs as configured ("a.b.c.d/n, ...")
     uint64_t *ptx, *prx; // per peer: bytes sent / received, for the status interface
-    uint32_t keys[AXIS_KIF_PEERS][3], tx[AXIS_KIF_PEERS];     // local indices installed per peer, and the send key
+    uint32_t keys[AXIS_KIF_PEERS][AXIS_KIF_KEYS], tx[AXIS_KIF_PEERS];     // local indices installed per peer, and the send key
     axis_kif_ep ep[AXIS_KIF_PEERS];               // data endpoint last given per peer
     uint64_t rx_data[AXIS_KIF_PEERS], tx_pk[AXIS_KIF_PEERS], nokey[AXIS_KIF_PEERS];
 };
@@ -67,22 +67,21 @@ static void km_emit(void *ctx, const axis_out *o) { km_send((km *)ctx, o); }
 // keys, send key and data endpoint of peer i made equal to the device's view
 static void km_sync(km *k, int i, uint64_t now) {
     axis_dpeer *p = &k->dev->peers[i];
-    axis_slot *want[3] = { p->cur, p->prev, p->next };
-    for (int j = 0; j < 3; j++) { // keys the device dropped
-        if (!k->keys[i][j]) continue;
+    _Static_assert(AXIS_KIF_KEYS >= AXIS_PEER_SLOTS, "every slot: the peer may send under an inactive one");
+    for (int j = 0; j < AXIS_KIF_KEYS; j++) { // keys the device dropped
         int keep = 0;
-        for (int w = 0; w < 3; w++) keep |= want[w] && want[w]->in_use && want[w]->kp.local_index == k->keys[i][j];
-        if (keep) continue;
+        for (int w = 0; w < AXIS_PEER_SLOTS; w++) keep |= p->slots[w].in_use && p->slots[w].kp.local_index == k->keys[i][j];
+        if (!k->keys[i][j] || keep) continue;
         axis_kif_txkey d = { .peer = (uint32_t)i, .local_index = k->keys[i][j] };
         if (k->cmd(k, AXIS_KIF_DEL_KEY, &d, sizeof d, NULL, 0)) k->failed = 1;
         if (k->tx[i] == k->keys[i][j]) k->tx[i] = 0;
         k->keys[i][j] = 0;
     }
-    for (int w = 0; w < 3; w++) { // keys the device has and the kernel not yet
-        axis_slot *s = want[w];
-        if (!s || !s->in_use) continue;
+    for (int w = 0; w < AXIS_PEER_SLOTS; w++) { // keys the device has and the kernel not yet
+        axis_slot *s = &p->slots[w];
+        if (!s->in_use) continue;
         int have = 0, free_at = -1;
-        for (int j = 0; j < 3; j++) {
+        for (int j = 0; j < AXIS_KIF_KEYS; j++) {
             have |= k->keys[i][j] == s->kp.local_index;
             if (!k->keys[i][j] && free_at < 0) free_at = j;
         }
