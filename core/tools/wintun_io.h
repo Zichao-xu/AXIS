@@ -43,12 +43,6 @@ static int user_run(conf *cf, km *k, const char *name) {
         port = ntohs(local.sin6_port);
     }
     if (WSAEventSelect(s, event, FD_READ)) goto done;
-    for (int i = 0; i < k->npeers; i++) {
-        char ips[sizeof cf->peer[i].aips], *save;
-        strcpy(ips, k->aips[i]);
-        for (char *a = strtok_s(ips, ", ", &save); a; a = strtok_s(NULL, ", ", &save))
-            if (axis_aip_add(k->aip, a, &dev->peers[i])) goto done;
-    }
     WCHAR label[128];
     swprintf(label, 128, L"AXIS %lu", GetCurrentProcessId());
     WINTUN_ADAPTER_HANDLE adapter = CreateAdapter(label, L"AXIS Core", NULL);

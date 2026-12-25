@@ -56,9 +56,9 @@ static void km_close(km_tp *t) {
 static void km_atexit(void) { km_close(NULL); }
 
 static int km_open(km_tp *t, const char *name, char *ifn, size_t ifnlen, uint16_t port) {
-    int err;
+    int err, one = 1; // a full event queue drops events, as on macOS and Windows, instead of failing the socket
     t->cmd = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC), t->ev = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC);
-    if (t->cmd < 0 || t->ev < 0) return -errno;
+    if (t->cmd < 0 || t->ev < 0 || setsockopt(t->ev, SOL_NETLINK, NETLINK_NO_ENOBUFS, &one, sizeof one)) return -errno;
     if ((t->fam = km_family(t->cmd)) < 0) return -ENODEV;
     snprintf(ifn, ifnlen, "%s", name && *name ? name : "axis0");
     if (strspn(ifn, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(ifn)) return -EINVAL;
@@ -168,6 +168,7 @@ static int kmode_run(tun_ctx *c, const char *name, conf *cf, char **routes, int 
             next_tick = now + 100000000ULL;
         }
     }
+    if (k.failed || !g_stop) fprintf(stderr, "axis: kernel data path stopped: %s\n", k.failed ? "driver command failed" : "event channel error");
     uapi_stop(c);
     km_close(&t);
     return k.failed || !g_stop;

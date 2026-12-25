@@ -3,7 +3,7 @@
 Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/), history to git.
 
-Updated 2026-12-24 · the split is on `main` in both repositories.
+Updated 2026-12-26 · the split is on `main` in both repositories. `core/tests/hybrid.sh` passes with the engine on a Linux VM.
 
 ## Now
 
@@ -27,11 +27,11 @@ Updated 2026-12-24 · the split is on `main` in both repositories.
 1. **Former client.** v29 is the last AXIS release with the client. Xtrim publishes the client and its own feeds since `cli-v1` (2026-12-24). The old AXIS feeds stay online at v29 and are no longer updated. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
 2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
-4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, duplicate prefixes, limits, missing driver.
-5. **TCP with four streams** is about 3–4% slower than before live peers on the x86-64 host, userspace. Not explained.
-6. **E054 one-sided WAN setup failure:** still unexplained.
-7. **Independent review** of the protocol and the authenticated parsers before stable promotion.
-8. `core/tests/hybrid.sh` takes the engine binary; not rerun since the client left.
+4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, limits, missing driver.
+5. **Older drivers:** a driver before v31 holds three keys per peer, so both ends rekeying together can still lose a few packets (issue 20). The engine reads the driver's key count from `GET_PEER` and gives it no more; update the driver for the full fix.
+6. **TCP with four streams** is about 3–4% slower than before live peers on the x86-64 host, userspace. Not explained.
+7. **E054 one-sided WAN setup failure:** still unexplained.
+8. **Independent review** of the protocol and the authenticated parsers before stable promotion.
 
 ## Merging and releases
 

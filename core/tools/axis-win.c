@@ -183,8 +183,8 @@ restart:
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < cf.npeers; i++) {
         peer_cfg *pc = &cf.peer[i];
-        char eps[256], *sv;
-        snprintf(eps, sizeof eps, "%s", pc->eps);
+        char eps[256], ips[512], *sv;
+        snprintf(eps, sizeof eps, "%s", pc->eps), snprintf(ips, sizeof ips, "%s", pc->aips);
         axis_dpeer *dp = axis_device_add_peer(&dev, pc->pub, pc->has_psk ? pc->psk : NULL, NULL);
         axis_wipe(pc->psk, 32);
         if (!dp) { fprintf(stderr, "peer %d: check node ID and unique nonzero pair secret\n", i); return 1; }
@@ -200,6 +200,8 @@ restart:
         }
         dp->keepalive_ns = (uint64_t)pc->keepalive * 1000000000ULL;
         aips[i] = _strdup(pc->aips);
+        for (char *a = strtok_s(ips, ", ", &sv); a; a = strtok_s(NULL, ", ", &sv)) // both data paths route by it
+            if (axis_aip_add(&allowed, a, dp)) { fprintf(stderr, "peer %d: bad allowed prefix %s\n", i, a); return 2; }
     }
     k.npeers = cf.npeers;
     if (cf.kernel == PATH_USER) {
@@ -245,13 +247,13 @@ restart:
         CloseHandle(pipe.h);
         CloseHandle(pipe.io.hEvent);
     }
-    if (k.failed) rc = 1;
+    if (k.failed) rc = 1, fprintf(stderr, "axis: kernel data path stopped: driver command failed\n");
     CancelIoEx(t.h, &t.ev);
     DWORD ignored;
     GetOverlappedResult(t.h, &t.ev, &ignored, TRUE);
     net_down();
     for (int i = 0; i < k.npeers; i++) // the driver forgets our keys: nothing is sealed for a session that is gone
-        for (int j = 0; j < 3; j++)
+        for (int j = 0; j < AXIS_KIF_KEYS; j++)
             if (k.keys[i][j]) {
                 axis_kif_txkey x = { .peer = (uint32_t)i, .local_index = k.keys[i][j] };
                 km_nt_cmd(&k, AXIS_KIF_DEL_KEY, &x, sizeof x, NULL, 0);

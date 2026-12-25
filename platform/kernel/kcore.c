@@ -167,6 +167,7 @@ static int get_peer(kc *k, const axis_kif_txkey *m, axis_kif_stats *o) {
     if (m->peer >= KC_PEERS) return -KC_EINVAL;
     p = &k->peer[m->peer];
     memset(o, 0, sizeof *o);
+    o->keys = KC_KEYS;
     o->tx_packets = kc_ld64(&p->tx_packets), o->tx_bytes = kc_ld64(&p->tx_bytes);
     o->rx_packets = kc_ld64(&p->rx_packets), o->rx_bytes = kc_ld64(&p->rx_bytes);
     o->tx_nokey = kc_ld64(&p->tx_nokey), o->rx_data = kc_ld64(&p->rx_data);

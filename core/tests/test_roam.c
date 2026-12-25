@@ -137,13 +137,139 @@ static void ownership(void) {
     for (int i = 0; i < 2; i++) axis_keypair_wipe(remote + i);
     kc_reset(&k);
 }
+// Both peers rekey at once, again and again, each in kernel mode (issue 20): whatever key one
+// kernel seals under, the other kernel still holds.
+typedef struct { axis_device d; km m; kc k; uint8_t ip; } side;
+static side two[2];
+static struct { int to; uint32_t len; uint8_t b[AXIS_KIF_DATA_MAX]; } wire[64];
+static int queued;
+static axis_kif_event got[8];
+static int ngot;
+static void collect(int kind, uint32_t ix, uint32_t src, uint16_t port, const void *data, uint32_t len) {
+    axis_kif_event *e = &got[ngot++];
+    memset(e, 0, sizeof *e);
+    e->kind = kind, e->local_index = ix, e->from.family = 4, e->from.port = port, e->len = len;
+    memcpy(e->from.addr, &src, 4);
+    if (len) memcpy(e->data, data, len);
+}
+static int old_driver; // holds three keys per peer and does not say so
+static int kernel(km *m, int cmd, const void *body, int n, void *reply, int size) {
+    side *s = m->tp;
+    if (cmd == AXIS_KIF_SEND) {
+        const axis_kif_send *o = body;
+        CHECK(queued < 64);
+        wire[queued].to = s == &two[0], wire[queued].len = o->len;
+        memcpy(wire[queued++].b, o->data, o->len);
+        return 0;
+    }
+    uint8_t copy[sizeof(axis_kif_peer)];
+    uint32_t rlen = (uint32_t)size;
+    memcpy(copy, body, (size_t)n);
+    int err = kc_cmd(&s->k, cmd, copy, (uint32_t)n, reply, &rlen);
+    if (cmd == AXIS_KIF_GET_PEER && old_driver) ((axis_kif_stats *)reply)->keys = 0;
+    return err;
+}
+static void holds_sender_keys(void) {
+    for (int i = 0; i < 2; i++) {
+        int n = 0;
+        for (int j = 0; j < KC_KEYS; j++) n += !!two[i].k.peer[0].key[j];
+        CHECK(!two[i].m.failed && (!old_driver || n <= 3));
+        if (old_driver) continue; // it may lose packets here, never the session
+        kc_kp *tx = two[i].k.peer[0].tx;
+        CHECK(!tx || find_key(&two[!i].k.peer[0], tx->kp.remote_index));
+    }
+}
+static void deliver(int first, uint64_t now) { // the oldest datagram, or the newest
+    int at = first ? 0 : queued - 1;
+    side *r = &two[wire[at].to];
+    uint8_t b[AXIS_KIF_DATA_MAX];
+    uint32_t len = wire[at].len;
+    memcpy(b, wire[at].b, len);
+    memmove(wire + at, wire + at + 1, (size_t)(queued - at - 1) * sizeof wire[0]);
+    queued--;
+    uint32_t src = htonl(0xc0000200u | (r == &two[0] ? 2 : 1));
+    kc_rx x = {.src = src, .sport = htons(1), .w = b, .len = len};
+    ngot = 0;
+    kc_open(&r->k, 0, &x, 1);
+    for (int i = 0; i < ngot; i++) km_event(&r->m, &got[i], now);
+    holds_sender_keys();
+}
+static void simultaneous(int order) {
+    test_event = collect;
+    for (int i = 0; i < 2; i++) {
+        uint8_t seed[32] = {(uint8_t)(7 + i)};
+        CHECK(!axis_device_init(&two[i].d, seed, 1));
+        two[i].d.export_keys = 1;
+    }
+    for (int i = 0; i < 2; i++) {
+        axis_kif_ep at = {.family = 4, .port = htons(1), .addr = {192, 0, 2, (uint8_t)(2 - i)}};
+        axis_endpoint ep;
+        uint8_t pair[32] = {9};
+        km_ep_from(&ep, &at);
+        CHECK(axis_device_add_peer(&two[i].d, two[!i].d.id.pub, pair, &ep));
+        memset(&two[i].k, 0, sizeof two[i].k);
+        two[i].m = (km){.dev = &two[i].d, .cmd = kernel, .tp = &two[i], .npeers = 1};
+    }
+    uint64_t now = 1;
+    for (int round = 0; round < 6; round++, now += AXIS_REKEY_AFTER_TIME_NS + 1) {
+        for (int i = 0; i < 2; i++) { // data waits on both sides at the same moment
+            axis_out out;
+            axis_keypair *kp = axis_device_tx(&two[i].d, &two[i].d.peers[0], now, &out);
+            if (kp) axis_keypair_put(kp);
+            km_send(&two[i].m, &out);
+            km_tick(&two[i].m, now);
+            CHECK(two[i].m.all_keys == !old_driver);
+        }
+        for (int step = 0; queued; step++) deliver(order ? step & 1 : 1, now);
+        CHECK(two[0].k.peer[0].tx && two[1].k.peer[0].tx);
+    }
+    for (int i = 0; i < 2; i++) kc_reset(&two[i].k), axis_device_free(&two[i].d);
+}
+// Spec 7.6 on the kernel path: an exact duplicate belongs to the later peer, as in userspace.
+static kc dup_k;
+static int forward(km *service, int cmd, const void *body, int n, void *reply, int size) {
+    CHECK(cmd == AXIS_KIF_SET_PEER);
+    return set_peer(&dup_k, body);
+}
+static void duplicate(void) {
+    uint8_t seed[3][32] = {{7}, {8}, {9}}, pair[2][32] = {{10}, {11}};
+    axis_device d, r[2];
+    axis_aip table = {0};
+    axis_kif_ep ep = {.family = 4, .port = htons(1), .addr = {192,0,2,1}};
+    axis_endpoint e;
+    km_ep_from(&e, &ep);
+    CHECK(!axis_device_init(&d, seed[0], 2));
+    const char *aips[2][2] = {{"10.0.0.2/32", "10.1.0.0/16"}, {"10.0.0.2"}};
+    for (int i = 0; i < 2; i++) {
+        CHECK(!axis_device_init(&r[i], seed[i + 1], 1) && axis_device_add_peer(&d, r[i].id.pub, pair[i], &e));
+        for (int j = 0; j < 2 && aips[i][j]; j++) CHECK(!axis_aip_add(&table, aips[i][j], &d.peers[i]));
+    }
+    km service = {.dev = &d, .cmd = forward, .aip = &table};
+    km_sync(&service, 0, 1), km_sync(&service, 1, 1);
+    uint8_t ip[20] = {0x45};
+    for (uint32_t host = 0x0a000002; host <= 0x0a010005; host += 0x10003) {
+        uint32_t a = htonl(host);
+        memcpy(ip + 16, &a, 4);
+        axis_dpeer *want = axis_aip_lookup(&table, ip, sizeof ip, 0);
+        CHECK(want && kc_peer_of(&dup_k, a) == want - d.peers);
+    }
+    CHECK(dup_k.peer[0].naip == 1 && dup_k.peer[1].naip == 1 && !service.failed);
+    kc_reset(&dup_k);
+    axis_aip_free(&table);
+    for (int i = 0; i < 2; i++) axis_device_free(&r[i]);
+    axis_device_free(&d);
+}
 int main(void) {
     ownership();
+    duplicate();
     (void)km_start;
     (void)km_tick;
     for (int i = 0; i <= 3; i++) check(0, i);
     check(1, 0);
     cookie(0);
     cookie(100);
-    puts("roaming, source ownership and cookies: all passed");
+    simultaneous(0);
+    simultaneous(1);
+    old_driver = 1, simultaneous(0), simultaneous(1);
+    puts("roaming, source ownership, duplicate prefixes and cookies: all passed");
 }

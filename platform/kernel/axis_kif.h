@@ -16,6 +16,7 @@ typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; t
 #define AXIS_KIF_VERSION 247 /* E047 service and driver */
 #define AXIS_KIF_PEERS 100 /* measured peer-scale boundary, independent of KIF message size */
 #define AXIS_KIF_AIPS 16
+#define AXIS_KIF_KEYS 6 /* keypairs per peer: every slot of the service's device (issue 20) */
 #define AXIS_KIF_DATA_MAX 1600 /* SEND and RAW / FRAME events: handshake messages are 1232 bytes at most */
 
 /* macOS: a kernel control socket (PF_SYSTEM, SYSPROTO_CONTROL) of this name; commands are
@@ -72,4 +73,5 @@ typedef struct {
     axis_u64 tx_nokey;   /* packets that found no send key (the service starts a handshake) */
     axis_u64 rx_data;    /* opened packets that were not frames */
     axis_kif_ep ep;      /* where data goes now (roaming follows lane 0) */
+    axis_u32 keys;       /* keypairs the driver holds per peer; 0 = a driver before v31, which holds 3 */
 } axis_kif_stats;
