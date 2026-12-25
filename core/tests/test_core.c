@@ -360,7 +360,12 @@ static void test_reseq(void) {
     q[0] = r.next + 2;
     CHECK(axis_reseq_push(&r, p + 11, q, 1, 16, 1000, out) == 0 && r.held == 1);
     CHECK(axis_reseq_flush(&r, 16, 1000, 1, out) == 1 && out[0] == p[11] && r.held == 0);
-    printf("  reseq: in order, gap filled, gap skipped after wait, late packet, window jump\n");
+    // a new key restarts the lane at 0: resequenced from there (2 waits for 1), not passed as late
+    q[0] = 0, q[1] = 2;
+    CHECK(axis_reseq_push(&r, p + 12, q, 2, 17, 1000, out) == 1 && out[0] == p[12] && r.held == 1);
+    q[0] = 1;
+    CHECK(axis_reseq_push(&r, p + 14, q, 1, 18, 1000, out) == 2 && out[0] == p[14] && out[1] == p[13]);
+    printf("  reseq: in order, gap filled, gap skipped after wait, late packet, window jump, new key\n");
 }
 
 static void test_aip(void) {

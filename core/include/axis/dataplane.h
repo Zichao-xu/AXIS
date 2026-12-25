@@ -113,9 +113,9 @@ int axis_replay_commit(axis_replay *r, uint64_t seq);       // 1 = accepted and 
 // hand one flow to several CPUs at once (virtual switches, RSS spreading, parallel receive
 // workers) deliver it interleaved, and TCP takes reordering for loss. Use after authentication:
 // only authenticated sequences may steer it. A gap waits until `wait` has passed (caller's
-// clock, any unit) or until it spans the window, then is skipped as lost; a packet behind a
-// skipped gap goes up at once. Packets are opaque pointers; the core does no I/O and keeps no
-// clock. Not thread-safe: one drainer per lane.
+// clock, any unit) or until it spans the window, then is skipped as lost; a packet less than a
+// window behind goes up at once, one further back starts over (a new key restarts each lane at
+// 0). Packets are opaque pointers; no I/O, no clock. Not thread-safe: one drainer per lane.
 #define AXIS_RESEQ_WINDOW 256
 typedef struct {
     uint64_t next;   // next sequence to deliver

@@ -150,8 +150,8 @@ size_t axis_reseq_push(axis_reseq *r, void *const *pkt, const uint64_t *seq, siz
     for (size_t i = 0; i < n; i++) {
         uint64_t s = seq[i];
         if (!r->init) r->next = s, r->init = 1;
-        if (s < r->next) { out[m++] = pkt[i]; continue; } // behind a skipped gap
-        if (s - r->next >= AXIS_RESEQ_WINDOW) m += reseq_release(r, out + m), r->next = s; // beyond the window
+        if (r->next - s - 1 < AXIS_RESEQ_WINDOW) { out[m++] = pkt[i]; continue; } // behind a skipped gap
+        if (s - r->next >= AXIS_RESEQ_WINDOW) m += reseq_release(r, out + m), r->next = s; // beyond the window either way (a new key)
         unsigned k = (unsigned)(s % AXIS_RESEQ_WINDOW);
         if (s != r->next) {
             if (r->hold[k]) { out[m++] = pkt[i]; continue; } // cannot happen after the replay window; never lose it
