@@ -62,6 +62,7 @@ start missing
 sleep 1
 check
 stop
+grep 'userspace data path (no-driver)' "$d/missing-1.log"
 modprobe udp_tunnel
 modprobe ip6_udp_tunnel
 insmod "$2"
@@ -72,6 +73,6 @@ grep 'on the kernel data path' "$d/present-1.log"
 grep 'on the kernel data path' "$d/present-2.log"
 ip -n ac1 link del ac1
 sleep 1
-grep 'reconnecting' "$d/present-1.log"
+grep 'userspace data path (no-driver)' "$d/present-1.log"
 ip -n ac2 link show ac2
 check

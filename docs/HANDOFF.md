@@ -3,7 +3,7 @@
 Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/), history to git.
 
-Updated 2026-12-24 · the split is on `main` in both repositories.
+Updated 2026-12-26 · the split is on `main` in both repositories. `core/tests/hybrid.sh` passes with the engine on a Linux VM.
 
 ## Now
 
@@ -31,7 +31,6 @@ Updated 2026-12-24 · the split is on `main` in both repositories.
 5. **TCP with four streams** is about 3–4% slower than before live peers on the x86-64 host, userspace. Not explained.
 6. **E054 one-sided WAN setup failure:** still unexplained.
 7. **Independent review** of the protocol and the authenticated parsers before stable promotion.
-8. `core/tests/hybrid.sh` takes the engine binary; not rerun since the client left.
 
 ## Merging and releases
 
