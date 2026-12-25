@@ -102,13 +102,11 @@ static void km_sync(km *k, int i, uint64_t now) {
     axis_endpoint pri, sec;
     axis_kif_peer pe = { .peer = (uint32_t)i };
     if (axis_device_paths(k->dev, p, 0, &pri, &sec) && !km_ep_of(&pe.ep[0], &pri) && memcmp(&k->ep[i], &pe.ep[0], sizeof pe.ep[0])) {
-        char a[512], *sv;
-        snprintf(a, sizeof a, "%s", k->aips && k->aips[i] ? k->aips[i] : "");
-        for (char *t = strtok_r(a, ", ", &sv); t && pe.naip < AXIS_KIF_AIPS; t = strtok_r(NULL, ", ", &sv)) {
-            char *sl = strchr(t, '/');
-            if (!strchr(t, '.')) continue; // IPv4 in this phase
-            pe.aip[pe.naip].cidr = sl ? (*sl = 0, (uint32_t)atoi(sl + 1)) : 32;
-            if (inet_pton(AF_INET, t, pe.aip[pe.naip].addr) == 1) pe.aip[pe.naip++].family = 4;
+        // what this peer owns in the userspace table, where the later configuration wins (spec §7.6)
+        for (size_t j = 0; k->aip && j < k->aip->n && pe.naip < AXIS_KIF_AIPS; j++) {
+            const axis_aip_entry *e = &k->aip->e[j];
+            if (e->peer != p || e->v6) continue; // IPv4 in this phase
+            memcpy(pe.aip[pe.naip].addr, e->addr, 4), pe.aip[pe.naip].cidr = e->bits, pe.aip[pe.naip++].family = 4;
         }
         if (!k->cmd(k, AXIS_KIF_SET_PEER, &pe, sizeof pe, NULL, 0)) k->ep[i] = pe.ep[0];
         else k->failed = 1;

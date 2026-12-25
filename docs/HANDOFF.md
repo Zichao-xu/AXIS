@@ -27,7 +27,7 @@ Updated 2026-12-26 · the split is on `main` in both repositories. `core/tests/h
 1. **Former client.** v29 is the last AXIS release with the client. Xtrim publishes the client and its own feeds since `cli-v1` (2026-12-24). The old AXIS feeds stay online at v29 and are no longer updated. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
 2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
-4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, duplicate prefixes, limits, missing driver.
+4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, limits, missing driver.
 5. **Mixed builds:** the kernel now holds every keypair the service holds, six per peer (issue 20). A new service with an older driver fails mid-session instead of refusing at start. Interface version 247 is tied to the wire by [D013](kb/decisions/D013-one-wire-version.md); separating them is the owner's call.
 6. **TCP with four streams** is about 3–4% slower than before live peers on the x86-64 host, userspace. Not explained.
 7. **E054 one-sided WAN setup failure:** still unexplained.

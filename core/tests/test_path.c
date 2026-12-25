@@ -31,9 +31,9 @@ int main(void) {
     expect("site-to-site", (const char *[]){"10.0.0.2/32, 192.168.2.0/24", "10.0.0.3/32, 192.168.3.0/24"}, 2, -1);
     expect("one exit, two members", (const char *[]){"0.0.0.0/0"}, 1, -1);
     expect("exit among three", (const char *[]){"10.0.0.2/32", "0.0.0.0/0"}, 2, -1);
+    expect("duplicate prefix: the later peer", (const char *[]){"10.0.0.2/32", "10.0.0.2/32"}, 2, -1);
     expect("exit among four", (const char *[]){"10.0.0.2/32", "10.0.0.3/32", "0.0.0.0/1, 128.0.0.0/1, 10.0.0.4/32"}, 3, -1);
     // Known kernel gaps (D016).
-    expect("duplicate prefix", (const char *[]){"10.0.0.2/32", "10.0.0.2/32"}, 2, USER_PREFIX_DUPLICATE);
     expect("IPv6 prefix", (const char *[]){"10.0.0.2/32, fd00::2/128"}, 1, USER_V6_PREFIX);
     // An explicit choice is never changed.
     static conf cf;

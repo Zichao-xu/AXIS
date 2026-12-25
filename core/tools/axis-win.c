@@ -183,8 +183,8 @@ restart:
     axis_wipe(cf.priv, 32);
     for (int i = 0; i < cf.npeers; i++) {
         peer_cfg *pc = &cf.peer[i];
-        char eps[256], *sv;
-        snprintf(eps, sizeof eps, "%s", pc->eps);
+        char eps[256], ips[512], *sv;
+        snprintf(eps, sizeof eps, "%s", pc->eps), snprintf(ips, sizeof ips, "%s", pc->aips);
         axis_dpeer *dp = axis_device_add_peer(&dev, pc->pub, pc->has_psk ? pc->psk : NULL, NULL);
         axis_wipe(pc->psk, 32);
         if (!dp) { fprintf(stderr, "peer %d: check node ID and unique nonzero pair secret\n", i); return 1; }
@@ -200,6 +200,8 @@ restart:
         }
         dp->keepalive_ns = (uint64_t)pc->keepalive * 1000000000ULL;
         aips[i] = _strdup(pc->aips);
+        for (char *a = strtok_s(ips, ", ", &sv); a; a = strtok_s(NULL, ", ", &sv)) // both data paths route by it
+            if (axis_aip_add(&allowed, a, dp)) { fprintf(stderr, "peer %d: bad allowed prefix %s\n", i, a); return 2; }
     }
     k.npeers = cf.npeers;
     if (cf.kernel == PATH_USER) {
