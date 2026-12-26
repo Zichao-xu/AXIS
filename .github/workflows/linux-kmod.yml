@@ -39,6 +39,7 @@ jobs:
       - name: Traffic through the loaded module (${{ matrix.test }})
         run: |
           sudo apt-get install -y -qq iperf3
+          sudo dmesg -C # the runner's own boot warnings
           x=core/build/axis ko=platform/linux/kmod/build/axis.ko t=platform/linux/kmod/test
           if [ ${{ matrix.test }} != others ]; then
             sudo bash $t/ipv6.sh $x $ko ${{ matrix.test }}

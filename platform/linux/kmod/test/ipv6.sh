@@ -10,6 +10,7 @@ d=$(mktemp -d)
 pids=() failed=0
 stop() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; pids=(); }
 cleanup() {
+    [[ $? = 0 ]] || tail -n 20 "$d"/e?.log
     set +e
     stop
     for i in 1 2 3; do ip netns del n$i; done 2>/dev/null
@@ -17,6 +18,7 @@ cleanup() {
     rm -rf "$d"
 }
 trap cleanup EXIT
+echo "ipv6.sh starts" >/dev/kmsg
 n() { local i=$1; shift; ip netns exec "n$i" "$@"; }
 ok() { local what=$1; shift; if "$@" >"$d/out" 2>&1; then echo "ok   $what"; else echo "FAIL $what"; tail -5 "$d/out"; failed=1; fi; }
 mkdir -p /run/axis
@@ -138,6 +140,6 @@ while True:
     grep -v 'data path' "$d"/e?.log || true
     stop
 done
-dmesg | tail -200 | grep -E 'BUG|WARNING|Oops|Call Trace' && failed=1
+dmesg | sed '1,/ipv6.sh starts/d' | grep -E 'BUG|WARNING|Oops|Call Trace' && failed=1
 [[ $failed = 0 ]] && echo "ipv6: all passed"
 exit $failed
