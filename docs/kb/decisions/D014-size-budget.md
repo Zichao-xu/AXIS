@@ -19,6 +19,7 @@ Count physical lines, comments and blank lines included. Run `sh lab/privacy/e04
 | 2026-12-20 | Linux host state through netlink, no iproute2 ([D017](D017-one-way-to-form-a-network.md)): `rtnl.h` replaces every `ip` call and carries the netlink helpers `kmode.h` had (+69 measured) | 1,687 | 9,860 | — |
 | 2026-12-20 | Cookie gate on every service and path (spec 5): one load rule in `capacity.h` replaces three copies and reaches kernel mode, which never sent COOKIE (+3 measured, owner approved) | 1,687 | 9,863 | — |
 | 2026-12-24 | Live peers in the engine ([D020](D020-core-and-product.md)): one runtime interface for both data paths, moved from Mesh, which loses its own engine build (+138 measured; owner approved following WireGuard, limit set to the measured total) | 1,687 | 10,001 | — |
+| 2026-12-26 | IPv6 on the kernel path of every platform ([E057](../experiments/E057-kernel-ipv6.md)): one endpoint form and one address lookup for both families, two reasons to leave the kernel path removed (+78 measured; owner approved, limit set to the measured total) | 1,687 | 10,079 | — |
 | 2026-12-19 | iOS adapter, first increment (includes five-line entropy fallback in core) | — | — | 604 |
 | 2026-12-19 | iOS status transport (+111) | — | — | 715 |
 | 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |
