@@ -3,7 +3,6 @@
 name: windows-driver
 on:
   push:
-    branches: ['**', '!main']
     paths:
       - 'platform/kernel/**'
       - 'core/src/dataplane.c'
@@ -15,7 +14,6 @@ on:
       - 'core/arch/aarch64/*-win64.S'
       - '.github/workflows/windows-driver.yml'
   workflow_dispatch:
-  workflow_call: # the release builds the driver with this same job
 concurrency:
   group: windows-driver-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
@@ -50,12 +48,3 @@ jobs:
         with: { arch: "${{ matrix.devcmd }}" }
       - name: Test tool
         run: cl /nologo /W4 /WX /O2 /Iplatform\kernel /Feplatform\windows\kmod\${{ matrix.platform }}\Release\axis\axis-ntctl.exe platform\windows\kmod\tool\axis-ntctl.c
-      - uses: actions/upload-artifact@v4
-        with:
-          name: axis-driver-windows-${{ matrix.arch }}
-          path: |
-            platform/windows/kmod/${{ matrix.platform }}/Release/axis/*
-            platform/windows/kmod/${{ matrix.platform }}/Release/axis.pdb
-            platform/windows/kmod/install.ps1
-            platform/windows/kmod/uninstall.ps1
-            platform/windows/kmod/README.md

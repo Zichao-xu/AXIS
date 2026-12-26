@@ -17,5 +17,9 @@ jobs:
         run: python3 docs/check.py
       - name: Principle 11 size limits from the D014 ledger
         run: sh lab/privacy/e047-size.sh
+      - name: Source-only CI and build coverage
+        run: |
+          sudo apt-get install -y python3-yaml
+          /usr/bin/python3 lab/ci-triggers.py
       - name: Merge gate rules and workflow list
         run: python3 .github/gate.py --self-test

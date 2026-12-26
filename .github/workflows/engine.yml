@@ -1,0 +1,48 @@
+name: engine
+on:
+  push:
+    paths: ['core/**', 'platform/**', 'packages/axiscore/**', 'third_party/**', 'docs/spec/axis-e047-vectors.txt', '.github/workflows/engine.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      matrix:
+        runner: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew list openssl@3 >/dev/null || brew install openssl@3
+      - run: make -C core -j"$(sysctl -n hw.ncpu)" all test
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.14.1 }
+      - run: make -C core -j"$(nproc)" op CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
+      - run: core/build/op/test_core
+
+  linux-amd64:
+    runs-on: ubuntu-24.04
+    container: alpine:3.22
+    steps:
+      - run: apk add --no-cache build-base linux-headers openssl-dev openssl-libs-static git
+      - uses: actions/checkout@v5
+      - run: make -C core -j"$(nproc)" linux-x86 CC="cc -static" CFLAGS="-O2 -g -Wall -Wextra -Wno-unused-parameter"
+      - run: core/build/x86/test_core && core/build/x86/test_vectors docs/spec/axis-e047-vectors.txt
+
+  windows:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        target: [win, win-arm64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.15.2 }
+      - run: sudo apt-get install -y nasm >/dev/null
+      - run: make -C core ${{ matrix.target }}

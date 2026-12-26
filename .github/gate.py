@@ -56,7 +56,7 @@ def self_test():
     for path in WORKFLOWS.glob("*.yml"):
         text = path.read_text()
         name = re.search(r"^name: (.+)$", text, re.M)[1]
-        if name not in ("release", "gate") and re.search(r"^  (push|pull_request):", text, re.M):
+        if name != "gate" and re.search(r"^  (push|pull_request):", text, re.M):
             checks.add(name)
     assert listed == checks, f"gate.yml must list {sorted(checks)}"
     print(f"gate: {len(cases)} cases and {len(checks)} workflows agree")
