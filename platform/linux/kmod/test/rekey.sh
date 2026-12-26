@@ -51,7 +51,7 @@ s.bind((me, 9000)); s.setblocking(False)
 got, n, start = set(), 0, time.monotonic()
 while time.monotonic() - start < t + 2:
     now = time.monotonic() - start
-    if now < t and now >= n * 0.01:
+    if n < t * 100 and now >= n * 0.01:  # a late sender still sends them all
         s.sendto(n.to_bytes(4, "big"), (peer, 9000)); n += 1
     try:
         while True: got.add(int.from_bytes(s.recv(64), "big"))

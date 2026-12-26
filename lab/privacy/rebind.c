@@ -19,6 +19,16 @@ static int read_udp(int fd, uint8_t *buf, axis_endpoint *from) {
 static int same_ep(axis_endpoint a,axis_endpoint b) {
     return a.len==b.len && !memcmp(a.b,b.b,a.len);
 }
+static axis_kif_ep mapped(axis_endpoint e) { // address and port of minimal.c's IPv4 form
+    axis_kif_ep o={.addr={[10]=0xff,0xff}};
+    memcpy(o.addr+12,e.b,4);
+    memcpy(&o.port,e.b+4,2);
+    return o;
+}
+static int kernel_at(kc *k,const axis_kif_ep *want) {
+    axis_kif_ep e;
+    return kc_peer_ep(k,0,&e) && !memcmp(&e,want,sizeof e);
+}
 enum kind { BUSINESS, OTHER_LANE, EMPTY_PACKET, TOKEN, PROBE, ACK, BAD_TAG, REPLAY };
 static void test(int kind) {
     int fd[6];
@@ -54,12 +64,8 @@ static void test(int kind) {
     shadow.rx=&cpu;
     k.peer[0].key[0]=&shadow;
     k.peer[0].naip=1; // allow the local synthetic IPv4 packet
-    uint32_t addr;
-    uint16_t oldport,newport;
-    memcpy(&addr,ep[3].b,4);
-    memcpy(&oldport,ep[3].b+4,2);
-    memcpy(&newport,ep[4].b+4,2);
-    k.peer[0].ep=kc_ep(addr,oldport);
+    axis_kif_ep old=mapped(ep[3]), new=mapped(ep[4]);
+    REQUIRE(ep_put(&k.peer[0].ep,&old));
     memset(buf,0,sizeof buf);
     uint8_t *pl=buf+AXIS_HDR_LEN;
     pl[0]=0x45; pl[3]=20;
@@ -81,8 +87,7 @@ static void test(int kind) {
         n=read_udp(fd[1],rx,&from);
         REQUIRE(same_ep(from,ep[port]));
         memcpy(copy,rx,n);
-        kc_rx r={.w=copy,.len=(uint32_t)n,.src=addr};
-        memcpy(&r.sport,from.b+4,2);
+        kc_rx r={.w=copy,.len=(uint32_t)n,.from=mapped(from)};
         kc_open(&k,0,&r,1);
         uint8_t st;
         axis_buf in={rx,(uint32_t)n,sizeof rx};
@@ -98,9 +103,9 @@ static void test(int kind) {
             axis_device_rx_ok(&y.d,y.p,&slot->kp,frame || rx[15] ? NULL : &from,now(),in.len && !frame);
         }
     }
-    int user=same_ep(y.p->ep,ep[4]), kernel=k.peer[0].ep==kc_ep(addr,newport);
+    int user=same_ep(y.p->ep,ep[4]), kernel=kernel_at(&k,&new);
     REQUIRE(user || same_ep(y.p->ep,ep[3]));
-    REQUIRE(kernel || k.peer[0].ep==kc_ep(addr,oldport));
+    REQUIRE(kernel || kernel_at(&k,&old));
     REQUIRE(user==(kind==BUSINESS || kind==EMPTY_PACKET));
     REQUIRE(kernel==user);
     payload(&y,2,NULL);
@@ -119,9 +124,9 @@ static void test(int kind) {
         REQUIRE(same_ep(from,ep[0]));
         put(fd[4],ep[1],rx,n);
         memcpy(copy,rx,n);
-        kc_rx r={.w=copy,.len=(uint32_t)n,.src=addr,.sport=newport};
+        kc_rx r={.w=copy,.len=(uint32_t)n,.from=new};
         kc_open(&k,0,&r,1);
-        REQUIRE(r.verdict==KC_RX_TAKEN && k.peer[0].ep==kc_ep(addr,newport));
+        REQUIRE(r.verdict==KC_RX_TAKEN && kernel_at(&k,&new));
         take(&y,AXIS_MSG_DATA,0,NULL);
         REQUIRE(same_ep(y.p->ep,ep[4]));
         payload(&y,3,NULL);

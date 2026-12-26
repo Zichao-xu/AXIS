@@ -1067,8 +1067,6 @@ restart:
             axis_endpoint e;
             if (resolve(h, &sa, 0)) { fprintf(stderr, "peer %d: cannot resolve %s\n", i, h); return 2; }
             ep_of(&e, &sa);
-            if (cf.kernel == PATH_AUTO && !IN6_IS_ADDR_V4MAPPED(&sa.sin6_addr))
-                leave_kernel(&cf, USER_V6_ENDPOINT), c.dev.export_keys = 0;
             if (first) dp->ep = e, dp->have_ep = 1, c.host[i] = strdup(h), c.resolved_ns[i] = now_ns();
             if (strchr(pc->eps, ',') && axis_device_add_path(&c.dev, dp, &e)) { fprintf(stderr, "peer %d: too many paths\n", i); return 2; }
         }

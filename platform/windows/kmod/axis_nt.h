@@ -15,7 +15,7 @@
 // AEAD copy of the current processor (kcore.h slot): callers hold the adapter lock (DISPATCH_LEVEL)
 #define AXIS_KP_CPU() KeGetCurrentProcessorNumberEx(NULL)
 
-typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN From; } RX_ITEM; // a received datagram
+typedef struct { UCHAR *W; ULONG Len; SOCKADDR_IN6 From; } RX_ITEM; // a received datagram
 typedef struct { UCHAR *W; uint8_t *Pk; uint32_t Pl; uint64_t Seq; } RX_OPEN; // opened: IP packet Pk of Pl bytes in W
 #define AXIS_RX_BATCH 64 // datagrams opened per extended-state section
 #define AXIS_RXQ_LEN 2048 // per lane: 512 overflowed (22172 drops in a 10 s flow from the Linux module)
@@ -47,7 +47,7 @@ typedef struct _AXIS_ADAPTER {
     volatile LONG Running, RxOutstanding, PausePending;
     AXIS_RXQ RxQ[AXIS_LANES];
     struct _AXIS_TXR *volatile TxR[AXIS_LANES]; // send rings, allocated on first use
-    volatile LONG RscOn;           // TCP/IP keeps RSC enabled on this interface
+    volatile LONG RscOn[2];        // IPv4, IPv6: TCP/IP keeps RSC enabled on this interface
     LONG64 RscPkts, RscOctets;     // OID_TCP_RSC_STATISTICS
     LONG64 ProfTicks[AXIS_P_N], ProfPackets[AXIS_P_N], ProfCalls[AXIS_P_N];
     LONG64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
@@ -109,16 +109,22 @@ typedef struct _AXIS_TXR {
     struct _AXIS_ADAPTER *Adapter;
     UCHAR Lane;
 } AXIS_TXR;
-BOOLEAN AxisSockSendList(struct _AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR_IN *To, PIO_COMPLETION_ROUTINE Done, PVOID Ctx);
+static __forceinline SOCKADDR_IN6 AxisSockaddr(const axis_kif_ep *Ep) // both families: the socket is dual-stack
+{
+    SOCKADDR_IN6 Sa = { .sin6_family = AF_INET6, .sin6_port = Ep->port, .sin6_scope_id = Ep->scope };
+    RtlCopyMemory(&Sa.sin6_addr, Ep->addr, 16);
+    return Sa;
+}
+BOOLEAN AxisSockSendList(struct _AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR_IN6 *To, PIO_COMPLETION_ROUTINE Done, PVOID Ctx);
 VOID AxisTxRingsFree(struct _AXIS_ADAPTER *A);
 VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind);
 VOID AxisRxReturn(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls);
 VOID AxisRxQueuesInit(AXIS_ADAPTER *A);
 VOID AxisRxQueuesFree(AXIS_ADAPTER *A);
-VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const SOCKADDR_IN *From, const VOID *Data, ULONG Len);
+VOID AxisEvent(AXIS_ADAPTER *A, ULONG Kind, ULONG LocalIndex, const axis_kif_ep *From, const VOID *Data, ULONG Len);
 VOID AxisEventsInit(AXIS_ADAPTER *A);
 VOID AxisEventsFree(AXIS_ADAPTER *A);
-NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const SOCKADDR_IN *To); // PASSIVE
+NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const axis_kif_ep *To); // PASSIVE
 NTSTATUS AxisIoctlInit(NDIS_HANDLE MiniportDriverHandle);
 VOID AxisIoctlExit(VOID);

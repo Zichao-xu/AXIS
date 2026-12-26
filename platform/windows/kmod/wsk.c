@@ -80,15 +80,21 @@ NTSTATUS AxisSockOpen(AXIS_ADAPTER *A, USHORT Port) // PASSIVE_LEVEL
         return STATUS_INSUFFICIENT_RESOURCES;
     KeInitializeEvent(&Ev, SynchronizationEvent, FALSE);
     IoSetCompletionRoutine(Irp, SyncDone, &Ev, TRUE, TRUE, TRUE);
-    St = Wait(Irp, &Ev, Provider.Dispatch->WskSocket(Provider.Client, AF_INET, SOCK_DGRAM, IPPROTO_UDP,
+    St = Wait(Irp, &Ev, Provider.Dispatch->WskSocket(Provider.Client, AF_INET6, SOCK_DGRAM, IPPROTO_UDP,
                                                        WSK_FLAG_DATAGRAM_SOCKET, A, &DatagramDispatch, NULL, NULL, NULL, Irp));
     PWSK_SOCKET S = NT_SUCCESS(St) ? (PWSK_SOCKET)Irp->IoStatus.Information : NULL;
     if (S) {
         const WSK_PROVIDER_DATAGRAM_DISPATCH *D = S->Dispatch;
-        SOCKADDR_IN Local = { .sin_family = AF_INET, .sin_port = RtlUshortByteSwap(Port), .sin_addr.s_addr = INADDR_ANY };
+        SOCKADDR_IN6 Local = { .sin6_family = AF_INET6, .sin6_port = RtlUshortByteSwap(Port) }; // [::], IPv4 too
+        ULONG Off = 0;
         IoReuseIrp(Irp, STATUS_UNSUCCESSFUL);
         IoSetCompletionRoutine(Irp, SyncDone, &Ev, TRUE, TRUE, TRUE);
-        St = Wait(Irp, &Ev, D->WskBind(S, (PSOCKADDR)&Local, 0, Irp));
+        St = Wait(Irp, &Ev, D->WskControlSocket(S, WskSetOption, IPV6_V6ONLY, IPPROTO_IPV6, sizeof(Off), &Off, 0, NULL, NULL, Irp));
+        if (NT_SUCCESS(St)) {
+            IoReuseIrp(Irp, STATUS_UNSUCCESSFUL);
+            IoSetCompletionRoutine(Irp, SyncDone, &Ev, TRUE, TRUE, TRUE);
+            St = Wait(Irp, &Ev, D->WskBind(S, (PSOCKADDR)&Local, 0, Irp));
+        }
         if (NT_SUCCESS(St)) {
             WSK_EVENT_CALLBACK_CONTROL C = { .NpiId = &NPI_WSK_INTERFACE_ID, .EventMask = WSK_EVENT_RECEIVE_FROM };
             St = D->WskControlSocket(S, WskSetOption, SO_WSK_EVENT_CALLBACK, SOL_SOCKET, sizeof(C), &C, 0, NULL, NULL, NULL);
@@ -122,7 +128,7 @@ VOID AxisSockClose(AXIS_ADAPTER *A) // PASSIVE_LEVEL
 }
 
 // One WskSendMessages of a prepared list on a caller-owned IRP (reused). DISPATCH_LEVEL.
-BOOLEAN AxisSockSendList(AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR_IN *To, PIO_COMPLETION_ROUTINE Done, PVOID Ctx)
+BOOLEAN AxisSockSendList(AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR_IN6 *To, PIO_COMPLETION_ROUTINE Done, PVOID Ctx)
 {
     PWSK_SOCKET S = A->Sock;
     const WSK_PROVIDER_DATAGRAM_DISPATCH *D = S ? S->Dispatch : NULL;
@@ -136,7 +142,7 @@ BOOLEAN AxisSockSendList(AXIS_ADAPTER *A, PIRP Irp, WSK_BUF_LIST *List, SOCKADDR
 
 // One datagram the service built (handshake, cookie, RESET, sealed control frame), sent from the
 // listening port and waited for. PASSIVE_LEVEL (the control device's dispatch).
-NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const SOCKADDR_IN *To)
+NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const axis_kif_ep *To)
 {
     PWSK_SOCKET S = A->Sock;
     if (!S)
@@ -150,7 +156,7 @@ NTSTATUS AxisSockSendOne(AXIS_ADAPTER *A, const VOID *Data, ULONG Len, const SOC
         RtlCopyMemory(Copy, Data, Len);
         MmBuildMdlForNonPagedPool(Mdl);
         WSK_BUF B = { .Mdl = Mdl, .Offset = 0, .Length = Len };
-        SOCKADDR_IN Dst = *To;
+        SOCKADDR_IN6 Dst = AxisSockaddr(To);
         KeInitializeEvent(&Ev, SynchronizationEvent, FALSE);
         IoSetCompletionRoutine(Irp, SyncDone, &Ev, TRUE, TRUE, TRUE);
         St = Wait(Irp, &Ev, ((const WSK_PROVIDER_DATAGRAM_DISPATCH *)S->Dispatch)->WskSendTo(S, &B, 0, (PSOCKADDR)&Dst, 0, NULL, Irp));

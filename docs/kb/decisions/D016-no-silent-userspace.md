@@ -14,9 +14,10 @@ Status: accepted by the owner (2026-12-20), with its size allowance ([D014](D014
 
 | Reason | Where | Cause |
 |---|---|---|
-| `ipv6-prefix`, `ipv6-endpoint` | core | KIF 247 carries IPv4 only. |
 | `prefix-limit`, `peer-limit` | core, Mesh | Above `AXIS_KIF_AIPS` prefixes per peer or `AXIS_KIF_PEERS` members. |
 | `no-driver` | core, Mesh | The kernel path did not open, or stopped mid-session after `kernel data path stopped: <cause>`. A missing or unsigned driver is a distribution gap. |
+
+Closed: IPv6 prefixes and endpoints (`ipv6-prefix`, `ipv6-endpoint`, 2026-12-26). Kernel interface 248 carries both families through one endpoint form and one address lookup in `kcore` ([E057](../experiments/E057-kernel-ipv6.md)). An older driver rejects the new service, which then reports `no-driver`: install driver and engine from one build.
 
 Closed: an exact duplicate prefix (`prefix-duplicate`, 2026-12-26). The service now gives the kernel each peer's prefixes from the userspace table, where the later configuration already wins, so the kernel never holds a duplicate.
 

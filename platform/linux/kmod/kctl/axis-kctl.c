@@ -69,13 +69,14 @@ static int hex(const char *s, uint8_t *out) {
 }
 static void die(const char *w) { fprintf(stderr, "axis-kctl: %s\n", w); exit(1); }
 static void ep_str(const axis_kif_ep *e, char *s, size_t n) {
-    char a[INET_ADDRSTRLEN] = "-";
-    if (e->family == 4) inet_ntop(AF_INET, e->addr, a, sizeof a);
-    snprintf(s, n, "%s:%u", a, ntohs(e->port));
+    char a[INET6_ADDRSTRLEN] = "-";
+    int v4 = IN6_IS_ADDR_V4MAPPED((const struct in6_addr *)e->addr);
+    if (e->port) inet_ntop(v4 ? AF_INET : AF_INET6, e->addr + (v4 ? 12 : 0), a, sizeof a);
+    snprintf(s, n, v4 || !e->port ? "%s:%u" : "[%s]:%u", a, ntohs(e->port));
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) die("usage: IFACE port PORT | IFACE peer SLOT [tx HEX rx HEX lidx N ridx N] [ep A:P] [aip CIDR,...] | IFACE show SLOT | IFACE listen");
+    if (argc < 3) die("usage: IFACE port PORT | IFACE peer SLOT [tx HEX rx HEX lidx N ridx N] [ep A:P|[A]:P] [aip CIDR,...] | IFACE show SLOT | IFACE listen");
     fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_GENERIC);
     if (fd < 0) die("netlink socket");
     if ((fam = family_id()) < 0) die("module axis not loaded");
@@ -99,17 +100,22 @@ int main(int argc, char **argv) {
             else if (!strcmp(o, "ep")) {
                 char a[64];
                 snprintf(a, sizeof a, "%s", v);
-                char *c = strrchr(a, ':');
-                if (!c || (*c = 0, inet_pton(AF_INET, a, p.ep[0].addr) != 1)) die("ep: ADDR:PORT");
-                p.ep[0].family = 4, p.ep[0].port = htons((uint16_t)atoi(c + 1)), peer = 1;
+                char *c = strrchr(a, ':'), *h = a;
+                if (!c) die("ep: ADDR:PORT or [ADDR]:PORT");
+                *c = 0;
+                if (*h == '[' && c[-1] == ']') h++, c[-1] = 0;
+                else memset(p.ep[0].addr + 10, 0xff, 2);
+                if (inet_pton(h > a ? AF_INET6 : AF_INET, h, p.ep[0].addr + (h > a ? 0 : 12)) != 1) die("ep: ADDR:PORT or [ADDR]:PORT");
+                p.ep[0].port = htons((uint16_t)atoi(c + 1)), peer = 1;
             } else if (!strcmp(o, "aip")) {
                 char a[512];
                 snprintf(a, sizeof a, "%s", v);
                 for (char *t = strtok(a, ","); t && p.naip < AXIS_KIF_AIPS; t = strtok(NULL, ",")) {
                     char *sl = strchr(t, '/');
-                    p.aip[p.naip].cidr = sl ? (*sl = 0, (uint32_t)atoi(sl + 1)) : 32;
-                    if (inet_pton(AF_INET, t, p.aip[p.naip].addr) != 1) die("aip: A.B.C.D/N");
-                    p.aip[p.naip++].family = 4;
+                    int v6 = !!strchr(t, ':');
+                    p.aip[p.naip].cidr = sl ? (*sl = 0, (uint32_t)atoi(sl + 1)) : v6 ? 128 : 32;
+                    if (inet_pton(v6 ? AF_INET6 : AF_INET, t, p.aip[p.naip].addr) != 1) die("aip: ADDR/N");
+                    p.aip[p.naip++].family = v6 ? 6 : 4;
                 }
                 peer = 1;
             } else die("unknown peer option");

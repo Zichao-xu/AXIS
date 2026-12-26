@@ -21,6 +21,13 @@ static int hex(const char *s, unsigned char *o) {
     for (int i = 0; i < 32; i++) if (sscanf_s(s + 2 * i, "%2hhx", &o[i]) != 1) return -1;
     return 0;
 }
+static const char *ep_str(const axis_kif_ep *e, char *s, size_t n) {
+    char a[INET6_ADDRSTRLEN] = "-";
+    int v4 = IN6_IS_ADDR_V4MAPPED((const IN6_ADDR *)e->addr);
+    if (e->port) inet_ntop(v4 ? AF_INET : AF_INET6, e->addr + (v4 ? 12 : 0), a, sizeof a);
+    snprintf(s, n, v4 || !e->port ? "%s:%u" : "[%s]:%u", a, ntohs(e->port));
+    return s;
+}
 static int die(const char *m) { fprintf(stderr, "axis-ntctl: %s\n", m); return 1; }
 
 int main(int argc, char **argv) {
@@ -40,17 +47,20 @@ int main(int argc, char **argv) {
         if (hex(argv[2], k.tx) || hex(argv[3], k.rx)) return die("keys: 64 hex digits");
         k.local_index = t.local_index = strtoul(argv[4], NULL, 0), k.remote_index = strtoul(argv[5], NULL, 0);
         strncpy_s(ep, sizeof ep, argv[6], _TRUNCATE);
-        char *c = strrchr(ep, ':');
-        if (!c) return die("endpoint: IP:PORT");
+        char *c = strrchr(ep, ':'), *a = ep;
+        if (!c) return die("endpoint: IP:PORT or [IP]:PORT");
         *c = 0;
-        if (inet_pton(AF_INET, ep, pe.ep[0].addr) != 1) return die("endpoint: IP:PORT");
-        pe.ep[0].family = 4, pe.ep[0].port = htons((unsigned short)atoi(c + 1));
+        if (*a == '[' && c[-1] == ']') a++, c[-1] = 0;
+        else memset(pe.ep[0].addr + 10, 0xff, 2);
+        if (inet_pton(a > ep ? AF_INET6 : AF_INET, a, pe.ep[0].addr + (a > ep ? 0 : 12)) != 1) return die("endpoint: IP:PORT or [IP]:PORT");
+        pe.ep[0].port = htons((unsigned short)atoi(c + 1));
         strncpy_s(aips, sizeof aips, argv[7], _TRUNCATE);
         for (char *t2 = strtok_s(aips, ",", &ctx); t2 && pe.naip < AXIS_KIF_AIPS; t2 = strtok_s(NULL, ",", &ctx)) {
             char *sl = strchr(t2, '/');
-            pe.aip[pe.naip].cidr = sl ? (*sl = 0, atoi(sl + 1)) : 32;
-            if (inet_pton(AF_INET, t2, pe.aip[pe.naip].addr) != 1) return die("allowed IP: A.B.C.D/N");
-            pe.aip[pe.naip++].family = 4;
+            int v6 = strchr(t2, ':') != NULL;
+            pe.aip[pe.naip].cidr = sl ? (*sl = 0, atoi(sl + 1)) : v6 ? 128 : 32;
+            if (inet_pton(v6 ? AF_INET6 : AF_INET, t2, pe.aip[pe.naip].addr) != 1) return die("allowed IP: ADDR/N");
+            pe.aip[pe.naip++].family = v6 ? 6 : 4;
         }
         ok = DeviceIoControl(h, AXIS_IOC_KIF(AXIS_KIF_SET_PEER), &pe, sizeof pe, NULL, 0, &got, NULL) &&
              DeviceIoControl(h, AXIS_IOC_KIF(AXIS_KIF_ADD_KEY), &k, sizeof k, NULL, 0, &got, NULL) &&
@@ -60,27 +70,24 @@ int main(int argc, char **argv) {
         static axis_kif_event e;
         static const char *kind[] = { "?", "raw", "frame", "key_used" };
         while ((ok = DeviceIoControl(h, AXIS_IOC_GET_EVENT, NULL, 0, &e, sizeof e, &got, NULL)) != 0) {
-            char a[INET_ADDRSTRLEN] = "";
-            inet_ntop(AF_INET, e.from.addr, a, sizeof a);
-            printf("%s index=%u from=%s:%u len=%u type=%u\n", kind[e.kind < 4 ? e.kind : 0], e.local_index, a, ntohs(e.from.port),
-                   e.len, e.len ? e.data[0] : 0);
+            char a[64];
+            printf("%s index=%u from=%s len=%u type=%u\n", kind[e.kind < 4 ? e.kind : 0], e.local_index, ep_str(&e.from, a, sizeof a), e.len, e.len ? e.data[0] : 0);
             fflush(stdout);
         }
     } else if (!strcmp(argv[1], "stats") && argc == 3) { // GET_PEER
         axis_kif_txkey q = { (unsigned)atoi(argv[2]), 0 };
         axis_kif_stats o = { 0 };
         ok = DeviceIoControl(h, AXIS_IOC_KIF(AXIS_KIF_GET_PEER), &q, sizeof q, &o, sizeof o, &got, NULL);
-        if (ok) printf("tx_packets=%llu tx_bytes=%llu rx_packets=%llu rx_bytes=%llu tx_nokey=%llu rx_data=%llu\n", o.tx_packets,
+        char a[64];
+        if (ok) printf("endpoint=%s tx_packets=%llu tx_bytes=%llu rx_packets=%llu rx_bytes=%llu tx_nokey=%llu rx_data=%llu\n", ep_str(&o.ep, a, sizeof a), o.tx_packets,
                        o.tx_bytes, o.rx_packets, o.rx_bytes, o.tx_nokey, o.rx_data);
     } else if (!strcmp(argv[1], "show")) {
         AXIS_IOC_STATS_OUT o = { 0 };
         ok = DeviceIoControl(h, AXIS_IOC_GET_STATS, NULL, 0, &o, sizeof o, &got, NULL);
         if (ok) {
-            char a[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &o.EpAddr, a, sizeof a);
-            printf("listen_port=%u\nendpoint=%s:%u\ntx_packets=%llu tx_bytes=%llu tx_drops=%llu\n"
+            printf("listen_port=%lu\ntx_packets=%llu tx_bytes=%llu tx_drops=%llu\n"
                    "rx_packets=%llu rx_bytes=%llu rx_drops=%llu rx_auth_fail=%llu rx_other=%llu rx_coalesced=%llu\n",
-                   o.Port, a, ntohs(o.EpPort), o.TxPackets, o.TxBytes, o.TxDrops, o.RxPackets, o.RxBytes, o.RxDrops,
+                   o.Port, o.TxPackets, o.TxBytes, o.TxDrops, o.RxPackets, o.RxBytes, o.RxDrops,
                    o.RxAuthFail, o.RxOther, o.RxCoalesced);
         }
     } else if (!strcmp(argv[1], "prof")) { // per-stage cost since the last "prof"

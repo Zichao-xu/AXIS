@@ -19,11 +19,9 @@ static __forceinline void kc_os_wunlock(kc *k, kc_wtok t) { ExReleaseSpinLockExc
 static __forceinline void kc_os_aip_sync(kc *k) { UNREFERENCED_PARAMETER(k); }
 static __forceinline void kc_os_retire(kc *k, kc_kp *kp) { UNREFERENCED_PARAMETER(k); kc_kp_free(kp); }
 static __forceinline void kc_os_ep_changed(kc *k, int pi) { UNREFERENCED_PARAMETER(k); UNREFERENCED_PARAMETER(pi); }
-static __forceinline void kc_os_event(kc *k, uint32_t kind, uint32_t lidx, uint32_t src, uint16_t sport, const void *d, uint32_t len)
+static __forceinline void kc_os_event(kc *k, uint32_t kind, uint32_t lidx, const axis_kif_ep *from, const void *d, uint32_t len)
 {
-    SOCKADDR_IN From = { .sin_family = AF_INET, .sin_port = sport };
-    From.sin_addr.s_addr = src;
-    AxisEvent(AX_A(k), kind, lidx, &From, d, len);
+    AxisEvent(AX_A(k), kind, lidx, from, d, len);
 }
 static __forceinline int kc_os_status(kc *k, NTSTATUS St) // the NTSTATUS goes to the service (ioctl.c)
 {
@@ -31,9 +29,7 @@ static __forceinline int kc_os_status(kc *k, NTSTATUS St) // the NTSTATUS goes t
     return NT_SUCCESS(St) ? 0 : -KC_EIO;
 }
 static __forceinline int kc_os_bind(kc *k, uint16_t port) { return kc_os_status(k, AxisSockOpen(AX_A(k), port)); }
-static __forceinline int kc_os_send(kc *k, uint32_t addr, uint16_t port, const void *d, uint32_t len)
+static __forceinline int kc_os_send(kc *k, const axis_kif_ep *to, const void *d, uint32_t len)
 {
-    SOCKADDR_IN To = { .sin_family = AF_INET, .sin_port = port };
-    To.sin_addr.s_addr = addr;
-    return kc_os_status(k, AxisSockSendOne(AX_A(k), d, len, &To));
+    return kc_os_status(k, AxisSockSendOne(AX_A(k), d, len, to));
 }

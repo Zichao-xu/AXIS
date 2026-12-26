@@ -13,7 +13,7 @@ typedef unsigned __int8 axis_u8; typedef unsigned __int16 axis_u16; typedef unsi
 typedef uint8_t axis_u8; typedef uint16_t axis_u16; typedef uint32_t axis_u32; typedef uint64_t axis_u64;
 #endif
 
-#define AXIS_KIF_VERSION 247 /* E047 service and driver */
+#define AXIS_KIF_VERSION 248 /* the interface, not the wire: 248 carries IPv6 (247: IPv4 only) */
 #define AXIS_KIF_PEERS 100 /* measured peer-scale boundary, independent of KIF message size */
 #define AXIS_KIF_AIPS 16
 #define AXIS_KIF_KEYS 6 /* keypairs per peer: every slot of the service's device (issue 20) */
@@ -32,10 +32,11 @@ enum { AXIS_KIF_SET_DEV = 9, AXIS_KIF_SET_PEER = 2, AXIS_KIF_ADD_KEY, AXIS_KIF_S
 /* up: kernel to service */
 enum { AXIS_KIF_EV_RAW = 1, AXIS_KIF_EV_FRAME, AXIS_KIF_EV_KEY_USED };
 
-typedef struct { /* an IPv4 or IPv6 address and port, network order */
-    axis_u16 family; /* 4 or 6; 0 = none */
-    axis_u16 port;
-    axis_u8 addr[16]; /* IPv4 in the first 4 bytes */
+typedef struct { /* a UDP endpoint, one form for both families (as axis keeps them): sockaddr_in6's fields */
+    axis_u8 addr[16]; /* IPv4 as a mapped address, ::ffff:a.b.c.d */
+    axis_u32 scope;   /* interface index of a link-local address, else 0 */
+    axis_u16 port;    /* network order; 0 = none */
+    axis_u16 pad;     /* 0: endpoints compare as bytes */
 } axis_kif_ep;
 
 typedef struct { axis_u16 port; axis_u16 pad; axis_u32 version; } axis_kif_dev;
@@ -43,7 +44,7 @@ typedef struct { axis_u16 port; axis_u16 pad; axis_u32 version; } axis_kif_dev;
 typedef struct {
     axis_u32 peer; /* slot below AXIS_KIF_PEERS */
     axis_u32 naip;
-    struct { axis_u8 addr[16]; axis_u32 cidr; axis_u16 family; axis_u16 pad; } aip[AXIS_KIF_AIPS];
+    struct { axis_u8 addr[16]; /* IPv4 in the first 4 bytes */ axis_u32 cidr; axis_u16 family; /* 4 or 6 */ axis_u16 pad; } aip[AXIS_KIF_AIPS];
     axis_kif_ep ep[2]; /* data endpoints: primary, secondary (duplicated small packets) */
 } axis_kif_peer;
 

@@ -44,8 +44,8 @@ static int data_path(const char *s) {
 }
 // Why a session runs in userspace, the only list (D016). Every reason but "configured" is a
 // kernel gap to close; leave_kernel is the only way out of the kernel path (core/tests/datapath.py).
-enum { USER_CONFIGURED, USER_V6_PREFIX, USER_PREFIX_LIMIT, USER_V6_ENDPOINT, USER_PEER_LIMIT, USER_NO_DRIVER, USER_NREASONS };
-static const char *const user_reason_name[USER_NREASONS] = {"configured", "ipv6-prefix", "prefix-limit", "ipv6-endpoint", "peer-limit", "no-driver"};
+enum { USER_CONFIGURED, USER_PREFIX_LIMIT, USER_PEER_LIMIT, USER_NO_DRIVER, USER_NREASONS };
+static const char *const user_reason_name[USER_NREASONS] = {"configured", "prefix-limit", "peer-limit", "no-driver"};
 typedef struct { uint8_t pub[32], psk[32]; int has_psk, keepalive; char eps[256], aips[512]; } peer_cfg;
 typedef struct {
     uint8_t priv[32];
@@ -75,8 +75,7 @@ static void select_path_mode(conf *cf) {
         strcpy(ips, cf->peer[i].aips);
         int n = 0;
         for (char *a = strtok_r(ips, ", ", &save); a; a = strtok_r(NULL, ", ", &save))
-            if (strchr(a, ':')) leave_kernel(cf, USER_V6_PREFIX);
-            else if (++n > AXIS_KIF_AIPS) leave_kernel(cf, USER_PREFIX_LIMIT);
+            if (++n > AXIS_KIF_AIPS) leave_kernel(cf, USER_PREFIX_LIMIT);
     }
 }
 

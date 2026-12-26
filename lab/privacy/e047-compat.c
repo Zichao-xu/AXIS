@@ -46,7 +46,14 @@ static void generate(void) {
     emit(&x,AXIS_MSG_RESET);
 }
 static unsigned events;
-static void event(int kind,uint32_t ix,uint32_t src,uint16_t port,const void *data,uint32_t len) {
+#if AXIS_KIF_VERSION == 248
+#define SOURCE const axis_kif_ep *from
+#define FROM .from={.port=1}
+#else // the historical control's drivers took an IPv4 address and a port
+#define SOURCE uint32_t src,uint16_t port
+#define FROM .src=1,.sport=1
+#endif
+static void event(int kind,uint32_t ix,SOURCE,const void *data,uint32_t len) {
     events++;
 }
 static void receive(int same) {
@@ -74,7 +81,7 @@ static void receive(int same) {
             CHECK(!axis_device_control(&b,2,busy,w,n,&ep,&out,&rc));
             CHECK(!out.len && rc==AXIS_HS_EFORMAT);
         }
-        kc_rx r={.src=1,.sport=1,.w=w,.len=n};
+        kc_rx r={FROM,.w=w,.len=n};
         kc_open(&k,0,&r,1);
         CHECK(r.verdict==KC_RX_BAD && !events);
     }
