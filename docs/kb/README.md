@@ -6,6 +6,8 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 
 ## 协议规范
 
+现行规则（协议版本、何时可离开内核、只发布源码等）在哪份文件，见[对照表](decisions/README.md#where-the-current-rule-is)。
+
 当前协议见 **[E047](../spec/axis-e047.md)** 与[测试向量](../spec/axis-e047-vectors.txt)。决策过程见 `decisions/`，规范是它们的结论。
 
 ## 目录
@@ -20,15 +22,15 @@ AXIS 的定位：一个独立、可嵌入、高性能、安全的通用连接引
 | [04-connectivity-systems.md](04-connectivity-systems.md) | Tailscale、Iroh、ZeroTier、Nebula、libp2p 的连接机制 |
 | [05-custhub-analysis.md](05-custhub-analysis.md) | CustHub 现有能力的源码分析：继承什么、重新设计什么 |
 | [06-platforms.md](06-platforms.md) | macOS / Linux / Windows / OpenWrt / 移动端的网络栈与硬件能力 |
-| [core-minimal.md](core-minimal.md) | **本阶段主文档**：对标 WireGuard 的最小安全传输核心，优势 A1–A6、关键问题 C1–C7 |
-| [decisions/](decisions/) | 负责人拍板的决定，每条一个文件（D001 起） |
+| [core-minimal.md](core-minimal.md) | 立项时的主文档（现行协议见规范）：对标 WireGuard 的最小安全传输核心，优势 A1–A6、关键问题 C1–C7 |
+| [decisions/](decisions/README.md) | 负责人拍板的决定，每条一个文件。索引标明哪些仍有效、哪些已被取代 |
 | [core-model.md](core-model.md) | 从各系统提炼的核心模型候选（身份 / 会话 / 路径 / 通道），**候选不是结论** |
 | [key-design-questions.md](key-design-questions.md) | 收敛后的六个关键设计问题 K1–K6，每个写明证据与判定实验 |
 | [source-notes/](source-notes/) | 源码与论文精读笔记 SN01–SN07（WireGuard 数据路径、Tailscale、noq、CustHub、Nebula、混合 WireGuard 形式化分析、短包 AES-GCM 的本质） |
 | [verification-log.md](verification-log.md) | 二手说法回到一手来源的核验记录 |
 | [hypotheses.md](hypotheses.md) | 待验证假设清单（每条有验证方法与状态；被推翻的留档） |
 | [open-questions.md](open-questions.md) | 尚未回答的问题与设计空间的维度（不含结论） |
-| [experiments/](experiments/) | 实验记录：环境、命令、原始输出、解读 |
+| [experiments/](experiments/README.md) | 实验记录：环境、命令、原始输出、解读。索引标明是否采用、在实验环境还是真机上做的 |
 
 ## 证据分级
 
