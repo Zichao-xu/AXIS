@@ -1,17 +1,26 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/axis-light.png">
-  <img src="docs/brand/axis-dark.png" width="128" height="128" alt="AXIS logo">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/axis-light.png">
+    <img src="docs/brand/axis-dark.png" width="112" height="112" alt="AXIS">
+  </picture>
+</p>
 
-# AXIS
+<h1 align="center">AXIS</h1>
 
-**Secure connections that stay up as machines and networks change.**
+Connect two devices over an encrypted tunnel that stays up as network paths change.
 
-AXIS is a secure connection between two devices: a small post-quantum core with an engine and kernel drivers for Linux (including OpenWrt), macOS and Windows. It works on its own, as WireGuard does. To connect many devices, find them across networks or install everything for you, use Xtrim, the product built on this core.
+**Source only** · [Build](#build) · [Platform support](#platform-support) · [Protocol](docs/spec/axis-e047.md)
 
 > **Experimental.** AXIS has not had an independent security review. Keep peers and drivers on compatible revisions.
 
-**Source only.** Build from a pinned commit or get the [Xtrim packages](https://github.com/Zichao-xu/Xtrim). [Earlier binaries through v31](https://github.com/Zichao-xu/AXIS/releases) remain available for reproducibility.
+## Build
+
+Choose a pinned commit and build the engine locally. For ready-to-install packages, device discovery and multi-device networks, use [Xtrim](https://github.com/Zichao-xu/Xtrim).
+
+```sh
+make         # Build core/build/axis
+make test    # Run the core checks
+```
 
 ## Connect two devices
 
@@ -45,13 +54,6 @@ AXIS moves traffic in the kernel where a driver is available and otherwise in us
 
 See [device test results](docs/HANDOFF.md#accepted-on-real-devices) for what has been tried on real hardware.
 
-## Build
-
-```sh
-make         # the engine: core/build/axis
-make test    # core checks
-```
-
 ## Learn more
 
 - **Design:** [principles](docs/PRINCIPLES.md), [protocol](docs/spec/axis-e047.md) and [test vectors](docs/spec/axis-e047-vectors.txt)
@@ -59,6 +61,9 @@ make test    # core checks
 - **Review:** [review guide](docs/REVIEW.md), [current status](docs/HANDOFF.md), [experiments](docs/kb/README.md)
 
 ## Third-party code
+
+<details>
+<summary>Components, upstream versions and licenses</summary>
 
 | Directory | Source | Version | License | Contents |
 |---|---|---|---|---|
@@ -68,6 +73,8 @@ make test    # core checks
 | `libaegis/` | [aegis-aead/libaegis](https://github.com/aegis-aead/libaegis) | `9cbf48a77c32184b0695e7f87389add8c862adc0` | MIT | AEGIS implementations used for comparison with AES-256-GCM, with x86 and ARM acceleration. |
 
 The AXIS core is written in C. wolfGuard is included for reference. Record the upstream version in the commit message when updating a third-party copy.
+
+</details>
 
 ## License
 
