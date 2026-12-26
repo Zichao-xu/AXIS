@@ -11,6 +11,7 @@ Updated 2026-12-26 · AXIS is source only. Binary previews through v31 are archi
 - **Wire:** E047 (wire and kernel interface 247), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
 - **Engine:** `axis` (formerly `axis-tun`). A controller gives it an interface on standard input and edits peers live over `set=1`, the same on both data paths ([interface](../platform/README.md#interface-to-a-host-application), [E056](kb/experiments/E056-live-peers.md)).
 - **Data paths:** kernel first through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace is the reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
+- **Loss repair:** outside the core. Xtrim v60 carries it as a patch, off by default ([D020](kb/decisions/D020-core-and-product.md)). It ran on the macOS and OpenWrt kernel drivers with simulated loss; natural loss, phones and the Windows kernel driver are open. A new AXIS pin in Xtrim must carry the patch forward.
 - **Size (principle 11):** within the [D014](kb/decisions/D014-size-budget.md) limits, checked by `make test`.
 
 ## Accepted on real devices
