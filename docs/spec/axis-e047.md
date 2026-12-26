@@ -191,7 +191,7 @@ Each peer has IPv4 and IPv6 prefixes. Send by longest prefix match on the inner 
 
 ## 9. Versions
 
-One wire version, no negotiation or downgrade ([D013](../kb/decisions/D013-one-wire-version.md)). Any change to a format or calculation changes the version byte and the construction string. Kernel drivers implement only DATA (§8) and pass every other message to the service; `SET_DEV` uses command 9 with interface version 247 and rejects other versions.
+One wire version, no negotiation or downgrade ([D013](../kb/decisions/D013-one-wire-version.md)). Any change to a format or calculation changes the version byte and the construction string. Kernel drivers implement only DATA (§8) and pass every other message to the service; `SET_DEV` uses command 9 with interface version 248 and rejects other versions. The interface version belongs to one build of service and driver, not to the wire: 247 carried IPv4 only.
 
 ## 10. Verification and limits
 

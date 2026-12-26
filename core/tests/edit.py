@@ -32,7 +32,7 @@ class Engine:
         # Every namespace gets its own /var/run/axis.
         self.p = sp.Popen(["ip", "netns", "exec", self.ns, "sh", "-c",
                            f"mount -t tmpfs none /var/run && exec {exe} -f -"], stdin=sp.PIPE, stderr=sp.PIPE, text=True)
-        self.p.stdin.write(f"[Interface]\nPrivateKey = {self.key}\nAddress = 10.9.0.{i + 1}/24\nListenPort = 4000\n"
+        self.p.stdin.write(f"[Interface]\nPrivateKey = {self.key}\nAddress = 10.9.0.{i + 1}/24, fd09::{i + 1}/64\nListenPort = 4000\n"
                            f"Table = off\nDataPath = {path}\n\n")
         self.p.stdin.flush()
         for line in self.p.stderr:
@@ -62,16 +62,18 @@ class Engine:
         got = int(self.ask("\n".join(("set=1",) + lines) + "\n\n").strip().split("=")[1])
         assert got == want, (lines, got, want)
 
-    def add(self, other, psk, *ips):
-        self.set(f"public_key={other.pub}", f"preshared_key={psk}", f"endpoint=192.0.2.{other.i + 1}:4000",
-                 *(f"allowed_ip={a}" for a in ips or (f"10.9.0.{other.i + 1}/32",)))
+    def add(self, other, psk):  # the third engine is reached over IPv6
+        host = f"[2001:db8::{other.i + 1}]" if 2 in (self.i, other.i) else f"192.0.2.{other.i + 1}"
+        self.set(f"public_key={other.pub}", f"preshared_key={psk}", f"endpoint={host}:4000",
+                 f"allowed_ip=10.9.0.{other.i + 1}/32", f"allowed_ip=fd09::{other.i + 1}/128")
 
     def ping(self, i, ok=True, count=3):
         if ok:  # the first packet to a new peer only starts the handshake
             sp.run(["ip", "netns", "exec", self.ns, "ping", "-c", "1", "-W", "1", f"10.9.0.{i + 1}"], stdout=sp.DEVNULL)
-        r = sp.run(["ip", "netns", "exec", self.ns, "ping", "-c", str(count), "-i", ".2", "-W", "1", f"10.9.0.{i + 1}"],
-                   capture_output=True, text=True)
-        assert (" 0% packet loss" in r.stdout) == ok if ok else r.returncode, r.stdout
+        for host in (f"10.9.0.{i + 1}", f"fd09::{i + 1}"):
+            r = sp.run(["ip", "netns", "exec", self.ns, "ping", "-c", str(count), "-i", ".1", "-W", "1", host],
+                       capture_output=True, text=True)
+            assert (" 0% packet loss" in r.stdout) == ok if ok else r.returncode, r.stdout
 
 
 def background_flow(a, b, seconds):
@@ -94,6 +96,7 @@ try:
         ip("link", "add", f"{tag}v{i}", "type", "veth", "peer", "name", "e0", "netns", n)
         ip("link", "set", f"{tag}v{i}", "master", tag, "up")
         ip("-n", n, "addr", "add", f"192.0.2.{i + 1}/24", "dev", "e0")
+        ip("-n", n, "addr", "add", f"2001:db8::{i + 1}/64", "dev", "e0", "nodad")
         ip("-n", n, "link", "set", "e0", "up")
         ip("-n", n, "link", "set", "lo", "up")
         engines.append(Engine(i))
@@ -103,7 +106,7 @@ try:
 
     pk = f"public_key={b.pub}"
     for lines in ((), ("remove=true",), (pk,), (pk, "allowed_ip=10.9.0.2/32"), (pk, "preshared_key=" + "0" * 64, "allowed_ip=10.9.0.2/32"),
-                  (pk, f"preshared_key={ab}"), (pk, f"preshared_key={ab}", "allowed_ip=10.9.0.2"), (pk, f"preshared_key={ab}", "allowed_ip=0.0.0.0/0"),
+                  (pk, f"preshared_key={ab}"), (pk, f"preshared_key={ab}", "allowed_ip=10.9.0.2"), (pk, f"preshared_key={ab}", "allowed_ip=0.0.0.0/0"), (pk, f"preshared_key={ab}", "allowed_ip=::/0"),
                   (pk, f"preshared_key={ab}", "endpoint=localhost:4000", "allowed_ip=10.9.0.2/32"),
                   (pk, f"preshared_key={ab}", "endpoint=192.0.2.2:0", "allowed_ip=10.9.0.2/32"),
                   (pk, f"preshared_key={ab}", *(f"allowed_ip=10.8.{i}.0/24" for i in range(17))),
@@ -125,11 +128,11 @@ try:
     # New prefixes keep the session: no loss under a steady ping, the handshake time unchanged.
     seen = lambda e: re.findall(r"last_handshake_time_n?sec=\d+", e.ask("get=1\n\n"))
     before = seen(a)
-    a.set(pk, "replace_allowed_ips=true", "allowed_ip=10.7.0.0/24", "allowed_ip=0.0.0.0/1")
-    a.ping(1)  # inside the half
+    a.set(pk, "replace_allowed_ips=true", "allowed_ip=10.7.0.0/24", "allowed_ip=0.0.0.0/1", "allowed_ip=8000::/1")
+    a.ping(1), a.ping(2)  # inside the halves, and c's own address stays c's
     a.set(pk, "replace_allowed_ips=true", "allowed_ip=10.7.0.0/24")
     a.ping(1, ok=False)
-    a.set(pk, "replace_allowed_ips=true", "allowed_ip=10.9.0.2/32")
+    a.set(pk, "replace_allowed_ips=true", "allowed_ip=10.9.0.2/32", "allowed_ip=fd09::2/128")
     a.ping(1)
     assert seen(a) == before, (before, seen(a))
     print("Replace: the prefix moves, the session stays")

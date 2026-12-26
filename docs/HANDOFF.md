@@ -8,7 +8,7 @@ Updated 2026-12-26 · AXIS is source only. Binary previews through v31 are archi
 ## Now
 
 - **Role:** AXIS is the core and Xtrim the product ([D020](kb/decisions/D020-core-and-product.md)). Mesh, the client, packages and the iOS adapter now live in Xtrim, which compiles a pinned AXIS revision into its one program, `xtrim`.
-- **Wire:** E047 (wire and kernel interface 247), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
+- **Wire:** E047 (wire 247, kernel interface 248), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
 - **Engine:** `axis` (formerly `axis-tun`). A controller gives it an interface on standard input and edits peers live over `set=1`, the same on both data paths ([interface](../platform/README.md#interface-to-a-host-application), [E056](kb/experiments/E056-live-peers.md)).
 - **Data paths:** kernel first through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace is the reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
 - **Loss repair:** outside the core. Xtrim v60 carries it as a patch, off by default ([D020](kb/decisions/D020-core-and-product.md)). It ran on the macOS and OpenWrt kernel drivers with simulated loss; natural loss, phones and the Windows kernel driver are open. A new AXIS pin in Xtrim must carry the patch forward.
@@ -28,7 +28,7 @@ Updated 2026-12-26 · AXIS is source only. Binary previews through v31 are archi
 1. **Former client.** v29 is the last AXIS release with the client. Xtrim publishes the client and its own feeds since `cli-v1` (2026-12-24). The old AXIS feeds stay online at v29 and are no longer updated. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
 2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
-4. **Kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)):** IPv6, limits, missing driver.
+4. **IPv6 on the kernel path ([E057](kb/experiments/E057-kernel-ipv6.md), issue 23):** passes on Linux VMs; the macOS and Windows drivers build but have carried no IPv6 on a device. Xtrim must take engine and drivers from one build and port its loss-repair patch to the new `kcore` calls. Remaining kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)): limits, missing driver.
 5. **Older drivers:** a driver before v31 holds three keys per peer, so both ends rekeying together can still lose a few packets (issue 20). The engine reads the driver's key count from `GET_PEER` and gives it no more; update the driver for the full fix.
 6. **TCP with four streams** is about 3–4% slower than before live peers on the x86-64 host, userspace. Not explained.
 7. **E054 one-sided WAN setup failure:** still unexplained.

@@ -5,7 +5,7 @@ over a kernel control socket (`org.axis.kif`), as on Linux and Windows (D011). T
 the shared kernel core, `platform/kernel/kcore.c`; this kext is the macOS I/O around it: an ifnet
 `axisN`, a UDP socket, lane workers that seal and send, a receiver that opens and delivers.
 
-Not accepted on hardware yet. IPv4 only.
+IPv4 and IPv6, inside and outside. IPv6 is not accepted on hardware yet.
 
 ## Requirements
 
