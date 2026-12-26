@@ -46,3 +46,14 @@ jobs:
         with: { version: 0.15.2 }
       - run: sudo apt-get install -y nasm >/dev/null
       - run: make -C core ${{ matrix.target }}
+
+  windows-run: # the engine's own test, on Windows
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.15.2 }
+      - run: choco install nasm unzip -y --no-progress >/dev/null
+      - run: PATH="$PATH:/usr/bin/core_perl:/c/Program Files/NASM" make -C core win-status-test
+      - run: cd core/build && ./status-x86_64.exe ./axis.exe

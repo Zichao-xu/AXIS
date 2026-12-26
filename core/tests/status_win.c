@@ -55,6 +55,12 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     WSADATA data;
     assert(!WSAStartup(MAKEWORD(2, 2), &data));
+    // A controller's endpoints are addresses, never names; Windows must take both families.
+    struct sockaddr_in6 sa, want = { .sin6_family = AF_INET6, .sin6_port = htons(4321) };
+    int literal = AI_NUMERICHOST | AI_NUMERICSERV;
+    assert(inet_pton(AF_INET6, "::ffff:192.0.2.2", &want.sin6_addr) == 1);
+    assert(!resolve("192.0.2.2:4321", &sa, literal) && sa.sin6_port == want.sin6_port && !memcmp(&sa.sin6_addr, &want.sin6_addr, 16));
+    assert(!resolve("[2001:db8::2]:4321", &sa, literal) && resolve("localhost:4321", &sa, literal) && resolve("192.0.2.2", &sa, literal));
     stop = CreateEventW(NULL, TRUE, FALSE, NULL);
     assert(status_open(&server, "status-test"));
     status_pipe duplicate = {0};
