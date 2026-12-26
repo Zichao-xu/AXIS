@@ -19,7 +19,7 @@
 // HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
 static int resolve(const char *hostport, struct sockaddr_in6 *out, int flags) {
     char host[256];
-    snprintf(host, sizeof host, "%s", hostport);
+    snprintf(host, sizeof host, "%s%s", flags && *hostport != '[' ? "::ffff:" : "", hostport); // Windows maps no IPv4 address under AI_NUMERICHOST
     char *colon = strrchr(host, ':'), *h = host;
     if (!colon) return -1;
     *colon = 0;

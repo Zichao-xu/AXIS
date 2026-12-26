@@ -26,7 +26,7 @@ Updated 2026-12-26 · AXIS is source only. Binary previews through v31 are archi
 ## Open, in order
 
 1. **Former client.** v29 is the last AXIS release with the client. Xtrim publishes the client and its own feeds since `cli-v1` (2026-12-24). The old AXIS feeds stay online at v29 and are no longer updated. The open WinGet submission still offers the v27 client as AXIS; withdrawing it is the owner's call.
-2. **Windows:** live peers on a device, both data paths; ARM64 hardware.
+2. **Windows:** engines from 2026-12-24 until this fix refused every live peer with an IPv4 endpoint; Xtrim v62 carries that. Fixed and checked on an x86-64 device in userspace. Open: live peers on the kernel path; ARM64 hardware.
 3. **OpenWrt and the macOS kernel path:** live peers on devices.
 4. **IPv6 on the kernel path ([E057](kb/experiments/E057-kernel-ipv6.md), issue 23):** passes on Linux (ARM64 VM, x86-64 in CI) and on one Windows x86-64 device. The macOS kext builds but has carried no IPv6: loading it needs a restart of the Mac. OpenWrt is untested. Xtrim must take engine and drivers from one build and port its loss-repair patch to the new `kcore` calls. Remaining kernel gaps ([D016](kb/decisions/D016-no-silent-userspace.md)): limits, missing driver.
 5. **Older drivers:** a driver before v31 holds three keys per peer, so both ends rekeying together can still lose a few packets (issue 20). The engine reads the driver's key count from `GET_PEER` and gives it no more; update the driver for the full fix.

@@ -46,3 +46,16 @@ jobs:
         with: { version: 0.15.2 }
       - run: sudo apt-get install -y nasm >/dev/null
       - run: make -C core ${{ matrix.target }}
+      - run: make -C core win-status-test
+        if: matrix.target == 'win'
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'win'
+        with: { name: windows-status, path: "core/build/axis.exe\ncore/build/status-x86_64.exe" }
+
+  windows-run:
+    needs: windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows-status }
+      - run: .\status-x86_64.exe .\axis.exe
