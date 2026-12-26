@@ -35,7 +35,7 @@ def selected(trigger, path, tag=False, branch="feature"):
 drivers = {"windows-driver", "linux-kmod", "macos-kext"}
 cases = {
     "README.md": set(),
-    "core/tools/axis.c": {"engine"},
+    "core/tools/axis.c": {"engine", "linux-kmod"}, # the driver tests run the engine
     "core/src/handshake.c": {"engine", "x86-tiers"},
     "core/src/dataplane.c": drivers | {"engine", "x86-tiers"},
     "platform/kernel/kcore.c": drivers | {"engine"},

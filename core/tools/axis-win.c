@@ -79,15 +79,15 @@ static int find_adapter(NET_LUID *luid) {
     return found;
 }
 
-static int prefix_of(const char *s, SOCKADDR_INET *ip, UINT8 *len) { // a.b.c.d[/n] (IPv4 in this phase)
+static int prefix_of(const char *s, SOCKADDR_INET *ip, UINT8 *len) { // an address of either family, with or without /n
     char b[64];
     snprintf(b, sizeof b, "%s", s);
     char *sl = strchr(b, '/');
-    int n = 32;
+    int v6 = !!strchr(b, ':'), max = v6 ? 128 : 32, n = max;
     if (sl) *sl = 0, n = atoi(sl + 1);
     memset(ip, 0, sizeof *ip);
-    ip->si_family = AF_INET;
-    if (n < 0 || n > 32 || inet_pton(AF_INET, b, &ip->Ipv4.sin_addr) != 1) return -1;
+    ip->si_family = v6 ? AF_INET6 : AF_INET;
+    if (n < 0 || n > max || inet_pton(ip->si_family, b, v6 ? (void *)&ip->Ipv6.sin6_addr : &ip->Ipv4.sin_addr) != 1) return -1;
     *len = (UINT8)n;
     return 0;
 }
@@ -96,8 +96,8 @@ static void net_up(conf *cf) {
     for (int i = 0; i < cf->naddr && g_naddr < 8; i++) {
         MIB_UNICASTIPADDRESS_ROW *r = &g_addr[g_naddr];
         InitializeUnicastIpAddressEntry(r);
-        r->InterfaceLuid = g_luid;
-        if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis: Address %s: IPv4 only so far\n", cf->addr[i]); continue; }
+        r->InterfaceLuid = g_luid, r->DadState = IpDadStatePreferred; // nobody else on the link
+        if (prefix_of(cf->addr[i], &r->Address, &r->OnLinkPrefixLength)) { fprintf(stderr, "axis: bad Address %s\n", cf->addr[i]); continue; }
         DWORD e = CreateUnicastIpAddressEntry(r);
         if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis: address %s: error %lu\n", cf->addr[i], e);
         else g_naddr++;
@@ -112,7 +112,7 @@ static void net_up(conf *cf) {
             r->InterfaceLuid = g_luid;
             if (prefix_of(t, &r->DestinationPrefix.Prefix, &r->DestinationPrefix.PrefixLength)) continue;
             if (!r->DestinationPrefix.PrefixLength) continue; // never the default route (as on Linux)
-            r->NextHop.si_family = AF_INET, r->Metric = 0, r->Protocol = MIB_IPPROTO_NETMGMT;
+            r->NextHop.si_family = r->DestinationPrefix.Prefix.si_family, r->Metric = 0, r->Protocol = MIB_IPPROTO_NETMGMT;
             DWORD e = CreateIpForwardEntry2(r);
             if (e && e != ERROR_OBJECT_ALREADY_EXISTS) fprintf(stderr, "axis: route %s: error %lu\n", t, e);
             else g_nroute++;

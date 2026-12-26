@@ -10,6 +10,7 @@ d=$(mktemp -d)
 pids=() failed=0
 stop() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; pids=(); }
 cleanup() {
+    [[ $? = 0 ]] || tail -n 20 "$d"/e?.log
     set +e
     stop
     for i in 1 2 3; do ip netns del n$i; done 2>/dev/null
@@ -17,6 +18,8 @@ cleanup() {
     rm -rf "$d"
 }
 trap cleanup EXIT
+echo "ipv6.sh starts" >/dev/kmsg
+# Not for background jobs: $! would be the shell around the program.
 n() { local i=$1; shift; ip netns exec "n$i" "$@"; }
 ok() { local what=$1; shift; if "$@" >"$d/out" 2>&1; then echo "ok   $what"; else echo "FAIL $what"; tail -5 "$d/out"; failed=1; fi; }
 mkdir -p /run/axis
@@ -52,7 +55,7 @@ start() { # DATAPATH-1 DATAPATH-2 ENDPOINTS-1 ENDPOINTS-2: where 1 finds 2, and 
         mapfile -t k < <("$X" pq-import "$d/n$i" "$d/n$((3-i)).pub" "$d/link")
         { cat "$d/n$i"; printf 'Address = 10.77.0.%s/32, fd77::%s/128\nListenPort = 51000\n[Peer]\nPublicKey = %s\nPQPeer = %s%s\nEndpoint = %s\nAllowedIPs = %s\n' \
             $i $i "${k[0]}" "${k[1]}" "${k[2]}" "${ep[i]}" "${inner[3-i]}"; } >"$d/axis$i.conf"
-        n $i sh -c 'mount -t tmpfs tmpfs /run/axis && exec "$@"' sh "$X" -M "${path[i]}" -f "$d/axis$i.conf" >"$d/e$i.log" 2>&1 &
+        ip netns exec n$i sh -c 'mount -t tmpfs tmpfs /run/axis && exec "$@"' sh "$X" -M "${path[i]}" -f "$d/axis$i.conf" >"$d/e$i.log" 2>&1 &
         pids+=($!)
     done
     sleep 1
@@ -117,7 +120,7 @@ while True:
 [[ $PART = pairs ]] || for a in kernel userspace; do
     echo "== $a: one session across IPv4 -> IPv6 -> IPv4 outside"
     start $a $a "192.0.2.2:51000, [2001:db8::2]:51000" "192.0.2.1:51000, [2001:db8::1]:51000"
-    n 3 python3 -c "$echo_all" & pids+=($!)
+    ip netns exec n3 python3 -c "$echo_all" & pids+=($!)
     sleep 6 # past REKEY_TIMEOUT: a side that started first has finished its second attempt
     n 1 python3 -c "$flow" 12 >"$d/flow" & f=$!
     octets() { n 1 awk '/^Ip6OutOctets/ {print $2}' /proc/net/snmp6; }
@@ -138,6 +141,6 @@ while True:
     grep -v 'data path' "$d"/e?.log || true
     stop
 done
-dmesg | tail -200 | grep -E 'BUG|WARNING|Oops|Call Trace' && failed=1
+dmesg | sed '1,/ipv6.sh starts/d' | grep -E 'BUG|WARNING|Oops|Call Trace' && failed=1
 [[ $failed = 0 ]] && echo "ipv6: all passed"
 exit $failed
