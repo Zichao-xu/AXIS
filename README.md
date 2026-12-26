@@ -9,7 +9,9 @@
 
 AXIS is a secure connection between two devices: a small post-quantum core with an engine and kernel drivers for Linux (including OpenWrt), macOS and Windows. It works on its own, as WireGuard does. To connect many devices, find them across networks or install everything for you, use Xtrim, the product built on this core.
 
-> **Experimental.** Every release is a preview, and AXIS has not had an independent security review. Keep all devices on the same version.
+> **Experimental.** AXIS has not had an independent security review. Keep peers and drivers on compatible revisions.
+
+**Source only.** Build from a pinned commit or get the [Xtrim packages](https://github.com/Zichao-xu/Xtrim). [Earlier binaries through v31](https://github.com/Zichao-xu/AXIS/releases) remain available for reproducibility.
 
 ## Connect two devices
 

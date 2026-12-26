@@ -3,7 +3,7 @@
 name: gate
 on:
   workflow_run:
-    workflows: ["Documentation and size", "linux-kmod", "macos-kext", "windows-driver", "x86-tiers"]
+    workflows: ["Documentation and size", "engine", "linux-kmod", "macos-kext", "windows-driver", "x86-tiers"]
     types: [requested, completed]
 permissions:
   actions: read

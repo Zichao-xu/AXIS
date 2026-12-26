@@ -4,7 +4,8 @@ Status: accepted by the owner (2026-12-23 and 2026-12-24), amended 2026-12-25: o
 
 ## Decision
 
-- **Roles.** AXIS is to Xtrim what WireGuard is to Tailscale. AXIS holds the protocol, the engine and the kernel and userspace data paths. Xtrim holds everything a person or a network needs around it: Mesh, the terminal client, apps, installation of services and drivers, packages and updates. Xtrim compiles the newest AXIS release into its one program, `xtrim`, and updates it as a whole (owner, 2026-12-25).
+- **Roles.** AXIS is to Xtrim what WireGuard is to Tailscale. AXIS holds the protocol, the engine and the kernel and userspace data paths. Xtrim holds everything a person or a network needs around it: Mesh, the terminal client, apps, installation of services and drivers, packages and updates. Xtrim compiles a pinned AXIS commit into its one program, `xtrim`, and updates it as a whole.
+- **Source distribution (owner, 2026-12-26).** AXIS builds and tests source in CI. Preserve existing releases, assets and tags through v31. Xtrim builds the Windows drivers and the optional Mac extension for Pro from the same commit as its engine. Neither product needs an AXIS release.
 - **Names.** The `axis` client program becomes `xtrim`. The engine `axis-tun` is now `axis`; older records use its former name. The current Mac app becomes Xtrim Pro and receives serious fixes only.
 - **One live interface.** A controller adds, replaces and removes peers through `set=1` on the status socket, as WireGuard's userspace interface does, with the same behavior on both data paths. The engine has no Mesh build flag. The controller is an ordinary client. Mesh runs the engine as a process of its own, `xtrim axis`, from the same file.
 - **One program.** Client, Mesh and engine share one file and one copy of the core. Every app on a computer uses the installed `xtrim`; none carries its own. The Linux archive limit stays at 500 kB (`mesh/package.sh`).

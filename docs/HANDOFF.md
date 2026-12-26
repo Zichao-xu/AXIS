@@ -3,11 +3,11 @@
 Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/), history to git.
 
-Updated 2026-12-26 · the split is on `main` in both repositories. `core/tests/hybrid.sh` passes with the engine on a Linux VM.
+Updated 2026-12-26 · AXIS is source only. v31 was the final binary preview. `core/tests/hybrid.sh` passes with the engine on a Linux VM.
 
 ## Now
 
-- **Role:** AXIS is the core and Xtrim the product ([D020](kb/decisions/D020-core-and-product.md)). Mesh, the client, packages and the iOS adapter now live in Xtrim, which compiles the newest AXIS release into its one program, `xtrim`.
+- **Role:** AXIS is the core and Xtrim the product ([D020](kb/decisions/D020-core-and-product.md)). Mesh, the client, packages and the iOS adapter now live in Xtrim, which compiles a pinned AXIS revision into its one program, `xtrim`.
 - **Wire:** E047 (wire and kernel interface 247), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
 - **Engine:** `axis` (formerly `axis-tun`). A controller gives it an interface on standard input and edits peers live over `set=1`, the same on both data paths ([interface](../platform/README.md#interface-to-a-host-application), [E056](kb/experiments/E056-live-peers.md)).
 - **Data paths:** kernel first through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace is the reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
@@ -35,4 +35,4 @@ Updated 2026-12-26 · the split is on `main` in both repositories. `core/tests/h
 
 ## Merging and releases
 
-`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. Merging code to `main` publishes the next preview: the engine and drivers only.
+`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. CI builds the engine and drivers without publishing them. Source tags are optional. Preserve historical tags and release assets.
