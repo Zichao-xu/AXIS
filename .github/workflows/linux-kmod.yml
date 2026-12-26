@@ -1,4 +1,5 @@
-# Builds the AXIS Linux kernel module (D009, experimental) for x86-64 against the runner's kernel.
+# Builds the AXIS Linux kernel module (D009, experimental) for x86-64 against the runner's kernel, loads it
+# there and passes real traffic: the runner is a disposable machine.
 name: linux-kmod
 on:
   push:
@@ -7,6 +8,8 @@ on:
       - 'core/src/dataplane.c'
       - 'core/include/**'
       - 'platform/linux/kmod/**'
+      - 'core/tools/**'
+      - 'core/tests/edit.py'
       - 'core/src/aead_*.c'
       - 'core/arch/x86_64/**'
       - 'core/arch/aarch64/**'
@@ -17,8 +20,12 @@ concurrency:
   group: linux-kmod-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 jobs:
-  build-x86-64:
+  x86-64:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [pairs, moves, others]
     steps:
       - uses: actions/checkout@v4
       - name: Kernel headers
@@ -27,3 +34,17 @@ jobs:
         run: make -C platform/linux/kmod 2>&1 | tee build.log; test -f platform/linux/kmod/build/axis.ko
       - name: No warnings from our code
         run: "! grep -E '(main|nl|kcore|dataplane|aead_x86_64)\\.c:[0-9]+:[0-9]+: (warning|error)' build.log"
+      - name: Engine
+        run: make -C core build/axis >/dev/null
+      - name: Traffic through the loaded module (${{ matrix.test }})
+        run: |
+          sudo apt-get install -y -qq iperf3
+          x=core/build/axis ko=platform/linux/kmod/build/axis.ko t=platform/linux/kmod/test
+          if [ ${{ matrix.test }} != others ]; then
+            sudo bash $t/ipv6.sh $x $ko ${{ matrix.test }}
+          else
+            for s in core/tests/hybrid.sh $t/duplicate.sh $t/midfail.sh; do sudo bash $s $x $ko; done
+            sudo mkdir -p /run/axis; sudo modprobe -a udp_tunnel ip6_udp_tunnel; sudo insmod $ko
+            sudo AXIS_PATH=kernel python3 core/tests/edit.py $x
+          fi
+          sudo dmesg | grep -E 'BUG:|WARNING:|Oops|Call Trace' && exit 1 || true
