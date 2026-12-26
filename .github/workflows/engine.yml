@@ -55,5 +55,5 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with: { version: 0.15.2 }
       - run: choco install nasm -y --no-progress >/dev/null
-      - run: PATH="$PATH:/c/Program Files/NASM" make -C core win-status-test
+      - run: PATH="$PATH:/usr/bin/core_perl:/c/Program Files/NASM" make -C core win-status-test
       - run: cd core/build && ./status-x86_64.exe ./axis.exe
