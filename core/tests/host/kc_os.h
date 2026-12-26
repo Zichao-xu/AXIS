@@ -15,8 +15,8 @@ static void kc_os_aip_sync(kc *k) {}
 static void kc_os_retire(kc *k,kc_kp *kp) { if (kp) kc_kp_free(kp); }
 static void kc_os_ep_changed(kc *k,int i) {}
 static int kc_os_bind(kc *k,uint16_t port) { abort(); }
-static int kc_os_send(kc *k,uint32_t a,uint16_t port,const void *p,uint32_t n) { abort(); }
-static void (*test_event)(int, uint32_t, uint32_t, uint16_t, const void *, uint32_t);
-static void kc_os_event(kc *k,int kind,uint32_t ix,uint32_t src,uint16_t port,const void *p,uint32_t len) {
-    if (test_event) test_event(kind,ix,src,port,p,len);
+static int kc_os_send(kc *k,const axis_kif_ep *to,const void *p,uint32_t n) { abort(); }
+static void (*test_event)(int, uint32_t, const axis_kif_ep *, const void *, uint32_t);
+static void kc_os_event(kc *k,int kind,uint32_t ix,const axis_kif_ep *from,const void *p,uint32_t len) {
+    if (test_event) test_event(kind,ix,from,p,len);
 }

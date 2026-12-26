@@ -19,48 +19,47 @@ static uint64_t now_ns(void) {
 }
 
 // ---- events and the service's datagrams ----
-void ax_event(ax_dev *d, uint32_t kind, uint32_t lidx, uint32_t src, uint16_t sport, const void *data, uint32_t len) {
+void ax_event(ax_dev *d, uint32_t kind, uint32_t lidx, const axis_kif_ep *from, const void *data, uint32_t len) {
     axis_kif_event e;
     if (len > AXIS_KIF_DATA_MAX) return;
     bzero(&e, offsetof(axis_kif_event, data));
     e.kind = kind, e.local_index = lidx, e.len = len;
-    e.from.family = 4, e.from.port = sport;
-    memcpy(e.from.addr, &src, 4);
+    e.from = *from;
     if (len) memcpy(e.data, data, len);
     ctl_enqueuedata(d->ref, d->unit, &e, offsetof(axis_kif_event, data) + len, CTL_DATA_EOR); // dropped when full
 }
 
-static int send_to(ax_dev *d, uint32_t addr, uint16_t port, void *data, size_t len) {
-    struct sockaddr_in to = { .sin_len = sizeof to, .sin_family = AF_INET, .sin_port = port };
+static int send_to(ax_dev *d, const axis_kif_ep *ep, void *data, size_t len) {
+    struct sockaddr_in6 to = { .sin6_len = sizeof to, .sin6_family = AF_INET6, .sin6_port = ep->port, .sin6_scope_id = ep->scope };
     struct iovec iov = { .iov_base = data, .iov_len = len };
     struct msghdr msg = { .msg_name = &to, .msg_namelen = sizeof to, .msg_iov = &iov, .msg_iovlen = 1 };
     size_t sent = 0;
-    to.sin_addr.s_addr = addr;
+    memcpy(&to.sin6_addr, ep->addr, 16);
     return d->so ? sock_send(d->so, &msg, 0, &sent) : ENOTCONN;
 }
 
-int ax_send(ax_dev *d, uint32_t addr, uint16_t port, const void *data, uint32_t len) {
-    return send_to(d, addr, port, (void *)(uintptr_t)data, len);
+int ax_send(ax_dev *d, const axis_kif_ep *to, const void *data, uint32_t len) {
+    return send_to(d, to, (void *)(uintptr_t)data, len);
 }
 
 // ---- send ----
 static errno_t ax_output(ifnet_t ifp, mbuf_t m) {
     ax_dev *d = ifnet_softc(ifp);
     size_t len = mbuf_pkthdr_len(m);
-    uint8_t ip[24];
-    uint32_t af = AF_INET, dst;
+    uint8_t ip[44]; // the addresses and the ports of either family
+    uint32_t af, n = len < sizeof ip ? (uint32_t)len : (uint32_t)sizeof ip;
     ax_txq *q;
     int pi = -1, ok = 0;
+    if (!n || mbuf_copydata(m, 0, n, ip)) goto drop;
+    af = ip[0] >> 4 == 6 ? AF_INET6 : AF_INET;
     bpf_tap_out(ifp, DLT_NULL, m, &af, 4);
-    if (d->dying || len < 20 || len + AXIS_OVERHEAD > AX_BUF || mbuf_copydata(m, 0, 20, ip) || ip[0] >> 4 != 4) goto drop;
-    if (len >= 24) mbuf_copydata(m, 0, 24, ip);
-    memcpy(&dst, ip + 16, 4);
+    if (d->dying || len + AXIS_OVERHEAD > AX_BUF) goto drop;
     lck_rw_lock_shared(d->rw);
-    pi = kc_peer_of(&d->k, dst);
+    pi = kc_peer_of(&d->k, ip, n);
     ok = pi >= 0 && kc_peer_ready(&d->k, pi); // no key yet: the service starts a handshake
     lck_rw_unlock_shared(d->rw);
     if (!ok) goto drop;
-    q = &d->txq[kc_flow_lane(ip, len < 24 ? 20 : 24)];
+    q = &d->txq[kc_flow_lane(ip, n)];
     lck_mtx_lock(q->mu);
     if (q->head - q->tail < AX_TXQ) {
         q->m[q->head % AX_TXQ] = m, q->peer[q->head % AX_TXQ] = (uint8_t)pi, q->head++;
@@ -97,15 +96,14 @@ static void lane_worker(void *arg, wait_result_t wr) {
         }
         lck_mtx_unlock(q->mu);
         for (i = 0; i < n; i = j) { // runs of one peer: one key and one destination per seal call
-            uint32_t addr = 0;
-            uint16_t port = 0;
+            axis_kif_ep to;
             size_t sealed, bytes = 0, k, errs = 0;
             for (j = i + 1; j < n && peer[j] == peer[i]; j++) {}
             lck_rw_lock_shared(d->rw);
-            sealed = kc_seal(&d->k, q->lane, peer[i], q->lane, b + i, j - i, &addr, &port);
+            sealed = kc_seal(&d->k, q->lane, peer[i], q->lane, b + i, j - i, &to);
             lck_rw_unlock_shared(d->rw);
             for (k = 0; k < sealed; k++) {
-                if (send_to(d, addr, port, b[i + k].data, b[i + k].len)) errs++;
+                if (send_to(d, &to, b[i + k].data, b[i + k].len)) errs++;
                 else bytes += b[i + k].len;
             }
             ifnet_stat_increment_out(d->ifp, (uint32_t)(sealed - errs), (uint32_t)bytes, (uint32_t)(j - i - sealed + errs));
@@ -122,7 +120,7 @@ static void lane_worker(void *arg, wait_result_t wr) {
 static void deliver(ax_dev *d, void **w, size_t n) {
     for (size_t i = 0; i < n; i++) {
         uint8_t *ip = (uint8_t *)w[i] + AXIS_HDR_LEN;
-        uint32_t pl = (uint32_t)ip[2] << 8 | ip[3], af = htonl(AF_INET);
+        uint32_t pl = kc_ip_len(ip, AX_BUF), af = htonl(ip[0] >> 4 == 6 ? AF_INET6 : AF_INET); // kc_open checked it
         struct ifnet_stat_increment_param st = { .packets_in = 1, .bytes_in = pl };
         mbuf_t m = NULL;
         if (mbuf_allocpacket(MBUF_WAITOK, 4 + pl, &(unsigned int){1}, &m) || mbuf_copyback(m, 0, 4, &af, MBUF_WAITOK) ||
@@ -157,7 +155,7 @@ static void receiver(void *arg, wait_result_t wr) {
     while (!d->dying) {
         size_t n = 0, held = 0;
         while (n < AX_BATCH && d->so) {
-            struct sockaddr_in from;
+            struct sockaddr_in6 from;
             struct msghdr msg = { .msg_name = &from, .msg_namelen = sizeof from };
             mbuf_t m = NULL;
             size_t len = AX_BUF;
@@ -165,9 +163,10 @@ static void receiver(void *arg, wait_result_t wr) {
             if (sock_receivembuf(d->so, &msg, &m, MSG_DONTWAIT, &len) || !m) break;
             len = mbuf_pkthdr_len(m);
             w = len && len <= AX_BUF ? IOMalloc(AX_BUF) : NULL;
-            if (w && !mbuf_copydata(m, 0, len, w))
-                r[n++] = (kc_rx){ .w = w, .len = (uint32_t)len, .src = from.sin_addr.s_addr, .sport = from.sin_port };
-            else if (w) IOFree(w, AX_BUF);
+            if (w && !mbuf_copydata(m, 0, len, w)) {
+                r[n] = (kc_rx){ .w = w, .len = (uint32_t)len, .from = { .port = from.sin6_port, .scope = from.sin6_scope_id } };
+                memcpy(r[n++].from.addr, &from.sin6_addr, 16);
+            } else if (w) IOFree(w, AX_BUF);
             mbuf_freem(m);
         }
         if (n) {
@@ -210,12 +209,13 @@ static void receiver(void *arg, wait_result_t wr) {
 }
 
 int ax_bind(ax_dev *d, uint16_t port) {
-    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port) };
-    int rcv = 4 << 20, err;
+    struct sockaddr_in6 a = { .sin6_len = sizeof a, .sin6_family = AF_INET6, .sin6_port = htons(port) }; // [::], IPv4 too
+    int rcv = 4 << 20, off = 0, err;
     thread_t t;
     socket_t so = NULL;
     if (d->so) return d->port == port ? 0 : EBUSY; // one socket per connection
-    err = sock_socket(PF_INET, SOCK_DGRAM, IPPROTO_UDP, ax_upcall, d, &so);
+    err = sock_socket(PF_INET6, SOCK_DGRAM, IPPROTO_UDP, ax_upcall, d, &so);
+    if (!err) err = sock_setsockopt(so, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);
     if (!err) sock_setsockopt(so, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof rcv);
     if (!err) err = sock_bind(so, (struct sockaddr *)&a);
     if (err) {
@@ -247,7 +247,7 @@ static errno_t ax_demux(ifnet_t ifp, mbuf_t m, char *frame, protocol_family_t *p
 }
 static errno_t ax_add_proto(ifnet_t ifp, protocol_family_t pf, const struct ifnet_demux_desc *dd, uint32_t n) {
     (void)ifp, (void)dd, (void)n;
-    return pf == PF_INET ? 0 : EPROTONOSUPPORT; // IPv4 in this phase
+    return pf == PF_INET || pf == PF_INET6 ? 0 : EPROTONOSUPPORT;
 }
 static errno_t ax_del_proto(ifnet_t ifp, protocol_family_t pf) { (void)ifp, (void)pf; return 0; }
 static errno_t ax_ioctl(ifnet_t ifp, unsigned long cmd, void *data) {
@@ -281,6 +281,14 @@ static errno_t ax_plumb(ifnet_t ifp, protocol_family_t pf) {
     return ifnet_attach_protocol(ifp, pf, &p);
 }
 static void ax_unplumb(ifnet_t ifp, protocol_family_t pf) { ifnet_detach_protocol(ifp, pf); }
+static errno_t plumbers(int on) { // for both families, or for neither
+    errno_t err = on ? proto_register_plumber(PF_INET, IFNET_FAMILY_TUN, ax_plumb, ax_unplumb) : 0;
+    if (err) return err;
+    if (on && !(err = proto_register_plumber(PF_INET6, IFNET_FAMILY_TUN, ax_plumb, ax_unplumb))) return 0;
+    if (!on) proto_unregister_plumber(PF_INET6, IFNET_FAMILY_TUN);
+    proto_unregister_plumber(PF_INET, IFNET_FAMILY_TUN);
+    return err;
+}
 
 // ---- a connection: one device ----
 static void dev_free(ax_dev *d) {
@@ -412,14 +420,14 @@ kern_return_t axis_start(kmod_info_t *ki, void *data) {
         return KERN_FAILURE;
     }
     ax_grp = lck_grp_alloc_init("axis", LCK_GRP_ATTR_NULL);
-    if (proto_register_plumber(PF_INET, IFNET_FAMILY_TUN, ax_plumb, ax_unplumb)) {
-        printf("axis: IPv4 plumber for tunnel interfaces is taken\n");
+    if (plumbers(1)) {
+        printf("axis: a plumber for tunnel interfaces is taken\n");
         lck_grp_free(ax_grp);
         return KERN_FAILURE;
     }
     strlcpy(r.ctl_name, AXIS_KIF_KCTL, sizeof r.ctl_name);
     if (ctl_register(&r, &ax_ctl)) {
-        proto_unregister_plumber(PF_INET, IFNET_FAMILY_TUN);
+        plumbers(0);
         lck_grp_free(ax_grp);
         return KERN_FAILURE;
     }
@@ -430,7 +438,7 @@ kern_return_t axis_start(kmod_info_t *ki, void *data) {
 kern_return_t axis_stop(kmod_info_t *ki, void *data) {
     (void)ki, (void)data;
     if (ctl_deregister(ax_ctl)) return KERN_FAILURE; // a service is connected
-    proto_unregister_plumber(PF_INET, IFNET_FAMILY_TUN);
+    plumbers(0);
     lck_grp_free(ax_grp);
     return KERN_SUCCESS;
 }

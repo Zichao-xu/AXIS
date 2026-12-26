@@ -31,7 +31,7 @@ struct axis_rxl {
 
 struct axis_kdev {
     kc k;                 // the shared kernel core (platform/kernel/kcore.c): peers, keys, seal / open
-    struct dst_cache dst[KC_PEERS]; // per peer: the route to its endpoint
+    struct dst_cache dst[KC_PEERS][2]; // per peer: the route to its endpoint, IPv4 and IPv6 apart
     struct axis_rxl *rxl; // AXIS_LANES
     u32 listener;         // generic netlink port of the service (0: events dropped)
     struct net_device *dev;
@@ -53,6 +53,6 @@ struct axis_kdev {
 struct axis_kdev *axis_kdev_get(struct net *net, int ifindex);
 int axis_kdev_bind(struct axis_kdev *ad, u16 port);
 int axis_nl_init(void);
-void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, __be32 src, __be16 sport, const void *data, u32 len);
-int axis_kdev_send(struct axis_kdev *ad, __be32 daddr, __be16 dport, const void *data, u32 len);
+void axis_nl_event(struct axis_kdev *ad, u32 kind, u32 lidx, const axis_kif_ep *from, const void *data, u32 len);
+int axis_kdev_send(struct axis_kdev *ad, const axis_kif_ep *to, const void *data, u32 len);
 void axis_nl_exit(void);

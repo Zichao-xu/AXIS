@@ -54,6 +54,6 @@ struct ax_dev {
     void *rout[AX_BATCH + AXIS_RESEQ_WINDOW];
 };
 
-void ax_event(ax_dev *d, uint32_t kind, uint32_t lidx, uint32_t src, uint16_t sport, const void *data, uint32_t len);
+void ax_event(ax_dev *d, uint32_t kind, uint32_t lidx, const axis_kif_ep *from, const void *data, uint32_t len);
 int ax_bind(ax_dev *d, uint16_t port);                                            // 0 or errno
-int ax_send(ax_dev *d, uint32_t addr, uint16_t port, const void *data, uint32_t len); // 0 or errno
+int ax_send(ax_dev *d, const axis_kif_ep *to, const void *data, uint32_t len);   // 0 or errno

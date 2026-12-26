@@ -39,8 +39,8 @@ static VOID IndicateLink(AXIS_ADAPTER *A, NDIS_MEDIA_CONNECT_STATE State)
 }
 
 // Offload configuration: receive checksum (opened packets are authenticated end to end, so the
-// stack need not verify their checksums again, as wireguard-nt) and RSC for IPv4 while TCP/IP
-// keeps it enabled. Revision ladder as wireguard-nt's.
+// stack need not verify their checksums again, as wireguard-nt) and RSC while TCP/IP keeps it
+// enabled. Revision ladder as wireguard-nt's.
 static VOID BuildOffload(NDIS_OFFLOAD *O, BOOLEAN Rsc)
 {
     ULONG V = NdisVersion;
@@ -60,7 +60,7 @@ static VOID BuildOffload(NDIS_OFFLOAD *O, BOOLEAN Rsc)
     O->Checksum.IPv4Receive.TcpChecksum = O->Checksum.IPv4Receive.UdpChecksum = O->Checksum.IPv4Receive.IpChecksum = NDIS_OFFLOAD_SUPPORTED;
     O->Checksum.IPv6Receive.IpExtensionHeadersSupported = O->Checksum.IPv6Receive.TcpOptionsSupported = NDIS_OFFLOAD_SUPPORTED;
     O->Checksum.IPv6Receive.TcpChecksum = O->Checksum.IPv6Receive.UdpChecksum = NDIS_OFFLOAD_SUPPORTED;
-    O->Rsc.IPv4.Enabled = Rsc; // coalesced TCP indications (data.c)
+    O->Rsc.IPv4.Enabled = O->Rsc.IPv6.Enabled = Rsc; // coalesced TCP indications (data.c)
 }
 
 static NDIS_STATUS SetOffload(NDIS_HANDLE H)
@@ -91,10 +91,12 @@ static NDIS_STATUS SetOffloadParameters(AXIS_ADAPTER *A, NDIS_OID_REQUEST *R)
     NDIS_OFFLOAD_PARAMETERS *P = R->DATA.SET_INFORMATION.InformationBuffer;
     R->DATA.SET_INFORMATION.BytesRead = R->DATA.SET_INFORMATION.InformationBufferLength;
     if (P->Header.Revision < NDIS_OFFLOAD_PARAMETERS_REVISION_3 ||
-        R->DATA.SET_INFORMATION.InformationBufferLength < NDIS_SIZEOF_OFFLOAD_PARAMETERS_REVISION_3 ||
-        P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_NO_CHANGE)
+        R->DATA.SET_INFORMATION.InformationBufferLength < NDIS_SIZEOF_OFFLOAD_PARAMETERS_REVISION_3)
         return NDIS_STATUS_SUCCESS;
-    WriteNoFence(&A->RscOn, P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_RSC_ENABLED);
+    if (P->RscIPv4 != NDIS_OFFLOAD_PARAMETERS_NO_CHANGE)
+        WriteNoFence(&A->RscOn[0], P->RscIPv4 == NDIS_OFFLOAD_PARAMETERS_RSC_ENABLED);
+    if (P->RscIPv6 != NDIS_OFFLOAD_PARAMETERS_NO_CHANGE)
+        WriteNoFence(&A->RscOn[1], P->RscIPv6 == NDIS_OFFLOAD_PARAMETERS_RSC_ENABLED);
     return NDIS_STATUS_SUCCESS;
 }
 
@@ -109,7 +111,7 @@ static NDIS_STATUS InitializeEx(NDIS_HANDLE MiniportAdapterHandle, NDIS_HANDLE M
     if (!A)
         return NDIS_STATUS_RESOURCES;
     A->MiniportAdapterHandle = MiniportAdapterHandle;
-    A->RscOn = TRUE; // the default offload configuration enables it
+    A->RscOn[0] = A->RscOn[1] = TRUE; // the default offload configuration enables it
     AxisRxQueuesInit(A);
     AxisEventsInit(A);
     NET_BUFFER_LIST_POOL_PARAMETERS Pool = { .Header = { .Type = NDIS_OBJECT_TYPE_DEFAULT,

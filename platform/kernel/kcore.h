@@ -14,12 +14,12 @@
  *   kc_wtok kc_os_wlock(kc *), kc_os_wunlock(kc *, kc_wtok)   the writers' side of the table
  *   void kc_os_aip_sync(kc *)                   readers that saw the old allowed IPs are done
  *   void kc_os_retire(kc *, kc_kp *)            kc_kp_free once no reader can hold it
- *   void kc_os_event(kc *, kind, lidx, src, sport, data, len)   an event for the service
+ *   void kc_os_event(kc *, kind, lidx, const axis_kif_ep *from, data, len)   an event for the service
  *   void kc_os_ep_changed(kc *, int peer)       a peer's data endpoint changed
  *   int kc_os_bind(kc *, uint16_t port)         listen on a UDP port (host order); 0 or -errno
- *   int kc_os_send(kc *, addr, port, data, len) a datagram from the listening port; 0 or -errno
+ *   int kc_os_send(kc *, const axis_kif_ep *to, data, len)   a datagram from the listening port; 0 or -errno
  * Readers (kc_peer_of, kc_seal, kc_open) run in the platform's read section: RCU on Linux, the
- * adapter lock held shared on Windows and macOS. Addresses and ports are in network order. */
+ * adapter lock held shared on Windows and macOS. Endpoints are axis_kif_ep: both families in one form. */
 #pragma once
 #include "axis/dataplane.h"
 #include "axis_kif.h"
@@ -42,12 +42,19 @@ typedef struct kc_kp {
     axis_aead *tx, *rx;     /* one copy per CPU each: an axis_aead must not be used by two CPUs at once */
 } kc_kp;
 
+/* An endpoint, read without a lock. Writers take turns by busy. seq is odd while one writes: a
+ * reader that meets a write gets nothing and drops its packet, so nobody waits for anybody. */
+typedef struct { volatile uint32_t busy, seq; volatile uint64_t w[sizeof(axis_kif_ep) / 8]; } kc_ep;
+
+/* an inner address in host order, IPv4 in the upper half of hi; the families never match each other */
+typedef struct { uint64_t hi, lo; uint32_t v6; } kc_addr;
+
 typedef struct {
     kc_kp *volatile key[KC_KEYS]; /* received under any of them */
     kc_kp *volatile tx;           /* data is sealed under this one (SET_TX) */
-    volatile uint64_t ep;         /* data endpoint: address << 16 | port, as in memory; 0 = none */
+    kc_ep ep;                     /* data endpoint */
     volatile uint32_t naip;
-    struct { uint32_t addr, mask; } aip[AXIS_KIF_AIPS]; /* host order */
+    struct { kc_addr net; uint64_t hi, lo; uint32_t bits; } aip[AXIS_KIF_AIPS]; /* hi, lo: the mask */
     volatile uint64_t tx_packets, tx_bytes, rx_packets, rx_bytes, tx_nokey, rx_data;
 } kc_peer;
 
@@ -62,10 +69,9 @@ enum { KC_RX_BAD, KC_RX_AUTH, KC_RX_TAKEN, KC_RX_DELIVER };
 typedef struct {
     uint8_t *w;      /* the datagram (UDP payload), opened in place */
     uint32_t len;
-    uint32_t src;    /* sender */
-    uint16_t sport;
+    axis_kif_ep from;
     uint8_t verdict; /* BAD / AUTH: drop; TAKEN: given to the service as an event; DELIVER: */
-    uint8_t lane;    /* an IPv4 packet of pl bytes at w + AXIS_HDR_LEN, sequence seq on lane */
+    uint8_t lane;    /* an IP packet of pl bytes at w + AXIS_HDR_LEN, sequence seq on lane */
     uint32_t pl;
     uint64_t seq;
 } kc_rx;
@@ -73,9 +79,12 @@ typedef struct {
 int kc_cmd(kc *k, int cmd, void *body, uint32_t len, void *reply, uint32_t *rlen); /* 0 or -errno */
 void kc_reset(kc *k);                     /* forget every peer (a new service, or the device goes) */
 void kc_kp_free(kc_kp *kp);
-int kc_peer_of(kc *k, uint32_t dst);      /* longest prefix; -1: none */
+int kc_peer_of(kc *k, const uint8_t *ip, uint32_t len); /* where the IP packet at ip goes, by longest prefix; -1: nowhere.
+                                             len: bytes readable, at least the IP header */
+uint32_t kc_ip_len(const uint8_t *ip, uint32_t len); /* the IP packet's own length within len bytes; 0: not an IP packet */
+int kc_peer_ep(kc *k, int pi, axis_kif_ep *ep); /* the data endpoint; 0: none (or being changed) */
 int kc_peer_ready(kc *k, int pi);         /* a send key and an endpoint; counts tx_nokey if not */
-size_t kc_seal(kc *k, unsigned slot, int pi, unsigned lane, axis_buf *b, size_t n, uint32_t *addr, uint16_t *port);
+size_t kc_seal(kc *k, unsigned slot, int pi, unsigned lane, axis_buf *b, size_t n, axis_kif_ep *to);
 void kc_open(kc *k, unsigned slot, kc_rx *r, size_t n);  /* in one vector section */
 uint8_t kc_flow_lane(const uint8_t *ip, uint32_t len); /* 1 .. AXIS_LANES - 1: lane 0 is the service's */
 
@@ -103,6 +112,3 @@ uint8_t kc_flow_lane(const uint8_t *ip, uint32_t len); /* 1 .. AXIS_LANES - 1: l
 #define kc_bswap32(x) __builtin_bswap32(x)
 #define kc_bswap16(x) __builtin_bswap16(x)
 #endif
-static inline uint64_t kc_ep(uint32_t addr, uint16_t port) { return (uint64_t)addr << 16 | port; }
-static inline uint32_t kc_ep_addr(uint64_t ep) { return (uint32_t)(ep >> 16); }
-static inline uint16_t kc_ep_port(uint64_t ep) { return (uint16_t)ep; }

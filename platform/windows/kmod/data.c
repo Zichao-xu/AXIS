@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // AXIS data path in the Windows driver (D010 step 2): IP packets from the stack are sealed with
 // the core's dataplane.c and sent over WSK; datagrams from WSK are opened and indicated up.
-// Up to 16 peers, IPv4; sends and receives in batches (one extended-state section and one WSK /
+// IPv4 and IPv6, inner and outer; sends and receives in batches (one extended-state section and one WSK /
 // NDIS call per batch). Keys come from the service (D011, ioctl.c); what the data path does not
 // handle goes up to it as events: handshakes, unknown indices, keepalives and control frames.
 #include <ndis.h>
@@ -84,13 +84,14 @@ VOID AxisTx(AXIS_ADAPTER *A, NET_BUFFER_LIST *Nbls)
     for (NET_BUFFER_LIST *L = Nbls; L; L = NET_BUFFER_LIST_NEXT_NBL(L)) {
         for (NET_BUFFER *B = NET_BUFFER_LIST_FIRST_NB(L); B; B = NET_BUFFER_NEXT_NB(B)) {
             ULONG Len = NET_BUFFER_DATA_LENGTH(B);
-            UCHAR Hdr[24];
-            UCHAR *Ip = Len >= 24 ? NdisGetDataBuffer(B, 24, Hdr, 1, 0) : NULL;
+            UCHAR Hdr[44]; // the addresses and the ports of either family
+            ULONG Hl = min(Len, sizeof Hdr);
+            UCHAR *Ip = Hl ? NdisGetDataBuffer(B, Hl, Hdr, 1, 0) : NULL;
             AXIS_TXR *R;
             int Pi;
-            if (!Ip || (Ip[0] >> 4) != 4 || Len + AXIS_OVERHEAD > AXIS_TXR_SLOT || (Pi = kc_peer_of(&A->K, *(ULONG UNALIGNED *)(Ip + 16))) < 0 ||
-                !(R = TxRing(A, kc_flow_lane(Ip, 24)))) {
-                InterlockedIncrement64(&A->TxDrops); // IPv4 only in this step; no peer for the destination
+            if (!Ip || Len + AXIS_OVERHEAD > AXIS_TXR_SLOT || (Pi = kc_peer_of(&A->K, Ip, Hl)) < 0 ||
+                !(R = TxRing(A, kc_flow_lane(Ip, Hl)))) {
+                InterlockedIncrement64(&A->TxDrops); // not IP; no peer for the destination
                 continue;
             }
             LONG64 T0 = AxisNow();
@@ -175,9 +176,7 @@ static BOOLEAN TxRound(AXIS_TXR *R)
 
     ULONG N = 0, K = 0;
     size_t Sealed = 0;
-    SOCKADDR_IN To = { .sin_family = AF_INET };
-    uint32_t Addr = 0;
-    uint16_t Port = 0;
+    axis_kif_ep Ep = { .port = 0 };
     for (ULONG c = First; c != End; c++, N++) {
         ULONG Slot = c % AXIS_TXR_SLOTS;
         UCHAR *W = R->Mem + (SIZE_T)Slot * AXIS_TXR_SLOT;
@@ -186,10 +185,10 @@ static BOOLEAN TxRound(AXIS_TXR *R)
     ExAcquireSpinLockSharedAtDpcLevel(&A->Lock);
     LONG64 T0 = AxisNow();
     if (K) // no send key: kc_seal counts it, the service starts a handshake (D011)
-        Sealed = kc_seal(&A->K, AXIS_KP_CPU(), Pi, R->Lane, R->Buf, K, &Addr, &Port);
+        Sealed = kc_seal(&A->K, AXIS_KP_CPU(), Pi, R->Lane, R->Buf, K, &Ep);
     AxisProf(A, AXIS_P_TX_SEAL, T0, Sealed);
     ExReleaseSpinLockSharedFromDpcLevel(&A->Lock);
-    To.sin_addr.s_addr = Addr, To.sin_port = Port;
+    SOCKADDR_IN6 To = AxisSockaddr(&Ep);
     InterlockedAdd64(&A->TxDrops, (LONG64)(N - Sealed));
     LONG64 Bytes = 0;
     for (size_t i = 0; i < Sealed; i++) {
@@ -256,14 +255,16 @@ VOID AxisTxRingsFree(AXIS_ADAPTER *A) // the socket is closed: every send has co
 typedef struct { ULONG N; UCHAR *W[1]; } RX_CTX;
 
 // Opens N datagrams in one extended-state section with the kernel core (kcore.c): authenticated
-// IPv4 packets the peer may send go to Out (in input order) with their sequence; the core gives
+// IP packets the peer may send go to Out (in input order) with their sequence; the core gives
 // the service what is its (handshakes, unknown indices, frames); the rest is freed.
 static ULONG RxOpen(AXIS_ADAPTER *A, RX_ITEM *It, ULONG N, RX_OPEN *Out)
 {
     kc_rx R[AXIS_RX_BATCH];
     ULONG Ok = 0;
-    for (ULONG i = 0; i < N; i++)
-        R[i] = (kc_rx){ .w = It[i].W, .len = It[i].Len, .src = It[i].From.sin_addr.s_addr, .sport = It[i].From.sin_port };
+    for (ULONG i = 0; i < N; i++) {
+        R[i] = (kc_rx){ .w = It[i].W, .len = It[i].Len, .from = { .port = It[i].From.sin6_port, .scope = It[i].From.sin6_scope_id } };
+        RtlCopyMemory(R[i].from.addr, &It[i].From.sin6_addr, 16);
+    }
     KIRQL Irql = ExAcquireSpinLockShared(&A->Lock);
     kc_open(&A->K, AXIS_KP_CPU(), R, N);
     ExReleaseSpinLockShared(&A->Lock, Irql);
@@ -304,7 +305,7 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
         InterlockedAdd64(&A->RxPackets, Ok);
         axis_gro_group G[AXIS_RX_BATCH];
         uint16_t Next[AXIS_RX_BATCH];
-        size_t Ng = ReadNoFence(&A->RscOn) ? axis_gro(Pk, Pl, Ok, 0, G, Next) // TCP runs; headers rewritten in the first packet
+        size_t Ng = ReadNoFence(&A->RscOn[0]) && ReadNoFence(&A->RscOn[1]) ? axis_gro(Pk, Pl, Ok, 0, G, Next) // TCP runs; headers rewritten in the first packet
                                            : Singles(G, Next, Ok);
         NET_BUFFER_LIST *Head = NULL, **Tail = &Head;
         ULONG Up = 0;
@@ -340,12 +341,14 @@ static VOID RxDeliver(AXIS_ADAPTER *A, RX_OPEN *O, ULONG N)
                 continue;
             }
             L->MiniportReserved[0] = C;
-            NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(0x0800);
-            NdisSetNblFlag(L, NDIS_NBL_FLAGS_IS_IPV4);
+            BOOLEAN V6 = Pk[G[g].head][0] >> 4 == 6;
+            NET_BUFFER_LIST_INFO(L, NetBufferListFrameType) = (PVOID)(ULONG_PTR)RtlUshortByteSwap(V6 ? 0x86DD : 0x0800);
+            NdisSetNblFlag(L, V6 ? NDIS_NBL_FLAGS_IS_IPV6 : NDIS_NBL_FLAGS_IS_IPV4);
             NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *Ck =
                 (NDIS_TCP_IP_CHECKSUM_NET_BUFFER_LIST_INFO *)&NET_BUFFER_LIST_INFO(L, TcpIpChecksumNetBufferListInfo);
             Ck->Value = 0; // authenticated end to end: no software checksum check in the stack
-            Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = Ck->Receive.IpChecksumSucceeded = 1;
+            Ck->Receive.TcpChecksumSucceeded = Ck->Receive.UdpChecksumSucceeded = 1;
+            Ck->Receive.IpChecksumSucceeded = !V6; // IPv6 has none
             if (G[g].count > 1) {
                 // axis_gro leaves the TCP checksum field holding the pseudo-header sum (Linux GSO), so
                 // say it is not a valid value; the IPv4 checksum is recomputed. Segments join only with
@@ -387,7 +390,7 @@ static __forceinline LONGLONG Now(VOID)
 static RX_OPEN Opened(UCHAR *W)
 {
     RX_OPEN O = { .W = W, .Pk = W + AXIS_HDR_LEN, .Seq = *(uint64_t UNALIGNED *)(W + 8) & AXIS_SEQ_MASK };
-    O.Pl = RtlUshortByteSwap(*(USHORT UNALIGNED *)(W + AXIS_HDR_LEN + 2));
+    O.Pl = kc_ip_len(O.Pk, MAXUSHORT); // kc_open checked it
     return O;
 }
 
@@ -522,7 +525,7 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
     USHORT Touched = 0;
     for (; Ind; Ind = Ind->Next) {
         ULONG Len = (ULONG)Ind->Buffer.Length;
-        if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET || Len < 1 ||
+        if (!Ind->Buffer.Mdl || !Ind->RemoteAddress || Ind->RemoteAddress->sa_family != AF_INET6 || Len < 1 ||
             Len > 65535 || !ReadAcquire(&A->Running)) {
             InterlockedIncrement64(&A->RxDrops);
             continue;
@@ -536,7 +539,7 @@ VOID AxisRxIndications(AXIS_ADAPTER *A, PWSK_DATAGRAM_INDICATION Ind)
             if (W) ExFreePoolWithTag(W, AXIS_TAG);
             continue;
         }
-        It[N].W = W, It[N].Len = Len, It[N].From = *(SOCKADDR_IN *)Ind->RemoteAddress;
+        It[N].W = W, It[N].Len = Len, It[N].From = *(SOCKADDR_IN6 *)Ind->RemoteAddress;
         if (++N == AXIS_RX_BATCH)
             Touched |= RxQueue(A, It, N), N = 0;
     }

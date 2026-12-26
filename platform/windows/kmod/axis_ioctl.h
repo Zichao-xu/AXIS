@@ -13,8 +13,7 @@
 #define AXIS_IOC_GET_PROF AXIS_IOC(4)
 typedef struct {
     unsigned __int64 TxPackets, RxPackets, TxBytes, RxBytes, TxDrops, RxDrops, RxOther, RxAuthFail, RxCoalesced;
-    unsigned long EpAddr;
-    unsigned short EpPort, Port;
+    unsigned long Port;
 } AXIS_IOC_STATS_OUT;
 
 /* Per-stage cost of the data path (D010): ticks of KeQueryPerformanceCounter spent in each stage

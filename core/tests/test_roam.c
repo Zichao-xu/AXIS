@@ -8,14 +8,24 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "roam failed at %d\n", __LINE__); exit(1); } } while (0)
 
+// TEST-NET-1 or documentation IPv6: every case runs over both outer families.
+static int outer6;
+static axis_kif_ep host_at(uint8_t host, uint16_t port) {
+    axis_kif_ep e = {.addr = {0x20, 1, 0xd, 0xb8, [15] = host}, .port = htons(port)};
+    if (!outer6) memcpy(e.addr, (uint8_t[16]){[10] = 0xff, 0xff, 192, 0, 2, host}, 16);
+    return e;
+}
+static int is_at(kc *k, axis_kif_ep want) {
+    axis_kif_ep e;
+    return kc_peer_ep(k, 0, &e) && !memcmp(&e, &want, sizeof e);
+}
+
 static axis_kif_event event;
-static void record(int kind, uint32_t ix, uint32_t src, uint16_t port, const void *data, uint32_t len) {
+static void record(int kind, uint32_t ix, const axis_kif_ep *from, const void *data, uint32_t len) {
     if (kind != AXIS_KIF_EV_FRAME) return;
     event.kind = kind;
     event.local_index = ix;
-    event.from.family = 4;
-    event.from.port = port;
-    memcpy(event.from.addr, &src, 4);
+    event.from = *from;
     event.len = len;
     if (len) memcpy(event.data, data, len);
 }
@@ -25,12 +35,13 @@ static int command(km *service, int cmd, const void *body, int n, void *reply, i
     return 0;
 }
 
-static void check(unsigned lane, int kind) {
+static void check(unsigned lane, int kind, int change) { // change: the move crosses families
     uint8_t seed[32] = {1}, remote[32] = {2}, pair[32] = {3};
     axis_device d, a;
     CHECK(!axis_device_init(&d, seed, 1) && !axis_device_init(&a, remote, 1));
     d.export_keys = 1;
-    axis_kif_ep first = {.family = 4, .port = htons(1), .addr = {192,0,2,1}};
+    axis_kif_ep first = host_at(1, 1), moved;
+    outer6 ^= change, moved = host_at(1, 2), outer6 ^= change;
     axis_endpoint old;
     km_ep_from(&old, &first);
     axis_dpeer *p = axis_device_add_peer(&d, a.id.pub, pair, &old);
@@ -51,19 +62,19 @@ static void check(unsigned lane, int kind) {
     kc k = {0};
     k.peer[0].key[0] = kp_new(s->key_tx, s->key_rx, s->kp.local_index, s->kp.remote_index);
     CHECK(k.peer[0].key[0]);
-    k.peer[0].ep = kc_ep(1, first.port);
+    CHECK(ep_put(&k.peer[0].ep, &first));
     uint8_t data[64] = {0};
     data[AXIS_HDR_LEN+1] = kind;
     axis_buf b = {data, kind == 1 ? 18u : kind ? 10u : 0u, sizeof data};
     axis_keypair *tx = &sender->cur->kp;
     CHECK(axis_seal_batch_on(tx, &tx->tx, lane, &b, 1) == 1);
-    kc_rx r = {.src=1, .sport=htons(2), .w=data, .len=b.len};
+    kc_rx r = {.from=moved, .w=data, .len=b.len};
     event.kind = 0;
     test_event = record;
     kc_open(&k, 0, &r, 1);
     CHECK(r.verdict == KC_RX_TAKEN);
     int roam = !kind && !lane;
-    CHECK(k.peer[0].ep == kc_ep(1, roam ? r.sport : first.port));
+    CHECK(is_at(&k, roam ? moved : first));
     CHECK(!!event.kind == !lane);
     km service = {.dev=&d, .cmd=command};
     if (event.kind) km_event(&service, &event, 3);
@@ -83,7 +94,7 @@ static void cookie(uint64_t limit) {
     uint8_t seed[32] = {4}, remote[32] = {5}, pair[32] = {6};
     axis_device d, a;
     CHECK(!axis_device_init(&d, seed, 1) && !axis_device_init(&a, remote, 1));
-    axis_kif_event e = {.kind = AXIS_KIF_EV_RAW, .from = {.family = 4, .port = htons(1), .addr = {192,0,2,1}}};
+    axis_kif_event e = {.kind = AXIS_KIF_EV_RAW, .from = host_at(1, 1)};
     axis_endpoint from;
     km_ep_from(&from, &e.from);
     axis_dpeer *sender = axis_device_add_peer(&a, d.id.pub, pair, &from);
@@ -101,41 +112,117 @@ static void cookie(uint64_t limit) {
 }
 // Spec 8 on the kernel path: an inner source belongs to the peer with its longest prefix,
 // so an exit cannot use a member's address and a member cannot use the exit's.
-static void source(kc *k, axis_keypair *from, unsigned owner, uint32_t host, int deliver) {
-    uint8_t buf[AXIS_OVERHEAD + 20] = {0};
-    uint32_t addr = htonl(host);
-    buf[AXIS_HDR_LEN] = 0x45, buf[AXIS_HDR_LEN + 3] = 20;
-    memcpy(buf + AXIS_HDR_LEN + 12, &addr, 4);
-    axis_buf b = {buf, 20, sizeof buf};
+static size_t packet(uint8_t *ip, const char *src, const char *dst) { // headers only; the IP packet's length
+    int v6 = !!strchr(src, ':'), af = v6 ? AF_INET6 : AF_INET;
+    memset(ip, 0, 40);
+    ip[0] = v6 ? 0x60 : 0x45, ip[3] = v6 ? 0 : 20;
+    CHECK(inet_pton(af, src, ip + (v6 ? 8 : 12)) == 1 && inet_pton(af, dst, ip + (v6 ? 24 : 16)) == 1);
+    return v6 ? 40 : 20;
+}
+static void source(kc *k, axis_keypair *from, unsigned owner, const char *host, int deliver) {
+    uint8_t buf[AXIS_OVERHEAD + 40];
+    size_t n = packet(buf + AXIS_HDR_LEN, host, strchr(host, ':') ? "fd00::9" : "10.0.0.9");
+    axis_buf b = {buf, (uint32_t)n, sizeof buf};
     CHECK(axis_seal_batch(from, &b, 1) == 1);
-    kc_rx r = {.w = buf, .len = b.len};
+    kc_rx r = {.w = buf, .len = b.len, .from = host_at(1, 1)};
     kc_open(k, 0, &r, 1);
-    CHECK((r.verdict == KC_RX_DELIVER) == deliver && k->peer[owner].rx_data);
+    CHECK((r.verdict == KC_RX_DELIVER) == deliver && k->peer[owner].rx_data && (!deliver || r.pl == n));
+}
+static void send_to(kc *k, const char *dst, int want) {
+    uint8_t ip[40];
+    size_t n = packet(ip, strchr(dst, ':') ? "fd00::9" : "10.0.0.9", dst);
+    CHECK(kc_peer_of(k, ip, (uint32_t)n) == want && kc_peer_of(k, ip, (uint32_t)n - 1) == -1);
+}
+static void allow(kc *k, unsigned peer, const char *const *aips) {
+    axis_kif_peer p = {.peer = peer};
+    for (; *aips; aips++, p.naip++) {
+        char a[64];
+        int v6 = !!strchr(*aips, ':');
+        CHECK(sscanf(*aips, "%63[^/]/%u", a, &p.aip[p.naip].cidr) == 2);
+        CHECK(inet_pton(v6 ? AF_INET6 : AF_INET, a, p.aip[p.naip].addr) == 1);
+        p.aip[p.naip].family = v6 ? 6 : 4;
+    }
+    CHECK(!set_peer(k, &p));
 }
 static void ownership(void) {
     static kc k;
     static axis_keypair remote[2];
-    const char *aips[2][3] = {{"0.0.0.0/1", "128.0.0.0/1", "10.0.0.4/32"}, {"10.0.0.2/32"}};
+    allow(&k, 0, (const char *[]){"0.0.0.0/1", "128.0.0.0/1", "10.0.0.4/32", "::/0", "fd00::4/128", "fd00:0:0:1:8000::/65", NULL});
+    allow(&k, 1, (const char *[]){"10.0.0.2/32", "fd00::2/128", "fd00:0:0:1::/64", NULL});
     for (unsigned i = 0; i < 2; i++) {
-        axis_kif_peer p = {.peer = i, .naip = i ? 1 : 3};
-        for (unsigned j = 0; j < p.naip; j++) {
-            unsigned a, b, c, d, n;
-            CHECK(sscanf(aips[i][j], "%u.%u.%u.%u/%u", &a, &b, &c, &d, &n) == 5);
-            p.aip[j].family = 4, p.aip[j].cidr = n;
-            p.aip[j].addr[0] = a, p.aip[j].addr[1] = b, p.aip[j].addr[2] = c, p.aip[j].addr[3] = d;
-        }
-        CHECK(!set_peer(&k, &p));
         axis_kif_key key = {.peer = i, .local_index = i + 1, .remote_index = i + 1};
         CHECK(!axis_randombytes(key.tx, 32) && !axis_randombytes(key.rx, 32));
         CHECK(!axis_keypair_init(remote + i, key.rx, key.tx, i + 1, i + 1, 0) && !add_key(&k, &key));
     }
-    source(&k, remote + 0, 0, 0x08080808, 1); // the exit forwards the Internet
-    source(&k, remote + 0, 0, 0x0a000004, 1); // and its own address
-    source(&k, remote + 0, 0, 0x0a000002, 0); // never a member's
-    source(&k, remote + 1, 1, 0x0a000002, 1); // a member sends as itself
-    source(&k, remote + 1, 1, 0x08080808, 0); // never as the exit
+    source(&k, remote + 0, 0, "8.8.8.8", 1);  // the exit forwards the Internet
+    source(&k, remote + 0, 0, "10.0.0.4", 1); // and its own address
+    source(&k, remote + 0, 0, "10.0.0.2", 0); // never a member's
+    source(&k, remote + 1, 1, "10.0.0.2", 1); // a member sends as itself
+    source(&k, remote + 1, 1, "8.8.8.8", 0);  // never as the exit
+    source(&k, remote + 0, 0, "2001:db8::8", 1);
+    source(&k, remote + 0, 0, "fd00::4", 1);
+    source(&k, remote + 0, 0, "fd00::2", 0);
+    source(&k, remote + 1, 1, "fd00::2", 1);
+    source(&k, remote + 1, 1, "2001:db8::8", 0);
+    source(&k, remote + 1, 1, "fd00:0:0:1::7", 1);
+    source(&k, remote + 1, 1, "fd00:0:0:1:8000::7", 0); // longest match beyond the first 64 bits
+    send_to(&k, "10.0.0.2", 1), send_to(&k, "8.8.8.8", 0);
+    send_to(&k, "fd00::2", 1), send_to(&k, "2001:db8::8", 0);
+    send_to(&k, "fd00:0:0:1::7", 1), send_to(&k, "fd00:0:0:1:8000::7", 0);
+    // One family's default route never carries the other, not even through a mapped address.
+    allow(&k, 0, (const char *[]){"::/0", NULL}), send_to(&k, "8.8.8.8", -1), send_to(&k, "::ffff:8.8.8.8", 0);
+    allow(&k, 0, (const char *[]){"0.0.0.0/0", NULL}), send_to(&k, "2001:db8::8", -1), send_to(&k, "::ffff:8.8.8.8", -1);
     for (int i = 0; i < 2; i++) axis_keypair_wipe(remote + i);
     kc_reset(&k);
+}
+static void lengths(void) {
+    uint8_t ip[1500] = {0x60, [5] = 100, [6] = 17};
+    CHECK(kc_ip_len(ip, 140) == 140 && kc_ip_len(ip, 1500) == 140 && !kc_ip_len(ip, 139) && !kc_ip_len(ip, 39));
+    ip[0] = 0x45, ip[2] = 0, ip[3] = 60;
+    CHECK(kc_ip_len(ip, 60) == 60 && !kc_ip_len(ip, 59) && !kc_ip_len(ip, 19));
+    ip[3] = 19;
+    CHECK(!kc_ip_len(ip, 60));
+    ip[0] = 0x50;
+    CHECK(!kc_ip_len(ip, 1500) && !kc_ip_len(ip, 0));
+    // A flow keeps its lane; its ports and its neighbours' addresses spread over every lane.
+    for (int v6 = 0; v6 < 2; v6++) {
+        unsigned ports = 0, hosts = 0;
+        int l4 = v6 ? 40 : 20;
+        memset(ip, 0, 60), ip[0] = v6 ? 0x60 : 0x45, ip[v6 ? 6 : 9] = 17;
+        for (int i = 0; i < 256; i++) {
+            ip[l4 + 1] = (uint8_t)i, ports |= 1u << kc_flow_lane(ip, 44);
+            CHECK(kc_flow_lane(ip, 44) == kc_flow_lane(ip, 1500));
+            ip[l4 + 1] = 0, ip[l4 - 1] = (uint8_t)i, hosts |= 1u << kc_flow_lane(ip, 44), ip[l4 - 1] = 0;
+        }
+        CHECK(ports == 0xfffe && hosts == 0xfffe);
+    }
+}
+// Readers of an endpoint that two writers keep changing between the families see one or the
+// other whole, never a mix, and a writer that finds the other at work changes nothing.
+#include <pthread.h>
+static kc_ep shared_ep;
+static _Atomic int moving;
+static void *mover(void *arg) {
+    axis_kif_ep v;
+    memset(&v, *(uint8_t *)arg, sizeof v);
+    for (int i = 0; i < 2000000; i++) ep_put(&shared_ep, &v);
+    moving--;
+    return NULL;
+}
+static void torn(void) {
+    pthread_t t[2];
+    uint8_t fill[2] = {0x11, 0x22};
+    unsigned seen = 0;
+    moving = 2;
+    for (int i = 0; i < 2; i++) CHECK(!pthread_create(&t[i], NULL, mover, &fill[i]));
+    while (moving) {
+        uint8_t b[sizeof(axis_kif_ep)];
+        if (!ep_get(&shared_ep, (axis_kif_ep *)(void *)b)) continue;
+        for (size_t i = 1; i < sizeof b; i++) CHECK(b[i] == b[0]);
+        seen++;
+    }
+    for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+    CHECK(seen && !shared_ep.busy && !(shared_ep.seq & 1));
 }
 // Both peers rekey at once, again and again, each in kernel mode (issue 20): whatever key one
 // kernel seals under, the other kernel still holds.
@@ -145,11 +232,10 @@ static struct { int to; uint32_t len; uint8_t b[AXIS_KIF_DATA_MAX]; } wire[64];
 static int queued;
 static axis_kif_event got[8];
 static int ngot;
-static void collect(int kind, uint32_t ix, uint32_t src, uint16_t port, const void *data, uint32_t len) {
+static void collect(int kind, uint32_t ix, const axis_kif_ep *from, const void *data, uint32_t len) {
     axis_kif_event *e = &got[ngot++];
     memset(e, 0, sizeof *e);
-    e->kind = kind, e->local_index = ix, e->from.family = 4, e->from.port = port, e->len = len;
-    memcpy(e->from.addr, &src, 4);
+    e->kind = kind, e->local_index = ix, e->from = *from, e->len = len;
     if (len) memcpy(e->data, data, len);
 }
 static int old_driver; // holds three keys per peer and does not say so
@@ -187,8 +273,7 @@ static void deliver(int first, uint64_t now) { // the oldest datagram, or the ne
     memcpy(b, wire[at].b, len);
     memmove(wire + at, wire + at + 1, (size_t)(queued - at - 1) * sizeof wire[0]);
     queued--;
-    uint32_t src = htonl(0xc0000200u | (r == &two[0] ? 2 : 1));
-    kc_rx x = {.src = src, .sport = htons(1), .w = b, .len = len};
+    kc_rx x = {.from = host_at(r == &two[0] ? 2 : 1, 1), .w = b, .len = len};
     ngot = 0;
     kc_open(&r->k, 0, &x, 1);
     for (int i = 0; i < ngot; i++) km_event(&r->m, &got[i], now);
@@ -202,10 +287,10 @@ static void simultaneous(int order) {
         two[i].d.export_keys = 1;
     }
     for (int i = 0; i < 2; i++) {
-        axis_kif_ep at = {.family = 4, .port = htons(1), .addr = {192, 0, 2, (uint8_t)(2 - i)}};
+        axis_kif_ep to = host_at((uint8_t)(2 - i), 1);
         axis_endpoint ep;
         uint8_t pair[32] = {9};
-        km_ep_from(&ep, &at);
+        km_ep_from(&ep, &to);
         CHECK(axis_device_add_peer(&two[i].d, two[!i].d.id.pub, pair, &ep));
         memset(&two[i].k, 0, sizeof two[i].k);
         two[i].m = (km){.dev = &two[i].d, .cmd = kernel, .tp = &two[i], .npeers = 1};
@@ -235,41 +320,42 @@ static void duplicate(void) {
     uint8_t seed[3][32] = {{7}, {8}, {9}}, pair[2][32] = {{10}, {11}};
     axis_device d, r[2];
     axis_aip table = {0};
-    axis_kif_ep ep = {.family = 4, .port = htons(1), .addr = {192,0,2,1}};
+    axis_kif_ep ep = host_at(1, 1);
     axis_endpoint e;
     km_ep_from(&e, &ep);
     CHECK(!axis_device_init(&d, seed[0], 2));
-    const char *aips[2][2] = {{"10.0.0.2/32", "10.1.0.0/16"}, {"10.0.0.2"}};
+    const char *aips[2][2] = {{"10.0.0.2/32", "fd00:1::/32"}, {"10.0.0.2", "fd00::2"}};
     for (int i = 0; i < 2; i++) {
         CHECK(!axis_device_init(&r[i], seed[i + 1], 1) && axis_device_add_peer(&d, r[i].id.pub, pair[i], &e));
         for (int j = 0; j < 2 && aips[i][j]; j++) CHECK(!axis_aip_add(&table, aips[i][j], &d.peers[i]));
     }
     km service = {.dev = &d, .cmd = forward, .aip = &table};
     km_sync(&service, 0, 1), km_sync(&service, 1, 1);
-    uint8_t ip[20] = {0x45};
-    for (uint32_t host = 0x0a000002; host <= 0x0a010005; host += 0x10003) {
-        uint32_t a = htonl(host);
-        memcpy(ip + 16, &a, 4);
-        axis_dpeer *want = axis_aip_lookup(&table, ip, sizeof ip, 0);
-        CHECK(want && kc_peer_of(&dup_k, a) == want - d.peers);
+    for (int i = 0; i < 3; i++) { // both tables agree
+        uint8_t ip[40];
+        size_t n = packet(ip, i ? "fd00::9" : "10.0.0.9", (const char *[]){"10.0.0.2", "fd00::2", "fd00:1::5"}[i]);
+        axis_dpeer *want = axis_aip_lookup(&table, ip, n, 0);
+        CHECK(want == &d.peers[i < 2] && kc_peer_of(&dup_k, ip, (uint32_t)n) == want - d.peers);
     }
-    CHECK(dup_k.peer[0].naip == 1 && dup_k.peer[1].naip == 1 && !service.failed);
+    CHECK(dup_k.peer[0].naip == 1 && dup_k.peer[1].naip == 2 && !service.failed);
     kc_reset(&dup_k);
     axis_aip_free(&table);
     for (int i = 0; i < 2; i++) axis_device_free(&r[i]);
     axis_device_free(&d);
 }
 int main(void) {
-    ownership();
-    duplicate();
     (void)km_start;
     (void)km_tick;
-    for (int i = 0; i <= 3; i++) check(0, i);
-    check(1, 0);
-    cookie(0);
-    cookie(100);
-    simultaneous(0);
-    simultaneous(1);
-    old_driver = 1, simultaneous(0), simultaneous(1);
+    lengths();
+    torn();
+    for (outer6 = 0; outer6 < 2; outer6++) {
+        ownership();
+        duplicate();
+        for (int i = 0; i < 10; i++) i % 5 == 4 ? check(1, 0, i / 5) : check(0, i % 5, i / 5);
+        cookie(0);
+        cookie(100);
+        old_driver = 0, simultaneous(0), simultaneous(1);
+        old_driver = 1, simultaneous(0), simultaneous(1);
+    }
     puts("roaming, source ownership, duplicate prefixes and cookies: all passed");
 }

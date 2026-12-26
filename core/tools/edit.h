@@ -61,7 +61,7 @@ static int edit_table(km *k, int index, const char *replacement, axis_aip *next)
         if (!next->e[i].bits) return EINVAL;
         for (size_t j = i + 1; j < next->n; j++) {
             axis_aip_entry *b = &next->e[j]; // sorted longest first
-            if (!b->v6 && b->bits == 1) continue;
+            if (b->bits == 1) continue;
             if (prefix_overlap(&next->e[i], b)) return EEXIST;
         }
     }
@@ -78,9 +78,6 @@ static int edit_peer(km *k, const peer_edit *e) {
     int found = i < k->npeers;
     if (e->remove && !found) return 0;
     if (e->remove ? e->has_psk || e->has_ep || *e->aips : found ? !e->replace || e->has_ep : !e->has_psk) return EINVAL;
-    // The kernel path carries IPv4 so far. Refuse the rest aloud: such a peer would never send (D016).
-    if (k->cmd && (strchr(e->aips, ':') || (e->has_ep && !IN6_IS_ADDR_V4MAPPED(&((const struct sockaddr_in6 *)(const void *)e->ep.b)->sin6_addr))))
-        return EAFNOSUPPORT;
     if (!e->remove && !(copy = strdup(e->aips))) return ENOMEM;
     if (!e->remove && !found) {
         axis_dpeer *p = axis_device_add_peer(k->dev, e->pub, e->psk, e->has_ep ? &e->ep : NULL);

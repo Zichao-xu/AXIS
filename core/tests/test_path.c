@@ -33,8 +33,11 @@ int main(void) {
     expect("exit among three", (const char *[]){"10.0.0.2/32", "0.0.0.0/0"}, 2, -1);
     expect("duplicate prefix: the later peer", (const char *[]){"10.0.0.2/32", "10.0.0.2/32"}, 2, -1);
     expect("exit among four", (const char *[]){"10.0.0.2/32", "10.0.0.3/32", "0.0.0.0/1, 128.0.0.0/1, 10.0.0.4/32"}, 3, -1);
+    expect("both families", (const char *[]){"10.0.0.2/32, fd00::2/128", "0.0.0.0/0, ::/0"}, 2, -1);
     // Known kernel gaps (D016).
-    expect("IPv6 prefix", (const char *[]){"10.0.0.2/32, fd00::2/128"}, 1, USER_V6_PREFIX);
+    char many[512] = "";
+    for (int i = 0; i <= AXIS_KIF_AIPS; i++) snprintf(many + strlen(many), sizeof many - strlen(many), "%sfd00::%x/128", i ? "," : "", i + 1);
+    expect("more prefixes than a message holds", (const char *[]){many}, 1, USER_PREFIX_LIMIT);
     // An explicit choice is never changed.
     static conf cf;
     cf.kernel = PATH_KERNEL, cf.npeers = 2;

@@ -2,8 +2,8 @@
 // userspace and keeps the kernel data path's keys, send key and data endpoint in step with it.
 // The platform gives a command function (Linux: generic netlink, Windows: IOCTL) and feeds
 // kernel events to km_event; km_tick runs at 10 Hz. Callers hold their device lock.
-// Endpoints are sockaddr_in6 (IPv4 mapped), as axis keeps them; the platform includes the
-// socket headers first.
+// Endpoints are sockaddr_in6 (IPv4 mapped), as axis keeps them, and their fields in the
+// interface; the platform includes the socket headers first.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -40,17 +40,15 @@ static int km_ep_of(axis_kif_ep *o, const axis_endpoint *e) {
     memset(o, 0, sizeof *o);
     if (e->len != sizeof sa) return -1;
     memcpy(&sa, e->b, sizeof sa);
-    if (!IN6_IS_ADDR_V4MAPPED(&sa.sin6_addr)) return -1; // IPv4 in this phase
-    o->family = 4, o->port = sa.sin6_port;
-    memcpy(o->addr, (const uint8_t *)&sa.sin6_addr + 12, 4);
+    memcpy(o->addr, &sa.sin6_addr, 16);
+    o->port = sa.sin6_port, o->scope = sa.sin6_scope_id;
     return 0;
 }
 static void km_ep_from(axis_endpoint *e, const axis_kif_ep *o) {
     struct sockaddr_in6 sa;
     memset(&sa, 0, sizeof sa);
-    sa.sin6_family = AF_INET6, sa.sin6_port = o->port;
-    ((uint8_t *)&sa.sin6_addr)[10] = ((uint8_t *)&sa.sin6_addr)[11] = 0xff;
-    memcpy((uint8_t *)&sa.sin6_addr + 12, o->addr, 4);
+    sa.sin6_family = AF_INET6, sa.sin6_port = o->port, sa.sin6_scope_id = o->scope;
+    memcpy(&sa.sin6_addr, o->addr, 16);
     memset(e, 0, sizeof *e);
     e->len = sizeof sa;
     memcpy(e->b, &sa, sizeof sa);
@@ -109,8 +107,8 @@ static void km_sync(km *k, int i, uint64_t now) {
         // what this peer owns in the userspace table, where the later configuration wins (spec §7.6)
         for (size_t j = 0; k->aip && j < k->aip->n && pe.naip < AXIS_KIF_AIPS; j++) {
             const axis_aip_entry *e = &k->aip->e[j];
-            if (e->peer != p || e->v6) continue; // IPv4 in this phase
-            memcpy(pe.aip[pe.naip].addr, e->addr, 4), pe.aip[pe.naip].cidr = e->bits, pe.aip[pe.naip++].family = 4;
+            if (e->peer != p) continue;
+            memcpy(pe.aip[pe.naip].addr, e->addr, e->v6 ? 16 : 4), pe.aip[pe.naip].cidr = e->bits, pe.aip[pe.naip++].family = e->v6 ? 6 : 4;
         }
         if (!k->cmd(k, AXIS_KIF_SET_PEER, &pe, sizeof pe, NULL, 0)) k->ep[i] = pe.ep[0];
         else k->failed = 1;

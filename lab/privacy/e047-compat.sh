@@ -12,7 +12,8 @@ for v in v3 e047; do
         # Only the negative control needs the historical sources.
         git archive c2ee76a core platform/kernel >"$tmp/control.tar"
         tar xf "$tmp/control.tar" -C "$d"
-        cp -R core/tests/host "$d/core/tests/"
+        mkdir -p "$d/core/tests/host" # with the adapter that fits their IPv4-only interface
+        git show 7d28ca0:core/tests/host/kc_os.h >"$d/core/tests/host/kc_os.h"
     else
         cp -R core/Makefile core/src core/tools core/include core/arch core/tests "$d/core/"
         cp -R platform/kernel "$d/platform/"
