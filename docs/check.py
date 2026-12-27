@@ -31,6 +31,24 @@ for f in ["AGENTS.md", "README.md", "docs/PRINCIPLES.md", "docs/REVIEW.md"]:
         if "Historical" in head:
             errors.append(f"{f}: points to historical specification {target}")
 
+# Every decision and experiment is in its index, every number leads there, every decision has a status.
+index = {}
+for kind, folder in [("D", "docs/kb/decisions"), ("E", "docs/kb/experiments")]:
+    index[kind] = open(f"{folder}/README.md", encoding="utf-8").read()
+    for f in files:
+        name = os.path.basename(f)
+        if os.path.dirname(f) != folder or name == "README.md":
+            continue
+        if f"]({name})" not in index[kind]:
+            errors.append(f"{folder}/README.md: {name} is not listed")
+        if kind == "D" and not re.search(r"^(- )?(Status: |状态：)", "".join(open(f, encoding="utf-8").readlines()[:8]), re.MULTILINE):
+            errors.append(f"{f}: no status in the first lines")
+for f in files:
+    for n, line in enumerate(open(f, encoding="utf-8"), 1):
+        for number in re.findall(r"\b[DE]0\d\d\b", line):
+            if number not in index[number[0]]:
+                errors.append(f"{f}:{n}: {number} is not in the index")
+
 # The specification's message table and version match the code.
 spec = open("docs/spec/axis-e047.md", encoding="utf-8").read()
 code = open("core/include/axis/handshake.h").read() + open("core/include/axis/dataplane.h").read()
