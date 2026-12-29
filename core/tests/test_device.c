@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Device tests (D004) on a simulated network: nodes, a FIFO of datagrams, a controllable
 // clock, spoofable sources. Covers on-demand and concurrent handshakes, many peers, rekey,
 // takeover, expiry, cookies under load, unknown identities, retry and give-up.

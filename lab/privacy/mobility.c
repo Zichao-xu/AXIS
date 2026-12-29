@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E025: A's local route event versus B's restart. A never receives a restart
 // notification. All inputs are local fixtures and the original v3 state machine.
 #include "timed.h"

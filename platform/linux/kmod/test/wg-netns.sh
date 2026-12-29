@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Kernel WireGuard in the same topology as netns.sh (namespaces wga / wgb), for comparison.
 set -e
 if [ "$1" = down ]; then ip netns del wga 2>/dev/null; ip netns del wgb 2>/dev/null; exit 0; fi

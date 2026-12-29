@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // UDP through Winsock Kernel (D010 step 2), after wireguard-nt driver/socket.c in shape:
 // one datagram socket per adapter, receive by event callback, send by asynchronous IRP.
 #include <ndis.h>

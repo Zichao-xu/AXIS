@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Opens AXIS data packets captured from the kernel device with an independent AES-256-GCM
 # (python cryptography), checking the module's wire format against spec section 5:
 # header = type 4 | version | 0 0 | receiver index LE32 | counter LE64; AD = header;

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // Offline two-party provisioning. The two public cards are exchanged over
 // an authenticated channel. No private key or pair secret travels in argv.
 #pragma once

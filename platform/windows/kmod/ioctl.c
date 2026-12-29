@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Control device \\.\AxisCtl (administrators only, SDDL_DEVOBJ_SYS_ALL_ADM_ALL) carrying the D011
 // interface (platform/kernel/axis_kif.h): the service's commands, and events by inverted call
 // (a pended GET_EVENT read is completed with the next event), as wireguard-nt serves its userspace.

@@ -1,3 +1,5 @@
+(* SPDX-FileCopyrightText: 2026 NERV Systems Lab *)
+(* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 *)
 (* AXIS handshake v1 (D003, D004): minimal symbolic model for ProVerif.
    Preprocess with cpp (formal/run.sh builds the variants):
      -DFS        long-term keys of the honest parties leak after the sessions (forward secrecy)

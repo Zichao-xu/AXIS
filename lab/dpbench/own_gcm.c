@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // own_gcm: minimal AES-256-GCM for AArch64 (ARMv8 Crypto Extensions: AESE/AESMC + PMULL).
 // Experimental. Purpose: measure how much of the per-packet fixed cost seen through
 // OpenSSL EVP is API/dispatch overhead versus the cipher itself. Deliberately simple:

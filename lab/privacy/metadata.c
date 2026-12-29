@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E042. Device simulator only. Count relationships, never emit packets or values.
 #define main device_test_main
 #include "tests/test_device.c"

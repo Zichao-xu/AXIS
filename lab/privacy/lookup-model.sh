@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E034. Two fresh public transcripts, same vs different pair, passive observer.
 set -eu
 cd "$(dirname "$0")/../.."

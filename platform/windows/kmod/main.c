@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AXIS Windows kernel data path (D010), driver entry. Structure after wireguard-nt
 // (driver/main.c + device.c): an NDIS 6 miniport for a virtual IP adapter; the data plane
 // lives here, the handshake in a userspace service.

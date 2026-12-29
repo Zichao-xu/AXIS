@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E029. Extend the checked-out v3 model in a temporary directory.
 set -eu
 cd "$(dirname "$0")/../.."

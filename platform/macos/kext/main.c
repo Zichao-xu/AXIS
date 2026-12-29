@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AXIS macOS kernel data path (D012): the I/O around the shared kernel core.
 //   control  kernel control socket AXIS_KIF_KCTL (root only); a connection owns one interface
 //            axis(N-1) and its UDP socket; the interface goes when the service disconnects

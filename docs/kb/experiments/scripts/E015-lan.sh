@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E015 across machines: per-stage cost on a router and a Mac, each against a Linux peer (N) on the LAN.
 # Run from the Mac. Environment (placeholders, no real hosts in the repository):
 #   NSSH="user@n-host"  NIP=n-lan-address   ND=/tmp/axis-lab   (N: Linux x86, passwordless sudo)

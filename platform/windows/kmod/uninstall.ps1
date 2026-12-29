@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Removes the AXIS adapter, the driver package and the test certificate install.ps1 trusted.
 # Stop tunnel services first (axis /uninstalltunnelservice NAME). Run as administrator.
 $ErrorActionPreference = 'Continue'

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # One required status for main, computed from all other runs on the commit (.github/gate.py).
 # Runs the copy on main and never checks out the commit it judges.
 name: gate

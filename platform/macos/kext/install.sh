@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Installs the AXIS kext (D012, experimental) next to this script into /Library/Extensions and
 # loads it. Needs Apple silicon with Reduced Security ("allow user management of kernel extensions")
 # and SIP off, set in recoveryOS: the kext is ad-hoc signed. Run with sudo.

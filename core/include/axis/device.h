@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS device (D004, handshake per D005): one identity, many peers, symmetric handshakes,
 // stateless responder (biscuits), cookie DoS defence.
 // I/O-free and clock-free. The caller owns sockets, time, the "under load" signal and the

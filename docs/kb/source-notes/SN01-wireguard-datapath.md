@@ -1,6 +1,6 @@
 # SN01 WireGuard 数据路径：内核版、wireguard-go、boringtun
 
-> 读的版本：wireguard-go b3bc704（2026-10-25）；boringtun 6dcc889（2026-06-15）；内核结构参照 `third_party/wolfguard/kernel-src`（与上游同构）。行数为 `wc -l`。
+> 读的版本：wireguard-go b3bc704（2026-10-25）；boringtun 6dcc889（2026-06-15）；内核结构参照 [wolfGuard `kernel-src`](../reference-implementations.md#wolfguard)（与上游同构）。行数为 `wc -l`。
 
 ## 1. wireguard-go
 

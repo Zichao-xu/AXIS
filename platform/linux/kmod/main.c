@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only
 // AXIS Linux kernel data path, phase 1 (D009): an "axis" net device that seals and opens
 // AXIS data packets with the core's dataplane.c. Session keys come from userspace over
 // generic netlink (nl.c); the handshake stays there. IPv4 and IPv6, inner and outer; up to
@@ -511,6 +512,6 @@ static void __exit axis_exit(void) {
 
 module_init(axis_init);
 module_exit(axis_exit);
-MODULE_LICENSE("Dual MIT/GPL");
+MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("AXIS secure tunnel: kernel data path (prototype)");
 MODULE_ALIAS_RTNL_LINK("axis");

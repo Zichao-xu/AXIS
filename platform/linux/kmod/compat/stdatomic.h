@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only */
 /* C11 atomics as used by core/src/dataplane.c, on the compiler builtins. */
 #pragma once
 #define memory_order_relaxed __ATOMIC_RELAXED

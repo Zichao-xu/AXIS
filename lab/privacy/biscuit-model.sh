@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E037. Model an immutable slot as its peer identity. No cookie or lifecycle model.
 set -eu
 cd "$(dirname "$0")/../.."

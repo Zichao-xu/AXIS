@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E030. Check a single-use grant, a rollback control and v3 secrecy.
 set -eu
 cd "$(dirname "$0")/../.."

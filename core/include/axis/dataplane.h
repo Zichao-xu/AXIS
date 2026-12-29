@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS data plane: transport packets for one keypair. I/O-free: the caller owns sockets,
 // TUN devices, threads and time. Batch-shaped API (E007: batching pays off only when it
 // amortises locks/syscalls, so the replay window is committed once per batch).

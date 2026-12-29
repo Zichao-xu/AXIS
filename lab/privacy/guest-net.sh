@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E035. Disposable Linux VM only. Run as root after guest-build.sh.
 set -euo pipefail
 X=$PWD/gate/axis

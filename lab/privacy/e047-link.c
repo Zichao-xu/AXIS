@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Disposable two-process conformance fixture. Both endpoints are specified
 // by the operator. A fresh synthetic seed arrives on stdin over a private pipe.
 #ifdef _WIN32

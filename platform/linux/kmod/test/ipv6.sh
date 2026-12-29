@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # IPv6 on both data paths (issue 23): both families inside, over IPv4 and over IPv6 outside, full
 # MTU and bulk TCP; then a flow that crosses IPv4 -> IPv6 -> IPv4 outside in one session.
 # n1 is a member, n2 the exit, n3 a host behind the exit. Disposable Linux VM, as root: ipv6.sh AXIS AXIS.KO [pairs|moves]

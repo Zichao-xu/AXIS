@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Crypto microbenchmark module (measurement only): make; sudo insmod build/axis_cbench.ko; dmesg | grep cbench
 KDIR ?= /lib/modules/$(shell uname -r)/build
 CORE := $(abspath ../../../../../core)

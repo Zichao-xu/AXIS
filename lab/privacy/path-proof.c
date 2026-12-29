@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E031. Lab filter on A's HELLO and CONF. Incompatible with native v3.
 #include "timed.h"
 static const uint64_t ms=S/1000;

@@ -42,7 +42,7 @@
 | `sendmmsg` / `recvmmsg` | 批量收发 | 不支持 GSO 的平台的退路 | 【事实】Linux 手册 |
 | io_uring | 异步批量 I/O | 有讨论无 VPN 场景的实测 | 【他人结论】只找到讨论，无对比数据 |
 | AF_XDP | 网卡帧直接映射到用户态 | 绕开内核协议栈；需驱动支持；与 TUN 模型不同 | 【事实 S-DP-18】；VPN 场景无直接对比 |
-| 内核模块 | 零拷贝、无上下文切换 | 性能上限最高；GPL-2.0；维护跨内核版本的兼容层（wolfGuard 有约 1000 行 compat 头） | 【事实】`third_party/wolfguard/kernel-src/compat` |
+| 内核模块 | 零拷贝、无上下文切换 | 性能上限最高；GPL-2.0；维护跨内核版本的兼容层（wolfGuard 有约 1000 行 compat 头） | 【事实】[wolfGuard `kernel-src/compat`](reference-implementations.md#wolfguard) |
 
 - 【他人结论 S-DP-19】一项工业边缘实测中，内核 WireGuard 在 MTU 1400 时吞吐比 MTU 1000 时低约 43%（特定环境，不可外推）。
 - 【假设 H-DP-03】MTU / 分片策略对实际吞吐的影响可能大于加密算法选择。

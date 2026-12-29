@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # AXIS core (experimental, D001). Targets:
 #   make / make test  native: macOS (AArch64 or x86_64), Linux AArch64 or Linux x86_64. The AEAD calls
 #                     OpenSSL's assembly directly (arch/); OpenSSL itself is linked only by the
@@ -95,6 +97,9 @@ linux-x86: $(OUT)/x86/test_core $(OUT)/x86/test_vectors $(OUT)/x86/axis
 $(OUT)/x86/axis: $(SRC) $(ASM_X86) tools/axis.c tools/pipe.h tools/prof.h $(TUN_HEADERS)
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) $(PQ) src/auth.c -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tools/axis.c
+$(OUT)/x86/bench: $(SRC) $(ASM_PQ) $(ASM_X86) tests/bench_x86.c
+	mkdir -p $(@D)
+	$(CC) -O2 $(INC) -o $@ $^ -lpthread
 $(OUT)/x86/test_core: $(SRC) $(ASM_X86) tests/test_core.c tests/kat.h
 	mkdir -p $(OUT)/x86
 	$(CC) $(CFLAGS) $(INC) -DAXIS_TEST_OPENSSL -pthread -o $@ $(SRC) $(ASM_PQ) $(ASM_X86) tests/test_core.c -lcrypto
@@ -127,8 +132,15 @@ build/win/%.obj: arch/x86_64/%.asm
 	@mkdir -p build/win
 	nasm -f win64 -Iarch/x86_64/ -o $@ $<
 WT := build/sdk/wintun
-$(WT)/include/wintun.h: ../packages/axiscore/wintun.sh
-	sh $<
+# The Windows engine and the SDK use the same verified distribution.
+# The SDK calls the phony target to obtain the path in the core build tree.
+.PHONY: wintun
+wintun $(WT)/include/wintun.h: Makefile
+	@mkdir -p $(dir $(WT))
+	@test -f $(WT).zip || curl -fsSLo $(WT).zip https://www.wintun.net/builds/wintun-0.14.1.zip
+	@echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $(WT).zip" | shasum -a 256 -c - >&2
+	@unzip -qo $(WT).zip -d $(dir $(WT))
+	@printf '%s\n' '$(WT)'
 WIN_IO := tools/axis-win.c tools/wintun_io.h $(WT)/include/wintun.h
 WIN_FLAGS := -isystem $(WT)/include -I../platform/windows/compat src/allowedips.c
 # The core each CPU links, in the service and in its pipe test.

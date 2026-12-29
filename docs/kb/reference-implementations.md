@@ -12,7 +12,7 @@
 | WireGuard/wintun | C | 见仓库 | 0.14.1 | Windows 用户态 TUN 驱动 | |
 | cloudflare/boringtun | Rust | BSD-3-Clause | 最后 release 2022；2026-06 仍有提交 | `noise/` 无 I/O 的协议状态机 | 状态机与 I/O 分离，便于嵌入 |
 | mullvad/gotatun | Rust | MPL-2.0 | v0.11.0（2026-12-08） | boringtun 分叉的工程化改进 | Mullvad 称安卓崩溃率显著下降（厂商自述，S-DP-08） |
-| wolfSSL/wolfGuard | C | GPL-2.0 | 主线 `ebf6933`（已收入 `third_party/wolfguard`） | `kernel-src/noise.c`、`wolfcrypt_glue.c`（算法替换点） | AES-256-GCM / P-256 / SHA-256；与 WireGuard 不互通；仅 Linux 内核 |
+| wolfSSL/wolfGuard | C | GPL-2.0 | [Source note](#wolfguard) | `kernel-src/noise.c`、`wolfcrypt_glue.c`（算法替换点） | AES-256-GCM / P-256 / SHA-256；与 WireGuard 不互通；仅 Linux 内核 |
 | amnezia-vpn/amneziawg-go | Go | MIT | v3.1.20261116 | 混淆参数（垃圾包、头部随机化、头部保护） | 加密核心不变，只改报文外形 |
 | rosenpass/rosenpass | Rust | Apache-2.0 | v0.2.3（2026-08） | 后量子 AKE，结果写入 WireGuard PSK | McEliece（认证）+ Kyber（前向安全）|
 
@@ -43,4 +43,12 @@
 | 项目 | 位置 | 说明 |
 |---|---|---|
 | CustHub | 已收入 `third_party/custhub-punch`（打洞相关 5 个文件 + KCP）；全量在 `~/.win-clients/src/mesh` | 分析见 `05-custhub-analysis.md` |
-| Xtrim | Zichao-xu/Xtrim | 当前用 wireguard-go 的 Go 后台、内嵌 mihomo；AXIS 的首个宿主 |
+| Xtrim | Zichao-xu/Xtrim | Builds the installed client and Mesh with a pinned AXIS core. See [D020](decisions/D020-core-and-product.md) for current ownership. |
+
+## wolfGuard
+
+[wolfSSL/wolfGuard at `ebf6933645bc92ad2bba9c42b6d96a4b7db32897`](https://github.com/wolfSSL/wolfGuard/tree/ebf6933645bc92ad2bba9c42b6d96a4b7db32897) was a reading reference. AXIS uses none of it in builds, tests or experiments. See the [GPL-2.0 license](../../LICENSE-GPL-2.0) from the original import. A full offline AXIS checkout retains that exact tree in Git history.
+
+```sh
+git ls-tree -r 82d9f7dbc57653faeec98f938472a69117f5ff05 -- third_party/wolfguard
+```

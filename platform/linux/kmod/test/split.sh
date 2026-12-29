@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # split.sh NS_A NS_B DEV: one pinned load (TCP 1 flow by default, or LOAD="udp64" / "tcp4"),
 # recording CPU, the tunnel device's packets and bytes on both ends, and a perf profile.
 # Prints raw numbers for the crypto / architecture split (D009; costs from cbench).

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // udpbench (E012): kernel + socket receive ceiling for P outer UDP 5-tuples, R reader
 // threads per socket. Answers "how far can one 5-tuple go, whatever userspace does".
 //

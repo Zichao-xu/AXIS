@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E035. Real v3 peers, one hub, local process. Never transmit benchmark traffic.
 #define LOOKUP_LIBRARY
 #include "private-lookup.c"

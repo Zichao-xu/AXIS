@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E015: per-stage cost of the axis-tun data path (H-DP-09). Linux, as root, from a checkout in $PWD
 # (lab/mcbench/wslrun.sh unpacks one to /root/axis-mc). Two namespaces over veth, one lane, no
 # crypto workers; inner UDP from iperf3 at 64 / 256 / 1420 B, offered at a sweep of rates (an

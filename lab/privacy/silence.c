@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 #include "timed.h"
 enum scenario { KNOWN, MISSING, STALE, LOST_HELLO, LOST_RESP, LOST_CONF, LOAD, BOTH, LATE, NO_TOKEN, COUNT };
 static const char *names[] = {"known","missing","stale","lost-hello","lost-resp","lost-conf","load","both","late","no-token"};

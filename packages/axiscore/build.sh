@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Build one SDK on macOS with Xcode, Zig and NASM.
 set -euo pipefail
 cd "$(dirname "$0")/../../core"
@@ -11,9 +13,10 @@ obj=build/sdk/obj-$os-$arch
 rm -rf "$obj" "$out"
 mkdir -p "$out/lib" "$out/bin" "$obj"
 cp -R include "$out/"
-cp -R arch/licenses "$out/"
-cp ../LICENSE "$out/"
-for p in mlkem-native mldsa-native; do cp ../third_party/$p/LICENSE "$out/licenses/$p"; done
+cp -R arch/licenses "$out/notices"
+cp -R ../LICENSES "$out/"
+cp ../LICENSE ../LICENSE-MIT ../LICENSE-GPL-2.0 ../LICENSING.md "$out/"
+for p in mlkem-native mldsa-native; do cp ../third_party/$p/LICENSE "$out/notices/$p"; done
 cc=(zig cc)
 src=(src/*.c src/pq_asm.S)
 flags=(-O2 -g0 -Iinclude -Isrc -Iarch/aarch64 -Iarch/x86_64 -I../platform/kernel -I../platform/linux/kmod -I../third_party/mldsa-native/mldsa "-DAXISCORE_VERSION=\"$v\"")
@@ -43,10 +46,9 @@ windows)
   bin=axiscore.exe lib=axiscore.dll tool=tools/axis-win.c
   link=(-s -lws2_32 -liphlpapi -lbcrypt -ladvapi32)
   shared+=(-Wl,--export-all-symbols)
-  wt=build/sdk/wintun
-  sh ../packages/axiscore/wintun.sh
+  wt=$(make -s --no-print-directory wintun)
   cp "$wt/bin/$arch/wintun.dll" "$out/bin/"
-  cp "$wt/LICENSE.txt" "$out/licenses/Wintun.txt"
+  cp "$wt/LICENSE.txt" "$out/notices/Wintun.txt"
   flags+=(-I$wt/include -I../platform/windows/compat)
   if [[ $arch = arm64 ]]; then src+=(arch/aarch64/*-win64.S); else
     for f in arch/x86_64/*-win.asm; do nasm -f win64 -Iarch/x86_64/ -o "$obj/${f##*/}.o" "$f"; done

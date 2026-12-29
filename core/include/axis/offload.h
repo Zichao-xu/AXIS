@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS segmentation offload helpers: pure packet surgery, no I/O.
 //
 // Send side: a TUN device with TSO/USO hands us one large TCP or UDP packet (up to 64 KB)

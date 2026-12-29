@@ -1,10 +1,15 @@
 # AXIS Core
 
-Standalone SDK for paired tunnels and C integrations. The version in
-`VERSION` names the SDK and its `axiscore-v<version>` Git tag. AXIS application
-releases have a separate sequence. Both endpoints and any AXIS driver must
-run matching protocol and driver interface versions. The release notes
-name them.
+Build this standalone SDK locally for paired tunnels and C integrations.
+`VERSION` names the SDK. Xtrim publishes the apps and their packages.
+Use matching protocol and driver interface versions on both ends.
+
+## License
+
+Choose GPL-2.0-only OR Apache-2.0 for AXIS-owned SDK code. See LICENSE
+and LICENSING.md. Preserve the license texts in LICENSES/, earlier grants
+and the applicable third-party notices in notices/. Apache 2.0 permits
+commercial use under its terms. Contact the maintainers for other terms.
 
 ## Start a tunnel
 

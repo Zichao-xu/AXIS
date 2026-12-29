@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E027. Can a sender infer the D008 turnaround from existing replies?
 #include "timed.h"
 

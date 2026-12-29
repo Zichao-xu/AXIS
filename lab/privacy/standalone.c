@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E023. No external event or Mesh. Only the fixture knows when B restarts.
 #include "timed.h"
 

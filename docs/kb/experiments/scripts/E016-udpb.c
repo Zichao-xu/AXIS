@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // udpb: inner UDP load for the USO A/B.
 //   udpb send DST_IP PORT SIZE PPS SECONDS FLOWS   (SIZE = IP packet length; PPS 0 = unlimited)
 //   udpb sink PORT SECONDS                          (prints received packets per second)

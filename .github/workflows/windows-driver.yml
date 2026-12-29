@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Builds the AXIS Windows kernel driver (D010, experimental): axis.sys + INF + catalog,
 # test-signed by the WDK. Loading it needs a machine in test-signing mode.
 name: windows-driver

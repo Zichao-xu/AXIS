@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Handshake E047 tests: OpenSSL interop for every primitive (with
 // -DAXIS_TEST_OPENSSL), handshake round trip, failure cases, and timing.
 #include <stdio.h>

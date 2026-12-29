@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: MIT OR GPL-2.0 */
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 /* Kernel data path core (D012): what every kernel driver does the same way, written once. The
  * D011 commands, the peer table (allowed IPs, endpoint, keypairs, counters), sealing a peer's
  * packets and opening received datagrams, with the events for the service. Drivers keep only

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E034/E035. Isolated comparison for arm64 and x86-64 with AES instructions.
 #define ADMISSION_LIBRARY
 #include "admission.c"

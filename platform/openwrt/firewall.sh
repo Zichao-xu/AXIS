@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Firewall for the AXIS tunnel: zone `axis` on axis* interfaces, forwarding to lan and wan,
 # inbound UDP on the AXIS port. Leaves every other zone and rule alone. Idempotent.
 PORT=${1:-51830}

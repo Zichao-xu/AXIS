@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Passive, public previous receipt tags. Fresh tags, one use. No cache timing.
 set -eu
 tmp=$(mktemp -d)

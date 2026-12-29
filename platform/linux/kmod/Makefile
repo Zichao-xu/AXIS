@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Builds axis.ko against the running kernel: make [KDIR=...]; tool: make axis-kctl
 KDIR ?= /lib/modules/$(shell uname -r)/build
 CORE := $(abspath ../../../core)

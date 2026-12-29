@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // axis-static: a Linux AXIS peer with static session keys, for measuring the kernel data paths
 // (D009, D010) without the handshake. Core dataplane.c and AEAD; TUN on one side, UDP on the
 // other; a send thread and a two-stage receive (socket, then open and TUN), batched with recvmmsg / sendmmsg, TUN TSO / GRO through the core's

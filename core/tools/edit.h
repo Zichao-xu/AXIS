@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // WireGuard's UAPI "set" (wireguard.com/xplatform) for one peer, the same on every platform and
 // data path: public_key, then remove=true, or preshared_key, endpoint (an address, never a name),
 // replace_allowed_ips=true and allowed_ip. It is served where the profile lists no peers: those

@@ -1,3 +1,5 @@
+(* SPDX-FileCopyrightText: 2026 NERV Systems Lab *)
+(* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 *)
 (* AXIS handshake candidate "C" (KEM first, stateless responder): minimal ProVerif model.
      msg1 I->R: tag1, sidi, EK                      (ephemeral ML-KEM-768 public key only)
      msg2 R->I: tag2, sidr, sidi, ER, CT, biscuit   (responder state sealed in the biscuit)

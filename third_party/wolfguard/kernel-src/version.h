@@ -1,3 +1,0 @@
-#ifndef WOLFGUARD_VERSION
-#define WOLFGUARD_VERSION "1.1.20260409"
-#endif

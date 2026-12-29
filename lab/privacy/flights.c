@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E045. Exercise the stock and paired handshakes with one lost datagram.
 #include "timed.h"
 #include <assert.h>

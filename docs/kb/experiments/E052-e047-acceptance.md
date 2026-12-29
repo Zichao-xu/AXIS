@@ -80,8 +80,8 @@ source and its release vectors remain unchanged by this experiment.
 The owner authorized a scoped increase after review. Retain the existing
 v3 baseline and allow the measured E047 delta only. Use physical lines
 including comments, declarations and blanks. The protocol count is a
-subset of the core count. Run [the comparison](../../../lab/privacy/e047-size.sh)
-with `sh lab/privacy/e047-size.sh` from the repository root.
+subset of the core count. Run [the comparison](../../../core/tests/e047-size.sh)
+with `make check` from the repository root.
 
 | Connection implementation | Working v3 | E047 | Change |
 | --- | ---: | ---: | ---: |

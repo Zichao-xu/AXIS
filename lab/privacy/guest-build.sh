@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E035. Only run in a disposable guest copy with a built core and module.
 set -eu
 test -f platform/linux/kmod/build/axis.ko

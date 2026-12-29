@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E037. Offline only, built against a disposable core by biscuit.sh.
 #define KERNEL_LAB
 #include "scale.c"

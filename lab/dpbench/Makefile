@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Experimental benchmark build. Not the AXIS build system.
 AEGIS := ../../third_party/libaegis
 AEGIS_SRC := $(filter-out %/test/%,$(wildcard $(AEGIS)/src/*/*.c))

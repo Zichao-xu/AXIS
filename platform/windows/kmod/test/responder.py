@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Independent AXIS peer for the Windows driver test (D010): an AES-256-GCM implementation of the
 # data packet format (spec section 5, wire version 247) with static session keys, answering ICMP
 # echo requests addressed to its tunnel address. Usage:

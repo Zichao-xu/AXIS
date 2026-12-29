@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 """Live peers over the UAPI: python3 edit.py AXIS_TUN. Root on Linux, in disposable network namespaces.
 
 One engine per namespace, each held by this script the way a controller holds it. AXIS_PATH=kernel

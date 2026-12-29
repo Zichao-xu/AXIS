@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only
 // Measurement only (D009): AXIS's AES-256-GCM (core aead, as the module calls it: one SIMD
 // section per call) against the kernel's ChaCha20-Poly1305 library that WireGuard uses, in
 // the same kernel and context. Prints ns per packet; load, read dmesg, unload.
@@ -63,4 +64,4 @@ static int __init cb_init(void) {
     return -EAGAIN; // nothing to keep loaded
 }
 module_init(cb_init);
-MODULE_LICENSE("Dual MIT/GPL");
+MODULE_LICENSE("GPL");

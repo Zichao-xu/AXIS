@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E024. POSIX lab only. Fresh exec for B, real loopback UDP and v3 crypto.
 // Only the synthetic endpoint record goes to an anonymous temporary file.
 #include "axis/device.h"

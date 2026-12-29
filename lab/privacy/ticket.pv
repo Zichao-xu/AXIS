@@ -1,3 +1,5 @@
+(* SPDX-FileCopyrightText: 2026 NERV Systems Lab *)
+(* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 *)
 (* E030. Ideal atomic consumption, one redemption per issued generation.
    The path is visible but not covered by the sender's credential. *)
 free net: channel.

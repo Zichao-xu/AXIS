@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Issue 20: both peers on the kernel data path start together, so they rekey together every
 # REKEY_AFTER_TIME. A flow every 10 ms each way over 40 ms RTT must cross every rekey without loss.
 # Disposable Linux VM, as root: rekey.sh AXIS AXIS.KO [SECONDS]

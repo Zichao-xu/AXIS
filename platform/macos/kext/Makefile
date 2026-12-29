@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # AXIS macOS kernel data path (D012): an arm64e kext built with Xcode's clang and the SDK's
 # Kernel.framework. The core sources are compiled in place, as the Linux module copies them.
 CORE := ../../../core
@@ -41,7 +43,8 @@ check: $(KEXT) # every undefined symbol must resolve against the running kernel 
 # release package: the kext, the scripts and the README
 package: $(KEXT)
 	rm -rf $(OUT)/axis-kext-darwin-arm64 && mkdir -p $(OUT)/axis-kext-darwin-arm64
-	cp -R $(KEXT) install.sh uninstall.sh README.md $(OUT)/axis-kext-darwin-arm64/
+	cp -R $(KEXT) install.sh uninstall.sh README.md ../../../LICENSE ../../../LICENSE-MIT ../../../LICENSE-GPL-2.0 ../../../LICENSING.md ../../../LICENSES $(OUT)/axis-kext-darwin-arm64/
+	cp -R $(CORE)/arch/licenses $(OUT)/axis-kext-darwin-arm64/notices
 	cd $(OUT) && ditto -c -k --keepParent axis-kext-darwin-arm64 axis-kext-darwin-arm64.zip
 
 clean:

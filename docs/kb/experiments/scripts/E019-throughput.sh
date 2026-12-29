@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # throughput: BIN PATHS [DELAY2_MS]; iperf3 TCP A->B 5 s, 4 streams and 1 stream
 cd /tmp/axis-lab; BIN=$1; P=$2; D=${3:-0}
 sh lab.sh heal 1; sh lab.sh heal 2

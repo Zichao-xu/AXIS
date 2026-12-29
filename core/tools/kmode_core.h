@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // Kernel mode of the AXIS service (D011), platform-independent part: the device layer stays in
 // userspace and keeps the kernel data path's keys, send key and data endpoint in step with it.
 // The platform gives a command function (Linux: generic netlink, Windows: IOCTL) and feeds

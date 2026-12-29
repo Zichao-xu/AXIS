@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # restart: BIN; ping every 10 ms for 25 s, restart B's process at 2 s
 cd /tmp/axis-lab; BIN=$1
 sh lab.sh heal 1; sh lab.sh heal 2

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E035 guest only. One static device per process, two service hooks.
 // The guest module and KIF remain unmodified. No live configuration edits.
 #define KERNEL_LAB

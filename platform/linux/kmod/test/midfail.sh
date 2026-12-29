@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # D016 mid-session: when the kernel path stops during a session, the engine says why. Node 1's kernel
 # interface is deleted under a live session. auto must print the cause, restart in userspace as
 # no-driver and carry traffic again; kernel must print the cause and exit non-zero.

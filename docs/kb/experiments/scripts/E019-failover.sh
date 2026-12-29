@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # failover: BIN SIZE [AFLAGS]; ping every 10 ms for 8 s, cut path 1 at 2 s
 cd /tmp/axis-lab; BIN=$1; SZ=$2; shift 2
 sh lab.sh heal 1; sh lab.sh heal 2

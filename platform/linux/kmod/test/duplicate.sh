@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Spec 7.6 on the kernel data path: node 1 lists 10.77.9.9 for both peers, node 3 last, so node 3
 # owns it. Node 1 must stay on the kernel path, send 10.77.9.9 to node 3 only, and accept that
 # source from node 3 only. Disposable Linux VM, as root: duplicate.sh AXIS AXIS.KO [MODE]

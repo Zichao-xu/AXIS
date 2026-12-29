@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E003: veth 基线 vs 内核 WireGuard vs wireguard-go，单机两个网络命名空间之间。
 # 只在一次性的特权容器里运行，容器退出即全部清理。
 set -u

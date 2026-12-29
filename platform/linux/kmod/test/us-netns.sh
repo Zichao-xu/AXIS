@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Userspace axis (core/build/axis) in the same topology (namespaces usa / usb), for comparison.
 set -e
 X=${X:-../../../core/build/axis}

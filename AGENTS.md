@@ -13,4 +13,5 @@ Before changing anything, read [the handoff](docs/HANDOFF.md) (where things stan
 - Run `make test`. For peer or path changes, also verify real traffic through the affected transitions.
 - Keep experimental code out of other projects' production builds until the handoff records acceptance on real devices.
 - When you finish or pass work on, **rewrite** the handoff to the current state instead of adding an entry. Record each owner decision in [decisions](docs/kb/decisions/) and put evidence in an experiment. `make test` checks the handoff size and document links.
+- Follow [D022](docs/kb/decisions/D022-license-scope.md) and [the file map](LICENSING.md). Use GPL-2.0-only OR Apache-2.0 for general AXIS code and shared interfaces. Reserve GPL-2.0-only for dedicated Linux kernel code, builds and tests. Keep historical and upstream grants intact. Check `reuse lint`. Never distribute the incompatible Linux binary module.
 - The repository `Zichao-xu/AXIS` is public. No host names, addresses, ports or machine names of real deployments; use placeholders. Write public text in concise English.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Which data path a standalone profile selects, and why (D016). A typical network must stay on
 // the kernel path. A known kernel gap must still report its reason: when a gap closes, this test
 // fails until the gap leaves D016 and this file.

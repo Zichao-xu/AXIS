@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Shared by the namespace tests. Remove private files once both nodes start.
 profiles=$(mktemp -d "/tmp/axis-$1.XXXXXXXX")
 trap 'rm -rf "$profiles"' EXIT

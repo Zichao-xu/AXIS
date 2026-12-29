@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
+version = 1
+
+# Project material that does not use inline headers. Software has its own tags.
+[[annotations]]
+path = [
+  "*.md", ".gitignore", "core/.gitignore", "core/arch/*/README.md",
+  "docs/**/*.md", "docs/brand/*.png", "docs/spec/*.txt", "docs/kb/experiments/data/*", "docs/kb/experiments/scripts/*.txt",
+  "formal/.gitignore", "formal/**/*.md", "packages/axiscore/README.md", "packages/axiscore/VERSION",
+  "lab/**/*.md", "lab/*/.gitignore", "lab/baremetal/*.conf", "lab/privacy/*.patch",
+  "lab/privacy/*.sha256", "platform/**/*.md", "platform/**/.gitignore", "platform/**/*.plist",
+  "platform/axis.conf.example", "platform/windows/kmod/axis.vcxproj",
+]
+SPDX-FileCopyrightText = "2026 NERV Systems Lab"
+SPDX-License-Identifier = "GPL-2.0-only OR Apache-2.0"
+
+# Keep the historical records of the AGPL edition with their original grant.
+[[annotations]]
+path = ["docs/kb/decisions/D021-licensing.md", "docs/kb/experiments/E058-license-packaging.md"]
+SPDX-FileCopyrightText = "2026 NERV Systems Lab"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# See core/arch/*/README.md and lab/dpbench/ossl-asm/README.md for provenance.
+[[annotations]]
+path = [
+  "core/arch/aarch64/*.S", "core/arch/aarch64/arm_arch.h", "core/arch/licenses/OpenSSL",
+  "core/arch/x86_64/aesni-*", "core/arch/x86_64/ghash-*",
+  "lab/dpbench/ossl-asm/*.S", "lab/dpbench/ossl-asm/arm_arch.h",
+]
+SPDX-FileCopyrightText = "The OpenSSL Project Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["core/arch/x86_64/*-bssl-*"]
+SPDX-FileCopyrightText = "The BoringSSL Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Local shim for BoringSSL's generated assembly.
+[[annotations]]
+path = ["core/arch/x86_64/openssl/asm_base.h"]
+SPDX-FileCopyrightText = "2026 NERV Systems Lab"
+SPDX-License-Identifier = "GPL-2.0-only OR Apache-2.0"
+
+# The Go notice here covers support code only, not the generated assembly.
+[[annotations]]
+path = ["core/arch/licenses/BoringSSL"]
+SPDX-FileCopyrightText = ["The BoringSSL Authors", "2009 The Go Authors"]
+SPDX-License-Identifier = "Apache-2.0 AND BSD-3-Clause"
+
+[[annotations]]
+path = ["third_party/libaegis/**"]
+SPDX-FileCopyrightText = "2023-2026 Frank Denis"
+SPDX-License-Identifier = "MIT"
+
+# These exact upstream Markdown files contain a parenthesized CC-BY-4.0
+# tag. Restate that grant without the Markdown closing parenthesis.
+[[annotations]]
+path = [
+  "third_party/mldsa-native/API-CONVENTIONS.md",
+  "third_party/mldsa-native/BIBLIOGRAPHY.md",
+  "third_party/mldsa-native/BUILDING.md",
+  "third_party/mldsa-native/CONTRIBUTING.md",
+  "third_party/mldsa-native/FIPS202.md",
+  "third_party/mldsa-native/MAINTAINERS.md",
+  "third_party/mldsa-native/README.md",
+  "third_party/mldsa-native/RELEASE.md",
+  "third_party/mldsa-native/SECURITY.md",
+  "third_party/mldsa-native/SOUNDNESS.md",
+  "third_party/mldsa-native/STDLIB.md",
+  "third_party/mldsa-native/mldsa/README.md",
+  "third_party/mldsa-native/mldsa/src/fips202/native/armv81m/README.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The mldsa-native project authors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["third_party/mldsa-native/RELICENSE.md"]
+SPDX-FileCopyrightText = "The mldsa-native project authors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# The lock file is generated from the upstream flake.nix.
+[[annotations]]
+path = ["third_party/mldsa-native/flake.lock"]
+SPDX-FileCopyrightText = ["The mldsa-native project authors", "The mlkem-native project authors"]
+SPDX-License-Identifier = "Apache-2.0 OR ISC OR MIT"
+
+[[annotations]]
+path = [
+  "third_party/mldsa-native/.clang-tidy",
+  "third_party/mldsa-native/.gitignore",
+  "third_party/mldsa-native/CODEOWNERS",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "The mldsa-native project authors"
+
+# These exact upstream Markdown files contain a parenthesized CC-BY-4.0
+# tag. Restate that grant without the Markdown closing parenthesis.
+[[annotations]]
+path = [
+  "third_party/mlkem-native/API-CONVENTIONS.md",
+  "third_party/mlkem-native/BIBLIOGRAPHY.md",
+  "third_party/mlkem-native/BUILDING.md",
+  "third_party/mlkem-native/CONTRIBUTING.md",
+  "third_party/mlkem-native/FIPS202.md",
+  "third_party/mlkem-native/MAINTAINERS.md",
+  "third_party/mlkem-native/README.md",
+  "third_party/mlkem-native/REFERENCE.md",
+  "third_party/mlkem-native/RELEASE.md",
+  "third_party/mlkem-native/SECURITY.md",
+  "third_party/mlkem-native/SOUNDNESS.md",
+  "third_party/mlkem-native/STDLIB.md",
+  "third_party/mlkem-native/mlkem/README.md",
+  "third_party/mlkem-native/mlkem/src/fips202/native/armv81m/README.md",
+  "third_party/mlkem-native/mlkem/src/native/aarch64/README.md",
+  "third_party/mlkem-native/mlkem/src/native/ppc64le/README.md",
+  "third_party/mlkem-native/mlkem/src/native/riscv64/README.md",
+  "third_party/mlkem-native/mlkem/src/native/x86_64/README.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The mlkem-native project authors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["third_party/mlkem-native/RELICENSE.md"]
+SPDX-FileCopyrightText = "The mlkem-native project authors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# The lock file is generated from the upstream flake.nix.
+[[annotations]]
+path = ["third_party/mlkem-native/flake.lock"]
+SPDX-FileCopyrightText = ["The mldsa-native project authors", "The mlkem-native project authors"]
+SPDX-License-Identifier = "Apache-2.0 OR ISC OR MIT"
+
+[[annotations]]
+path = [
+  "third_party/mlkem-native/.clang-format",
+  "third_party/mlkem-native/.clang-tidy",
+  "third_party/mlkem-native/.envrc",
+  "third_party/mlkem-native/.gitignore",
+  "third_party/mlkem-native/CODEOWNERS",
+  "third_party/mlkem-native/Makefile.Microsoft_nmake",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "The mlkem-native project authors"

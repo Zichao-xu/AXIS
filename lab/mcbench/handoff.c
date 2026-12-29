@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // handoff (E012): cost of the pooled + ordered pipeline (core/tools/pipe.h) against
 // run-to-completion, with synthetic per-packet work. Linux only.
 //   handoff -K sources -C workers(0 = inline) -B batch -p produce_ns -w work_ns -d deliver_ns [-t s] [-j ringjobs]

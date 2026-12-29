@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E031. Only ephemeral loopback sockets owned by this fixture.
 #define PATH_CONTROLS
 #include "path-proof.c"

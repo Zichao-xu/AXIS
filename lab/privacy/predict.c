@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Appended to E037 by biscuit.sh predict. All table mutations follow acceptance.
 static pkt boxes38[MAX];
 static void init38(int n) {

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS allowed IPs (cryptokey routing, spec section 8.6): each peer owns a set of inner
 // prefixes. Sending: the longest prefix matching an inner packet's destination selects the
 // peer. Receiving: after authentication, the longest prefix matching the inner source must
