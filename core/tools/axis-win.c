@@ -273,7 +273,7 @@ static void name_of(const char *path, char *name, size_t n) { // C:\x\wg0.conf -
 
 static int axis_engine(int argc, char **argv, int (*load_conf)(const char *, conf *)) {
     if (argc == 3 && !_stricmp(argv[1], "show")) return show(argv[2]);
-    if (argc != 3 || strcmp(argv[1], "-f")) return 2;
+    if (argc != 3 || strcmp(argv[1], "-f")) { fprintf(stderr, "usage: axis -f - | show NAME   (as administrator)\n"); return 2; }
     g_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!g_stop) return 1;
     SetConsoleCtrlHandler(on_ctrl, TRUE);

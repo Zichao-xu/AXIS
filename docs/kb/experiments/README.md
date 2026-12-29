@@ -70,7 +70,7 @@ E046 to E053 say "hold", "isolated" or "keep out of production". That was true w
 |---|---|---|
 | [E046, E047, E048, E049](E046-continuity.md) Passive metadata candidates | E047 adopted in D013, with the E046 changes it builds on. E048 and E049 not adopted | Lab |
 | [E050](E050-e047-review.md) E047 review | Internal review; no external reviewer | Lab, devices |
-| [E051](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/e047-compat.sh) Version mismatch check | Adopted in D013; a script, no separate record | Lab |
+| [E051](../../../core/tests/test_compat.c) Version mismatch check | Adopted in D013; a script, no separate record | Lab |
 | [E052](E052-e047-acceptance.md) E047 size and trials | Adopted in D013, D014 | Lab, devices |
 | [E053](E053-openwrt-kernel.md) OpenWrt kernel | Adopted in D013 | Devices |
 | [E054](E054-device-acceptance.md) Windows and public network | Adopted in D013. One-sided setup failure unexplained | Devices |

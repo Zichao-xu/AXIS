@@ -148,9 +148,10 @@ static int interface_field(conf *cf, const char *k, char *v) {
 static inline int controller_conf(const char *path, conf *cf) {
     if (strcmp(path, "-")) { fputs("axis: use -f - with a controller\n", stderr); return -1; }
     char line[BUFSIZ];
-    int section = 0;
+    int section = 0, ln = 0;
     conf_init(cf);
     while (fgets(line, sizeof line, stdin)) {
+        ln++;
         if (!strchr(line, '\n')) break;
         char *t = trim(line);
         if (!*t) {
@@ -169,6 +170,8 @@ static inline int controller_conf(const char *path, conf *cf) {
             cf->has_priv = 1;
         } else if (interface_field(cf, k, v)) break;
     }
+    // The line may hold the key: name its number, never its text.
+    fprintf(stderr, "axis: controller input, line %d: invalid or incomplete [Interface], ended by an empty line\n", ln);
     axis_wipe(line, sizeof line);
     axis_wipe(cf, sizeof *cf);
     return -1;

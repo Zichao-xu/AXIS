@@ -44,9 +44,9 @@ NATIVE := $(addprefix $(OBJ)/,$(SRC:.c=.o) $(ASM_PQ:.S=.o) $(ASM_NATIVE:.S=.o))
 AUTH := $(OBJ)/src/auth.o
 # Deterministic randomness belongs exclusively to the vector executable.
 VECTORS := $(subst $(OBJ)/src/pq.o,$(OBJ)/src/pq-vectors.o,$(NATIVE))
-TESTS := $(addprefix $(OUT)/test_,core offload hs device vectors auth path)
+TESTS := $(addprefix $(OUT)/test_,core offload hs device vectors auth path e047 continuity mutation compat)
 
-all: $(filter-out $(OUT)/test_auth $(OUT)/test_path,$(TESTS)) $(OUT)/axis
+all: $(filter-out $(addprefix $(OUT)/test_,auth path e047 continuity mutation compat),$(TESTS)) $(OUT)/axis
 
 # Reuse objects only within the same native compiler configuration.
 .PHONY: check-flags
@@ -68,6 +68,12 @@ $(OUT)/test_vectors: tests/test_vectors.c $(VECTORS)
 $(OUT)/test_vectors: TEST_FLAGS := -DAXIS_TEST_RNG
 $(OUT)/test_device: tests/test_device.c $(NATIVE)
 $(OUT)/test_hs: tests/test_hs.c $(NATIVE)
+$(OUT)/test_e047: tests/test_e047.c $(VECTORS)
+$(OUT)/test_e047: TEST_FLAGS := $(SSL_INC)
+$(OUT)/test_continuity: tests/test_continuity.c $(filter-out $(OBJ)/src/device.o,$(NATIVE))
+$(OUT)/test_mutation: tests/test_mutation.c $(NATIVE)
+$(OUT)/test_compat: tests/test_compat.c $(NATIVE)
+$(OUT)/test_compat: TEST_FLAGS := -Itests/host
 $(OUT)/test_offload: tests/test_offload.c $(OBJ)/src/offload.o
 $(OUT)/axis: tools/main.c $(NATIVE)
 $(OUT)/fixture: tests/fixture.c $(NATIVE)
@@ -77,9 +83,9 @@ $(OUT)/test_auth: TEST_FLAGS := $(SSL_INC) $(PQ)
 $(OUT)/test_path: tests/test_path.c $(NATIVE)
 $(OUT)/test_path: TEST_FLAGS := -Wno-unused-function
 $(OUT)/test_hs $(OUT)/test_core: TEST_FLAGS := $(SSL_INC) -DAXIS_TEST_OPENSSL
-$(OUT)/test_auth $(OUT)/test_hs $(OUT)/test_core: TEST_LIBS := $(SSL_LIB)
+$(OUT)/test_auth $(OUT)/test_hs $(OUT)/test_core $(OUT)/test_e047: TEST_LIBS := $(SSL_LIB)
 $(TESTS) $(OUT)/axis $(OUT)/fixture:
-	$(CC) $(CFLAGS) $(INC) $(TEST_FLAGS) -pthread -MMD -MP -MT $@ -MF $@.d -o $@ $(firstword $(filter %.c,$^)) $(filter %.o,$^) $(TEST_LIBS) $(LIBS)
+	$(CC) $(CFLAGS) $(TEST_FLAGS) $(INC) -pthread -MMD -MP -MT $@ -MF $@.d -o $@ $(firstword $(filter %.c,$^)) $(filter %.o,$^) $(TEST_LIBS) $(LIBS)
 
 -include $(addsuffix .d,$(TESTS) $(OUT)/axis $(OUT)/fixture) $(NATIVE:.o=.d) $(AUTH:.o=.d) $(OBJ)/src/pq-vectors.d
 
@@ -121,6 +127,10 @@ test: $(TESTS) $(OUT)/test_roam $(OUT)/axis $(OUT)/fixture
 	$(OUT)/test_offload
 	$(OUT)/test_hs
 	$(OUT)/test_device
+	$(OUT)/test_e047
+	$(OUT)/test_continuity
+	$(OUT)/test_mutation
+	$(OUT)/test_compat
 	$(OUT)/test_vectors ../docs/spec/axis-e047-vectors.txt
 
 clean:

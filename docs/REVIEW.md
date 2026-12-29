@@ -11,7 +11,7 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 | 3 | `docs/kb/decisions/D006-*.md`, `D007-*.md` | 按车道的计数器、自适应多核数据面 |
 | 4 | `core/src/handshake.c`、`device.c`、`dataplane.c`、`allowedips.c` | 核心实现 |
 | 5 | `core/tools/axis.c`、`core/tools/pipe.h` | 隧道工具与多线程流水线 |
-| 6 | `formal/axis_v3.pvm` | v3 的 ProVerif 模型（`formal/run.sh` 跑全部场景），不含 E047 新增的准入和 receipt（规范 §10） |
+| 6 | `formal/axis_v3.pvm` | ProVerif 模型，含 v3 和 E047 两个变体（`formal/run.sh` 跑全部场景）；`formal/e047_views.pvm` 检查旁观者能关联出什么（范围见规范 §10） |
 
 构建与测试：`cd core && make test`。macOS（AArch64）、Linux AArch64、Linux x86_64 均可（Linux 需 `libssl-dev`；OpenSSL < 3.5 时跳过 ML-KEM 互通）。会跑 AEAD 与 OpenSSL 互通、TSO/GRO、握手篡改、设备层 19 个网络场景（含双线程竞争），并逐字节核对测试向量。
 
