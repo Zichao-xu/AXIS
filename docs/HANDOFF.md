@@ -3,7 +3,7 @@
 Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/), history to git.
 
-Updated 2026-12-26 · AXIS is source only. Binary previews through v31 are archived as drafts. The README directs package users to Xtrim. `core/tests/hybrid.sh` passes with the engine on a Linux VM.
+Updated 2026-12-29 · AXIS distributes source under [AGPL-3.0-only with defined exceptions](../LICENSING.md) from [D021](kb/decisions/D021-licensing.md). Earlier grants remain in effect. The Linux binary module cannot be distributed with its current assembly. Xtrim owns product releases. The [standalone C SDK](../packages/axiscore/) builds from the engine and platform sources. Engine and SDK build rules and CI use no lab code. Run `make ci-check` with PyYAML for the repository and workflow checks.
 
 ## Now
 

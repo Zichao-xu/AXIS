@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
 // Control device \\.\AxisCtl (administrators only, SDDL_DEVOBJ_SYS_ALL_ADM_ALL) carrying the D011
 // interface (platform/kernel/axis_kif.h): the service's commands, and events by inverted call
 // (a pended GET_EVENT read is completed with the next event), as wireguard-nt serves its userspace.

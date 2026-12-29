@@ -56,7 +56,7 @@
 
 ## 3. 源码结构（Linux 内核版）
 
-【事实，内核 `drivers/net/wireguard/`；文件规模参照 `third_party/wolfguard/kernel-src` 的对应文件】
+【事实，内核 `drivers/net/wireguard/`；文件规模参照 [wolfGuard `kernel-src`](reference-implementations.md#wolfguard) 的对应文件】
 
 | 文件 | 职责 | wolfGuard 对应文件行数 |
 |---|---|---|

@@ -12,7 +12,7 @@ rm -rf "$obj" "$out"
 mkdir -p "$out/lib" "$out/bin" "$obj"
 cp -R include "$out/"
 cp -R arch/licenses "$out/"
-cp ../LICENSE "$out/"
+cp ../LICENSE ../LICENSE-MIT ../LICENSE-GPL-2.0 ../LICENSING.md "$out/"
 for p in mlkem-native mldsa-native; do cp ../third_party/$p/LICENSE "$out/licenses/$p"; done
 cc=(zig cc)
 src=(src/*.c src/pq_asm.S)
@@ -43,8 +43,7 @@ windows)
   bin=axiscore.exe lib=axiscore.dll tool=tools/axis-win.c
   link=(-s -lws2_32 -liphlpapi -lbcrypt -ladvapi32)
   shared+=(-Wl,--export-all-symbols)
-  wt=build/sdk/wintun
-  sh ../packages/axiscore/wintun.sh
+  wt=$(make -s --no-print-directory wintun)
   cp "$wt/bin/$arch/wintun.dll" "$out/bin/"
   cp "$wt/LICENSE.txt" "$out/licenses/Wintun.txt"
   flags+=(-I$wt/include -I../platform/windows/compat)

@@ -11,7 +11,6 @@ on:
       - 'core/arch/x86_64/**'
       - 'core/tests/**'
       - 'third_party/mlkem-native/**'
-      - 'lab/x86aead/bench.c'
       - 'docs/spec/axis-e047-vectors.txt'
       - '!**/*.md'
       - '.github/workflows/x86-tiers.yml'
@@ -37,7 +36,5 @@ jobs:
           done
       - name: throughput (one check, not a benchmark suite)
         run: |
-          cd core
-          SRC="src/allowedips.c src/aead_aarch64.c src/aead_x86_64.c src/dataplane.c src/offload.c src/pq.c src/handshake.c src/device.c src/pq_asm.S"
-          cc -O2 -Iinclude -Isrc -Iarch/x86_64 -o /tmp/bench-direct $SRC arch/x86_64/*-elf.S ../lab/x86aead/bench.c -lpthread
-          for t in 1 2 3 4; do AXIS_X86_TIER=$t /tmp/bench-direct; done
+          make -C core build/x86/bench
+          for t in 1 2 3 4; do AXIS_X86_TIER=$t core/build/x86/bench; done

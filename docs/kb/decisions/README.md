@@ -39,3 +39,4 @@ Each record is kept as written, so older ones describe the system of their day. 
 | D018 | Never adopted | A proposal for the first connection, not merged; the number stays unused | — |
 | [D019](D019-brand-mark.md) Brand mark | Current | | — |
 | [D020](D020-core-and-product.md) Core and product | Current | | [E056](../experiments/E056-live-peers.md) |
+| [D021](D021-licensing.md) Licensing | Current | [Scope](../../../LICENSING.md) | [E058](../experiments/E058-license-packaging.md) |

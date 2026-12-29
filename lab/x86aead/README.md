@@ -1,6 +1,6 @@
 # x86-64 AEAD by direct call: one throughput check
 
-`bench.c` seals one packet per call (16-byte AD) through `axis_aead`, single thread. Run 2026-12-12 on a Ryzen 9 7945HX (Zen 4, WSL2) against OpenSSL 3.0.13 EVP; for tiers 1 and 2, EVP was held to the same instructions with `OPENSSL_ia32cap` (`:~0x60000000000` without VAES/VPCLMULQDQ, plus `~0x1040000000000000` without AVX/MOVBE).
+[The CI throughput fixture](../../core/tests/bench_x86.c) seals one packet per call (16-byte AD) through `axis_aead`, single thread. Run 2026-12-12 on a Ryzen 9 7945HX (Zen 4, WSL2) against OpenSSL 3.0.13 EVP; for tiers 1 and 2, EVP was held to the same instructions with `OPENSSL_ia32cap` (`:~0x60000000000` without VAES/VPCLMULQDQ, plus `~0x1040000000000000` without AVX/MOVBE).
 
 | Tier | 64 B | 1420 B | 8192 B | EVP at the same tier (64 / 1420 / 8192) |
 |---|---|---|---|---|

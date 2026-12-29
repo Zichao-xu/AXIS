@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
 // The kernel core's platform functions on Windows (kcore.h): readers hold the adapter's lock
 // shared (DISPATCH_LEVEL), writers exclusive, so a keypair replaced under the exclusive lock is
 // freed at once. Commands arrive at PASSIVE_LEVEL (ioctl.c).

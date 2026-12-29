@@ -41,7 +41,7 @@ check: $(KEXT) # every undefined symbol must resolve against the running kernel 
 # release package: the kext, the scripts and the README
 package: $(KEXT)
 	rm -rf $(OUT)/axis-kext-darwin-arm64 && mkdir -p $(OUT)/axis-kext-darwin-arm64
-	cp -R $(KEXT) install.sh uninstall.sh README.md $(OUT)/axis-kext-darwin-arm64/
+	cp -R $(KEXT) install.sh uninstall.sh README.md ../../../LICENSE ../../../LICENSE-MIT ../../../LICENSE-GPL-2.0 ../../../LICENSING.md $(CORE)/arch/licenses $(OUT)/axis-kext-darwin-arm64/
 	cd $(OUT) && ditto -c -k --keepParent axis-kext-darwin-arm64 axis-kext-darwin-arm64.zip
 
 clean:

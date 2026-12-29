@@ -22,6 +22,13 @@ make         # Build core/build/axis
 make test    # Run the core checks
 ```
 
+## Source layout
+
+- [core/](core/) builds the engine and exposes the C API. [platform/](platform/) supplies driver and host integration. The Windows engine and the [standalone SDK](packages/axiscore/) both use the core build's Wintun dependency.
+- [packages/axiscore/](packages/axiscore/) assembles a local SDK from that source. Product apps, installers, Mesh and package feeds live in Xtrim.
+- [lab/](lab/) contains experiments. Engine and SDK builds, tests and CI use no lab code. Only lab benchmarks use libaegis.
+- `make check` runs the documentation, size and data path checks. `make ci-check` also checks build dependencies, workflow coverage and gate rules with PyYAML.
+
 ## Connect two devices
 
 Each device creates a private profile, and one device pairs them. Run these with the `axis` engine:
@@ -67,15 +74,16 @@ See [device test results](docs/HANDOFF.md#accepted-on-real-devices) for what has
 
 | Directory | Source | Version | License | Contents |
 |---|---|---|---|---|
-| `wolfguard/` | [wolfSSL/wolfGuard](https://github.com/wolfSSL/wolfGuard) | `ebf6933645bc92ad2bba9c42b6d96a4b7db32897` | GPL-2.0 | Reference implementation for Linux using AES-256-GCM, secp256r1, and SHA-256. Includes `wolfguard.ko` and `wg-fips`, depends on wolfSSL, and uses a distinct wire protocol. |
 | `mlkem-native/` | [pq-code-package/mlkem-native](https://github.com/pq-code-package/mlkem-native) | v2.1.0 `4d69d6b0358e678e3a694ea1bb8404a41770f68e` | Apache-2.0 / ISC / MIT | ML-KEM (FIPS 203), with x86 and AArch64 assembly. AXIS builds `mlkem/mlkem_native.c` as a single translation unit. |
 | `mldsa-native/` | [pq-code-package/mldsa-native](https://github.com/pq-code-package/mldsa-native) | v2.1.0 `c9999d77599a9f0f0281ad745ad59a83f177b22c` | Apache-2.0 / ISC / MIT | ML-DSA (FIPS 204) reference code with x86 and AArch64 assembly. |
 | `libaegis/` | [aegis-aead/libaegis](https://github.com/aegis-aead/libaegis) | `9cbf48a77c32184b0695e7f87389add8c862adc0` | MIT | AEGIS implementations used for comparison with AES-256-GCM, with x86 and ARM acceleration. |
 
-The AXIS core is written in C. wolfGuard is included for reference. Record the upstream version in the commit message when updating a third-party copy.
+The [wolfGuard source note](docs/kb/reference-implementations.md#wolfguard) records the earlier reference copy and its license. Record the upstream version in the commit message when updating a third-party copy.
 
 </details>
 
 ## License
 
-AXIS's own code is MIT-licensed ([LICENSE](LICENSE)). Third-party directories keep their own licenses, listed above.
+AXIS uses [GNU AGPL version 3 only](LICENSE) (`AGPL-3.0-only`) for its own software in this edition. Commercial use and sale are allowed. If you modify the program and your version supports remote network interaction, prominently offer all remote users its Corresponding Source at no charge under section 13.
+
+See [licensing and exceptions](LICENSING.md) for the [historical MIT grant](LICENSE-MIT), the historical Linux kernel GPLv2 option and third-party terms. The current Linux binary module remains unsuitable for distribution under the [existing licensing restriction](platform/linux/kmod/README.md).

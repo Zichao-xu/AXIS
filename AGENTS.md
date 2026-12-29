@@ -13,4 +13,5 @@ Before changing anything, read [the handoff](docs/HANDOFF.md) (where things stan
 - Run `make test`. For peer or path changes, also verify real traffic through the affected transitions.
 - Keep experimental code out of other projects' production builds until the handoff records acceptance on real devices.
 - When you finish or pass work on, **rewrite** the handoff to the current state instead of adding an entry. Record each owner decision in [decisions](docs/kb/decisions/) and put evidence in an experiment. `make test` checks the handoff size and document links.
+- Follow [the licensing decision](docs/kb/decisions/D021-licensing.md) and [license scope](LICENSING.md). New AXIS software uses AGPL-3.0-only. Keep prior grants and third-party notices. Before editing a historical dual-license file, distinguish new work from the original grant in its header and any module metadata. Never ship the incompatible Linux binary module.
 - The repository `Zichao-xu/AXIS` is public. No host names, addresses, ports or machine names of real deployments; use placeholders. Write public text in concise English.

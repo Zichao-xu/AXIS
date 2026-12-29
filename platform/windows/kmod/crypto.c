@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
 // The core's AES-256-GCM (core/src/aead_x86_64.c and its Win64 assembly) in the driver (D010
 // step 3): CPU tier chosen once at load and the core's known-answer test before the driver accepts
 // any adapter. Keypairs are the kernel core's (platform/kernel/kcore.c).

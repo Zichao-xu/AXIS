@@ -1,10 +1,10 @@
 # D014 — Size budget under principle 11
 
-Status: each row approved by the owner on the date shown. This ledger is the only place the limits of [principle 11](../../PRINCIPLES.md) are written: the current limit is the last entry in each column. `lab/privacy/e047-size.sh` reads them from here.
+Status: each row approved by the owner on the date shown. This ledger is the only place the limits of [principle 11](../../PRINCIPLES.md) are written: the current limit is the last entry in each column. The [size check](../../../core/tests/e047-size.sh) reads them from here.
 
 ## Counting
 
-Count physical lines, comments and blank lines included. Run `sh lab/privacy/e047-size.sh`. Protocol is the four protocol C/header pairs. Total is core `src/*.c`, `include/axis/*.h` and tools C/headers, plus the shared Linux UDP adapter. The iOS adapter is counted separately. Mesh is counted separately. Keep authentication, failure handling and erasure explicit. Moving or compressing code to meet a limit is not a reduction.
+Count physical lines, comments and blank lines included. Run `make check`. Protocol is the four protocol C/header pairs. Total is core `src/*.c`, `include/axis/*.h` and tools C/headers, plus the shared Linux UDP adapter. The iOS adapter is counted separately. Mesh is counted separately. Keep authentication, failure handling and erasure explicit. Moving or compressing code to meet a limit is not a reduction.
 
 ## Ledger
 

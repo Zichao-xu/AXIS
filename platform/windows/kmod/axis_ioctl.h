@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: AGPL-3.0-only */
 /* IOCTL interface of the AXIS Windows driver (D010 step 2), shared with tool/axis-ntctl.c.
  * Control device \\.\AxisCtl, administrators only. Step 2 addresses the first adapter. */
 #pragma once

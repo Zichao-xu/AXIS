@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
 // UDP through Winsock Kernel (D010 step 2), after wireguard-nt driver/socket.c in shape:
 // one datagram socket per adapter, receive by event callback, send by asynchronous IRP.
 #include <ndis.h>

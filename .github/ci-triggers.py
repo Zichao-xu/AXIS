@@ -1,9 +1,11 @@
 """Offline CI routing checks. Run with Python 3 and PyYAML after editing workflow filters."""
 from fnmatch import fnmatchcase
 from pathlib import Path
+import subprocess
 import yaml
 
-root = Path(__file__).resolve().parents[1] / ".github/workflows"
+repo = Path(__file__).resolve().parents[1]
+root = repo / ".github/workflows"
 workflows = {p.stem: yaml.load(p.read_text(), Loader=yaml.BaseLoader) for p in root.glob("*.yml") if p.stem != "checks"} # checks runs on everything
 
 
@@ -35,6 +37,12 @@ def selected(trigger, path, tag=False, branch="feature"):
 drivers = {"windows-driver", "linux-kmod", "macos-kext"}
 cases = {
     "README.md": set(),
+    "lab/privacy/admission.c": set(),
+    "third_party/libaegis/src/aegis128l/aegis128l.c": set(),  # lab only
+    "third_party/mlkem-native/mlkem/mlkem_native.c": {"engine", "x86-tiers"},
+    "third_party/mldsa-native/LICENSE": {"engine"},
+    "core/tests/bench_x86.c": {"engine", "x86-tiers"},
+    "core/Makefile": {"engine", "x86-tiers"},
     "core/tools/axis.c": {"engine", "linux-kmod"}, # the driver tests run the engine
     "core/src/handshake.c": {"engine", "x86-tiers"},
     "core/src/dataplane.c": drivers | {"engine", "x86-tiers"},
@@ -47,6 +55,26 @@ for branch in ("feature", "main"):
         actual = {name for name, job in workflows.items()
                   if selected(job["on"].get("push"), change, change == "v7", branch)}
         assert actual == expected, (branch, change, actual, expected)
+# Build and test entry points must work without the lab. The core and
+# platform builds also have to work without the optional SDK packaging.
+paths = subprocess.check_output(["git", "ls-files", "-z", "--", "Makefile", "core", "platform",
+                                 "packages", ".github/workflows"], cwd=repo, text=True)
+checked = 0
+for path in filter(None, paths.split("\0")):
+    src = repo / path
+    if src.suffix == ".md" or src.name == ".gitignore" or "licenses" in src.parts:
+        continue
+    checked += 1
+    forbidden = ["lab/", "third_party/libaegis"]
+    if path.startswith(("core/", "platform/")):
+        forbidden.append("packages/")
+    for line, text in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
+        if text.lstrip().startswith(("# ", "//", "/*", "* ")):
+            continue
+        for target in forbidden:
+            if target in text.replace("\\", "/"):
+                raise SystemExit(f"{path}:{line}: unexpected dependency on {target}")
+print(f"Source and build dependencies checked in {checked} files")
 for path in root.glob("*.yml"):
     for token in ("gh release", "contents: write", "actions/upload-artifact"):
         assert token not in path.read_text(), (path, token)

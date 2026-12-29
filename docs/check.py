@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Keep the agent-facing documents current: run from the repository root."""
+from hashlib import sha256
+from pathlib import Path
 import os, re, subprocess, sys
 
 HANDOFF_MAX = 80
@@ -7,6 +9,22 @@ errors = []
 
 files = subprocess.run(["git", "ls-files", "*.md"], capture_output=True, text=True, check=True).stdout.split()
 files = [f for f in files if not f.startswith("third_party/") and os.path.exists(f)]
+
+# D021. Keep the complete upstream license texts and the pre-transition notice.
+for name, digest in {
+    "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "LICENSE-MIT": "3155a6e4a0ed3a71b40362e4691afae5d01675d69de4ff9d9bd9cafe81cbd756",
+    "LICENSE-GPL-2.0": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+}.items():
+    if sha256(Path(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != digest:
+        errors.append(f"{name}: license text changed")
+for name in ("README.md", "LICENSING.md", "packages/axiscore/README.md", "AGENTS.md", "docs/HANDOFF.md"):
+    if "AGPL-3.0-only" not in Path(name).read_text(encoding="utf-8"):
+        errors.append(f"{name}: missing the current license identifier")
+for folder in ("platform/macos/kext", "platform/windows/kmod"):
+    for path in Path(folder).iterdir():
+        if path.suffix in (".c", ".h", ".inf") and "SPDX-License-Identifier: AGPL-3.0-only" not in path.read_text().splitlines()[0]:
+            errors.append(f"{path}: check the current AXIS license header")
 
 # Relative links must resolve.
 link = re.compile(r"\]\(([^)\s]+)\)")

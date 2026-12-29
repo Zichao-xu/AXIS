@@ -1,5 +1,7 @@
 # lab/：实验性实现（可丢弃）
 
+The build, local tests and CI use no lab code. The [x86 throughput fixture](../core/tests/bench_x86.c) lives with the engine tests. Use `make check` at the repository root for the project checks.
+
 这里的代码只为回答 `docs/kb/` 里的具体问题，不是 AXIS 的正式代码结构。每个子目录对应知识库里的实验编号。
 
 | 目录 | 实验 | 内容 |
