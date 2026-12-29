@@ -36,7 +36,7 @@ def selected(trigger, path, tag=False, branch="feature"):
     return result
 
 
-drivers = {"windows-driver", "linux-kmod", "macos-kext"}
+drivers = {"windows-driver", "linux-kmod"} # macos-kext runs by hand: make mac
 cases = {
     "README.md": set(),
     "core/tests/fixture.c": {"engine", "linux-kmod", "x86-tiers"},
@@ -50,7 +50,7 @@ cases = {
     "core/src/dataplane.c": drivers | {"engine", "x86-tiers"},
     "platform/kernel/kcore.c": drivers | {"engine"},
     "platform/windows/kmod/data.c": {"engine", "windows-driver"},
-    "v7": set(workflows) - {"gate"},
+    "v7": set(workflows) - {"gate", "macos-kext"},
 }
 for branch in ("feature", "main"):
     for change, expected in cases.items():

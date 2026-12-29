@@ -38,4 +38,4 @@ Updated 2026-12-29 · AXIS distributes source under [GPL-2.0-only OR Apache-2.0 
 
 ## Merging and releases
 
-`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. CI builds the engine and drivers without publishing them. Source tags are optional. Preserve historical tags and release assets.
+`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. It does not cover Apple silicon: run `make mac` on such a Mac first and record the result in the pull request. CI builds the engine and drivers without publishing them. Source tags are optional. Preserve historical tags and release assets.
