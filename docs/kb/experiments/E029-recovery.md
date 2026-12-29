@@ -10,7 +10,7 @@ neither production v3 nor its existing unknown-index RESET behavior.
 
 ## Experiment
 
-[Source](../../../lab/privacy/recovery.c) · [Timing and controls](data/E029-recovery.txt)
+[Source](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/recovery.c) · [Timing and controls](data/E029-recovery.txt)
 
 [E028](E028-feedback.md) tested sparse feedback. Here A does not know
 which packet will first reach a restarted B, so every A payload carries
@@ -87,7 +87,7 @@ quiet interval. No clock synchronization, disk I/O or hardware tests.
 
 ## Evidence and cost
 
-[Symbolic checks](../../../lab/privacy/recovery-model.sh) · [Results](data/E029-model.txt)
+[Symbolic checks](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/recovery-model.sh) · [Results](data/E029-model.txt)
 
 The extended v3 model exposes an abstract MAC and timestamp with the
 confirmed A payload. Both payload secrets remained hidden after later
@@ -99,7 +99,7 @@ erasure. A native check verified zeroed keypair and control AEAD storage
 after wiping an unheld slot. This is not proof of crash-time erasure.
 The separate pre-pair HELLO issue in E021 remains.
 
-[CPU fixture](../../../lab/privacy/recovery-cost.c) · [Measurements](data/E029-cost.txt)
+[CPU fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/recovery-cost.c) · [Measurements](data/E029-cost.txt)
 
 24 extra bytes per payload, 2400 bytes/s at 100 sends/s. A 1232-byte
 UDP limit leaves 1176 payload bytes instead of 1200. In three macOS

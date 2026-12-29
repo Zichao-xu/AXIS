@@ -9,7 +9,7 @@ met strict silence, low write cost and D008 timing together.
 
 ## State boundary
 
-[Timing fixture](../../../lab/privacy/ticket.c) · [Output](data/E030-ticket.txt)
+[Timing fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/ticket.c) · [Output](data/E030-ticket.txt)
 
 Assume one pair, one direction and lane zero. At session setup B assigns
 a non-repeating generation to A via an assumed authenticated channel.
@@ -83,7 +83,7 @@ results imply a physical device deadline or permanent failure.
 
 ## Replay and first arrival
 
-[Process tests](../../../lab/privacy/ticket-store.c) · [Results](data/E030-store.txt)
+[Process tests](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/ticket-store.c) · [Results](data/E030-store.txt)
 
 A child reopens an eight-byte temporary record, validates a request and
 exits at a chosen step. The parent recreates B and reloads the record.
@@ -117,7 +117,7 @@ and [QUIC path validation](https://www.rfc-editor.org/rfc/rfc9000.html#section-8
 
 ## Symbolic scope
 
-[Model](../../../lab/privacy/ticket.pv) · [Runner](../../../lab/privacy/ticket-model.sh) · [Results](data/E030-model.txt)
+[Model](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/ticket.pv) · [Runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/ticket-model.sh) · [Results](data/E030-model.txt)
 
 One ideal atomic redemption per generation gave injective correspondence
 with issue. The wrong-path event remained reachable. Allowing repeated

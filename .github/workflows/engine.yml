@@ -3,17 +3,14 @@
 name: engine
 on:
   push:
-    paths: ['core/**', 'platform/**', 'packages/axiscore/**', 'third_party/mlkem-native/**', 'third_party/mldsa-native/**', 'docs/spec/axis-e047-vectors.txt', '.github/workflows/engine.yml']
+    paths: ['core/**', 'platform/**', 'third_party/mlkem-native/**', 'third_party/mldsa-native/**', 'docs/spec/axis-e047-vectors.txt', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
 
 jobs:
   macos:
-    strategy:
-      matrix:
-        runner: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel # Apple silicon: make mac, before merging
     steps:
       - uses: actions/checkout@v5
       - run: brew list openssl@3 >/dev/null || brew install openssl@3

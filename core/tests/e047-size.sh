@@ -19,7 +19,7 @@ sources() {
 count=$(protocol .)
 core=$(sources core/src core/include core/tools)
 shared=$(sources platform/kernel)
-adapters=$(sources platform/linux platform/macos platform/windows platform/openwrt)
+adapters=$(sources platform/linux platform/macos platform/windows)
 total=$((core+shared+adapters))
 # The five-line iOS SDK fallback is already included in core. Count it once.
 ios_rng=0

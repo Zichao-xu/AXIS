@@ -4,7 +4,7 @@
 # Run on an idle Mac with the test kext loaded. No DNS or default route changes.
 set -eu
 [ "$(id -u)" = 0 ] && [ "$(uname)" = Darwin ]
-x=$(realpath "${1:?pass the axis binary}")
+x=$(realpath "${1:?pass core/build/fixture}")
 src=$(dirname "$0")/sizes.c
 umask 077
 tmp=$(mktemp -d)
@@ -17,18 +17,16 @@ cleanup() {
 trap cleanup EXIT
 cc -Wall -Wextra -Werror "$src" -o "$tmp/sizes"
 cd "$tmp"
-for i in 1 2; do "$x" init "$i.conf" >/dev/null; done
-"$x" pair 1.conf 2.conf.pub link >/dev/null
+"$x" generate .
 for i in 1 2; do
     j=$((3-i))
-    set -- $("$x" pq-import "$i.conf" "$j.conf.pub" link)
+    cp "node$i" "$i.conf"
     cat >> "$i.conf" <<CONF
 Table = off
 DataPath = kernel
 ListenPort = 5248$i
 [Peer]
-PublicKey = $1
-PQPeer = $2$3
+$(cat "peer$i$j")
 Endpoint = 127.0.0.1:5248$j
 AllowedIPs = 192.0.2.0/24,198.51.100.0/24
 PersistentKeepalive = 1

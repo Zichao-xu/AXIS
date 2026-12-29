@@ -1,27 +1,15 @@
 # SPDX-FileCopyrightText: 2026 NERV Systems Lab
 # SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
-# Builds the AXIS macOS kext (D012, experimental) and links it against the runner's kernel.
+# The Apple silicon checks, by hand only: the runners queue for too long. Normally run `make mac` on a Mac.
 name: macos-kext
 on:
-  push:
-    paths:
-      - 'platform/kernel/**'
-      - 'core/src/dataplane.c'
-      - 'core/include/**'
-      - 'platform/macos/kext/**'
-      - 'core/src/aead_aarch64.c'
-      - 'core/arch/aarch64/**'
-      - '!**/*.md'
-      - '.github/workflows/macos-kext.yml'
   workflow_dispatch:
-concurrency:
-  group: macos-kext-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-      - run: make -C platform/macos/kext all 2>&1 | tee build.log
-      - run: "! grep -E '(main|kcore|dataplane|aead_aarch64)\\.c:[0-9]+:[0-9]+: (warning|error)' build.log"
-      - run: make -C platform/macos/kext check
+      - run: brew list openssl@3 >/dev/null || brew install openssl@3
+      - run: make mac

@@ -36,11 +36,11 @@ def selected(trigger, path, tag=False, branch="feature"):
     return result
 
 
-drivers = {"windows-driver", "linux-kmod", "macos-kext"}
+drivers = {"windows-driver", "linux-kmod"} # macos-kext runs by hand: make mac
 cases = {
     "README.md": set(),
-    "lab/privacy/admission.c": set(),
-    "third_party/libaegis/src/aegis128l/aegis128l.c": set(),  # lab only
+    "core/tests/fixture.c": {"engine", "linux-kmod", "x86-tiers"},
+    "core/tests/hybrid.sh": {"engine", "linux-kmod", "x86-tiers"},
     "third_party/mlkem-native/mlkem/mlkem_native.c": {"engine", "x86-tiers"},
     "third_party/mldsa-native/LICENSE": {"engine"},
     "core/tests/bench_x86.c": {"engine", "x86-tiers"},
@@ -50,17 +50,18 @@ cases = {
     "core/src/dataplane.c": drivers | {"engine", "x86-tiers"},
     "platform/kernel/kcore.c": drivers | {"engine"},
     "platform/windows/kmod/data.c": {"engine", "windows-driver"},
-    "v7": set(workflows) - {"gate"},
+    "v7": set(workflows) - {"gate", "macos-kext"},
 }
 for branch in ("feature", "main"):
     for change, expected in cases.items():
         actual = {name for name, job in workflows.items()
                   if selected(job["on"].get("push"), change, change == "v7", branch)}
         assert actual == expected, (branch, change, actual, expected)
-# Build and test entry points must work without the lab. The core and
-# platform builds also have to work without the optional SDK packaging.
+# Keep the engine independent of product packaging and test-only inputs.
+for retired in ("packages/axiscore", "third_party/libaegis", "core/tools/pair.h"):
+    assert not (repo / retired).exists(), retired
 paths = subprocess.check_output(["git", "ls-files", "-z", "--", "Makefile", "core", "platform",
-                                 "packages", ".github/workflows"], cwd=repo, text=True)
+                                 ".github/workflows"], cwd=repo, text=True)
 checked = 0
 for path in filter(None, paths.split("\0")):
     src = repo / path
@@ -69,7 +70,7 @@ for path in filter(None, paths.split("\0")):
     checked += 1
     forbidden = ["lab/", "third_party/libaegis"]
     if path.startswith(("core/", "platform/")):
-        forbidden.append("packages/")
+        forbidden += ["packages/", "axiscore_run(", "installtunnelservice", "pq_dispatch("]
     for line, text in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
         if text.lstrip().startswith(("# ", "//", "/*", "* ")):
             continue

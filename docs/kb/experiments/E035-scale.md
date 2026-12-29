@@ -21,7 +21,7 @@ The 60 s runs overlapped. Compare B and C within rows only.
 | Linux arm64 VM | 4.01 / 12.65 | 3.86 / 4.11 | 4.25 / 8.72 | 225486 / 69731 | 8.6 / 36.6 |
 
 Valid lookup uses E034's separate CPU benchmark. The remaining columns
-use [scale.c](../../../lab/privacy/scale.c) and monotonic wall time.
+use [scale.c](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/scale.c) and monotonic wall time.
 
 * One hub held 1024 independent identities and pair secrets provisioned
   through the core API. Each variant used the same pairs within a run.

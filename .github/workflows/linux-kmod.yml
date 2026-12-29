@@ -12,6 +12,8 @@ on:
       - 'platform/linux/kmod/**'
       - 'core/tools/**'
       - 'core/tests/edit.py'
+      - 'core/tests/fixture.c'
+      - 'core/tests/hybrid.sh'
       - 'core/src/aead_*.c'
       - 'core/arch/x86_64/**'
       - 'core/arch/aarch64/**'
@@ -37,17 +39,17 @@ jobs:
       - name: No warnings from our code
         run: "! grep -E '(main|nl|kcore|dataplane|aead_x86_64)\\.c:[0-9]+:[0-9]+: (warning|error)' build.log"
       - name: Engine
-        run: make -C core build/axis >/dev/null
+        run: make -C core build/axis build/fixture >/dev/null
       - name: Traffic through the loaded module (${{ matrix.test }})
         run: |
           sudo apt-get install -y -qq iperf3
           sudo dmesg -C # the runner's own boot warnings
-          x=core/build/axis ko=platform/linux/kmod/build/axis.ko t=platform/linux/kmod/test
+          x=core/build/fixture ko=platform/linux/kmod/build/axis.ko t=platform/linux/kmod/test
           if [ ${{ matrix.test }} != others ]; then
             sudo bash $t/ipv6.sh $x $ko ${{ matrix.test }}
           else
             for s in core/tests/hybrid.sh $t/duplicate.sh $t/midfail.sh; do sudo bash $s $x $ko; done
             sudo mkdir -p /run/axis; sudo modprobe -a udp_tunnel ip6_udp_tunnel; sudo insmod $ko
-            sudo AXIS_PATH=kernel python3 core/tests/edit.py $x
+            sudo AXIS_PATH=kernel python3 core/tests/edit.py core/build/axis
           fi
           sudo dmesg | grep -E 'BUG:|WARNING:|Oops|Call Trace' && exit 1 || true

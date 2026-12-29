@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 NERV Systems Lab
 # SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
-# Disposable Linux VM. Pass the executable and the module built for this VM.
+# Disposable Linux VM. Pass core/build/fixture and the module built for this VM.
 set -euo pipefail
 X=$(realpath "$1")
 [[ ! -d /sys/module/axis && -z $(ip netns list) ]]
@@ -22,25 +22,23 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p /run/axis
+"$X" generate "$d"
 for i in 1 2; do
     ip netns add ac$i
     ip -n ac$i link set lo up
-    "$X" init "$d/ac$i.conf" >/dev/null
+    cp "$d/node$i" "$d/ac$i.conf"
 done
 ip link add v1 netns ac1 type veth peer v2 netns ac2
-"$X" pair "$d/ac1.conf" "$d/ac2.conf.pub" "$d/link"
 for i in 1 2; do
     j=$((3-i))
     ip -n ac$i addr add 192.0.2.$i/24 dev v$i
     ip -n ac$i link set v$i up
     f=$d/ac$i.conf
-    mapfile -t k < <("$X" pq-import "$f" "$d/ac$j.conf.pub" "$d/link")
     cat >>"$f" <<PROFILE
 Address = 10.77.0.$i/32
 ListenPort = 51000
 [Peer]
-PublicKey = ${k[0]}
-PQPeer = ${k[1]}${k[2]}
+$(cat "$d/peer$i$j")
 Endpoint = 192.0.2.$j:51000
 AllowedIPs = 10.77.0.$j/32
 PROFILE

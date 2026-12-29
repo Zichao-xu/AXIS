@@ -21,6 +21,7 @@ Count physical lines, comments and blank lines included. Run `make check`. Proto
 | 2026-12-24 | Live peers in the engine ([D020](D020-core-and-product.md)): one runtime interface for both data paths, moved from Mesh, which loses its own engine build (+138 measured; owner approved following WireGuard, limit set to the measured total) | 1,687 | 10,001 | — |
 | 2026-12-26 | IPv6 on the kernel path of every platform ([E057](../experiments/E057-kernel-ipv6.md)): one endpoint form and one address lookup for both families, two reasons to leave the kernel path removed (+78 measured; owner approved, limit set to the measured total) | 1,687 | 10,079 | — |
 | 2026-12-29 | SPDX notices only ([D022](D022-license-scope.md)). Two lines per first-party source, replacing existing headers where present. Measured +16 protocol, +120 total including those 16. No change to counting rules or iOS. | 1,703 | 10,199 | — |
+| 2026-12-29 | Profiles, pairing, the SDK, the Windows service and installers leave for Xtrim ([D023](D023-foundation.md)): −591, limit lowered to the measured total. Most of this code moved and did not disappear. Includes +3 for controller input errors. | 1,703 | 9,608 | — |
 | 2026-12-19 | iOS adapter, first increment (includes five-line entropy fallback in core) | — | — | 604 |
 | 2026-12-19 | iOS status transport (+111) | — | — | 715 |
 | 2026-12-19 | iOS exit routing, DNS and core identification (+39) | — | — | 754 |

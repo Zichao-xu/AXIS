@@ -40,13 +40,6 @@ check: $(KEXT) # every undefined symbol must resolve against the running kernel 
 	@if [ -s $(OUT)/unresolved.txt ]; then echo "unresolved against the running kernel:"; cat $(OUT)/unresolved.txt; exit 1; fi
 	@echo "all $$(wc -l < $(OUT)/resolved.txt | tr -d ' ') undefined symbols resolve against the running kernel"
 
-# release package: the kext, the scripts and the README
-package: $(KEXT)
-	rm -rf $(OUT)/axis-kext-darwin-arm64 && mkdir -p $(OUT)/axis-kext-darwin-arm64
-	cp -R $(KEXT) install.sh uninstall.sh README.md ../../../LICENSE ../../../LICENSE-MIT ../../../LICENSE-GPL-2.0 ../../../LICENSING.md ../../../LICENSES $(OUT)/axis-kext-darwin-arm64/
-	cp -R $(CORE)/arch/licenses $(OUT)/axis-kext-darwin-arm64/notices
-	cd $(OUT) && ditto -c -k --keepParent axis-kext-darwin-arm64 axis-kext-darwin-arm64.zip
-
 clean:
 	rm -rf $(OUT)
-.PHONY: all check package clean
+.PHONY: all check clean

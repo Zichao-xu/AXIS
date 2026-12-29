@@ -32,7 +32,7 @@ Those examples do not prove properties of AXIS.
 
 ## Device evidence
 
-[Fixture](../../../lab/privacy/metadata.c) and [results](data/E042-metadata.txt).
+[Fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/metadata.c) and [results](data/E042-metadata.txt).
 Two initiators with independent pairs share one responder. Each initiator
 establishes once and rekeys twice, 125 simulated seconds apart using the
 existing device test interval. There are 128 trials per build and load
@@ -56,7 +56,7 @@ a privacy fix. Nonce uniqueness and replay handling must both survive.
 
 ## Symbolic controls
 
-[Passive two-view model](../../../lab/privacy/metadata-model.sh) with
+[Passive two-view model](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/metadata-model.sh) with
 independent public inputs and ideal primitives. The proof case compares
 same versus different pair. The label cases compare same versus different
 public labels inside independent sealed records. Disclosure happens after

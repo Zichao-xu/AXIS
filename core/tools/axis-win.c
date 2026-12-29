@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 NERV Systems Lab
 // SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
-// axis for Windows: the AXIS service over the kernel data path (D011). The device layer
+// axis for Windows: the AXIS engine over the kernel data path (D011). The device layer
 // (handshakes, rekeys, timers, paths, RESET) runs here, as in axis's kernel mode on Linux
 // (kmode_core.h, shared); the driver (platform/windows/kmod) seals and opens data. The adapter
 // is the driver's "AXIS Tunnel"; addresses and routes go to it through the IP Helper API.
-//   axis -f CONF                          in the foreground (Ctrl-C stops it)
 //   axis -f -                             for a controller: the interface on standard input (conf.h),
 //                                             peers over the pipe axis0 (edit.h), the end when the input closes
-//   axis /installtunnelservice CONF       as a Windows service AxisTunnel$NAME (NAME.conf), as
-//   axis /uninstalltunnelservice NAME     wireguard.exe: LocalSystem, at boot, restarted on failure;
-//                                             log in %ProgramData%\AXIS\NAME.log
-// CONF is wg-quick's format; run as administrator.
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -130,16 +125,6 @@ static void net_down(void) {
 static HANDLE g_stop; // manual-reset event: Ctrl-C, or the service manager's STOP
 static BOOL WINAPI on_ctrl(DWORD t) { (void)t; SetEvent(g_stop); return TRUE; }
 
-static SERVICE_STATUS_HANDLE g_svc; // set when running as a service
-static void svc_state(DWORD state, DWORD code) {
-    if (!g_svc) return;
-    SERVICE_STATUS st = { .dwServiceType = SERVICE_WIN32_OWN_PROCESS, .dwCurrentState = state,
-                          .dwControlsAccepted = state == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0,
-                          .dwWaitHint = state == SERVICE_RUNNING || state == SERVICE_STOPPED ? 0 : 10000 };
-    if (code) st.dwWin32ExitCode = ERROR_SERVICE_SPECIFIC_ERROR, st.dwServiceSpecificExitCode = code; // counts as a failure: restarted
-    SetServiceStatus(g_svc, &st);
-}
-
 // The controller holds our standard input open: the interface ends with it, however it ends.
 static DWORD WINAPI controller(void *arg) {
     char b;
@@ -150,7 +135,7 @@ static DWORD WINAPI controller(void *arg) {
 }
 
 #include "wintun_io.h"
-static int run(const char *path) {
+static int run(const char *path, int (*load_conf)(const char *, conf *), void (*ready)(void)) {
     static conf cf;
     static axis_device dev;
     static char *aips[TUN_PEERS];
@@ -208,7 +193,7 @@ restart:
     k.npeers = cf.npeers;
     if (cf.kernel == PATH_USER) {
         k.cmd = NULL;
-        rc = user_run(&cf, &k, name);
+        rc = user_run(&cf, &k, name, ready);
         goto cleanup;
     }
     t.ev.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -219,7 +204,7 @@ restart:
     if (!serving && cf.controlled) goto cleanup; // no way to give it a peer
     net_up(&cf);
     fprintf(stderr, "axis: kernel data path, port %u, %d peer(s)\n", d.port, cf.npeers);
-    svc_state(SERVICE_RUNNING, 0);
+    if (ready) ready();
     uint64_t now = now_ns(), next = now + 100000000ULL;
     km_start(&k, now);
     rc = 0;
@@ -277,9 +262,6 @@ cleanup:
     return rc;
 }
 
-// ---- Windows service, as wireguard.exe /installtunnelservice ----
-static char g_conf[MAX_PATH];
-
 static void name_of(const char *path, char *name, size_t n) { // C:\x\wg0.conf -> wg0
     if (!strcmp(path, "-")) path = "axis0"; // as on Linux
     const char *b = strrchr(path, '\\'), *f = strrchr(path, '/');
@@ -289,94 +271,11 @@ static void name_of(const char *path, char *name, size_t n) { // C:\x\wg0.conf -
     if (dot) *dot = 0;
 }
 
-static DWORD WINAPI svc_ctrl(DWORD c, DWORD type, void *data, void *ctx) {
-    (void)type, (void)data, (void)ctx;
-    if (c == SERVICE_CONTROL_STOP || c == SERVICE_CONTROL_SHUTDOWN) { svc_state(SERVICE_STOP_PENDING, 0); SetEvent(g_stop); }
-    return NO_ERROR;
-}
-
-static void WINAPI svc_main(DWORD argc, char **argv) {
-    char name[128], dir[MAX_PATH], log[MAX_PATH];
-    (void)argc, (void)argv;
-    name_of(g_conf, name, sizeof name);
-    g_svc = RegisterServiceCtrlHandlerExA("", svc_ctrl, NULL);
-    if (!g_svc) return;
-    svc_state(SERVICE_START_PENDING, 0);
-    ExpandEnvironmentStringsA("%ProgramData%\\AXIS", dir, sizeof dir);
-    CreateDirectoryA(dir, NULL);
-    snprintf(log, sizeof log, "%s\\%s.log", dir, name);
-    if (freopen(log, "a", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
-    SYSTEMTIME tm;
-    GetLocalTime(&tm);
-    fprintf(stderr, "axis: %04u-%02u-%02u %02u:%02u:%02u service start, %s\n", tm.wYear, tm.wMonth, tm.wDay, tm.wHour, tm.wMinute, tm.wSecond, g_conf);
-    int rc = run(g_conf);
-    svc_state(SERVICE_STOPPED, (DWORD)rc);
-}
-
-static int svc_install(const char *conf_path) {
-    char full[MAX_PATH], exe[MAX_PATH], name[128], svc[160], disp[200], cmd[3 * MAX_PATH];
-    static conf probe;
-    if (!GetFullPathNameA(conf_path, sizeof full, full, NULL) || load_conf(full, &probe)) return 2; // a bad file fails here, not at boot
-    axis_wipe(&probe, sizeof probe);
-    GetModuleFileNameA(NULL, exe, sizeof exe);
-    name_of(full, name, sizeof name);
-    snprintf(svc, sizeof svc, "AxisTunnel$%s", name), snprintf(disp, sizeof disp, "AXIS Tunnel: %s", name);
-    snprintf(cmd, sizeof cmd, "\"%s\" /tunnelservice \"%s\"", exe, full);
-    SC_HANDLE m = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS), s;
-    if (!m) { fprintf(stderr, "axis: service manager: error %lu (administrator?)\n", GetLastError()); return 1; }
-    s = CreateServiceA(m, svc, disp, SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, cmd,
-                       NULL, NULL, "Nsi\0TcpIp\0", NULL, NULL);
-    if (!s) { fprintf(stderr, "axis: create %s: error %lu\n", svc, GetLastError()); CloseServiceHandle(m); return 1; }
-    SC_ACTION act[3] = { { SC_ACTION_RESTART, 1000 }, { SC_ACTION_RESTART, 2000 }, { SC_ACTION_RESTART, 5000 } };
-    SERVICE_FAILURE_ACTIONSA fa = { .dwResetPeriod = 60, .cActions = 3, .lpsaActions = act };
-    SERVICE_FAILURE_ACTIONS_FLAG ff = { TRUE }; // a nonzero exit (not only a crash) restarts it
-    SERVICE_DESCRIPTIONA desc = { "AXIS tunnel over the kernel data path" };
-    ChangeServiceConfig2A(s, SERVICE_CONFIG_FAILURE_ACTIONS, &fa);
-    ChangeServiceConfig2A(s, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, &ff);
-    ChangeServiceConfig2A(s, SERVICE_CONFIG_DESCRIPTION, &desc);
-    int rc = 0;
-    if (!StartServiceA(s, 0, NULL)) fprintf(stderr, "axis: start %s: error %lu\n", svc, GetLastError()), rc = 1;
-    else fprintf(stderr, "axis: %s installed and started\n", svc);
-    CloseServiceHandle(s), CloseServiceHandle(m);
-    return rc;
-}
-
-static int svc_uninstall(const char *name) {
-    char svc[160];
-    snprintf(svc, sizeof svc, "AxisTunnel$%s", name);
-    SC_HANDLE m = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS), s;
-    if (!m) { fprintf(stderr, "axis: service manager: error %lu (administrator?)\n", GetLastError()); return 1; }
-    s = OpenServiceA(m, svc, SERVICE_STOP | SERVICE_QUERY_STATUS | DELETE);
-    if (!s) { fprintf(stderr, "axis: %s: error %lu\n", svc, GetLastError()); CloseServiceHandle(m); return 1; }
-    SERVICE_STATUS st;
-    if (ControlService(s, SERVICE_CONTROL_STOP, &st)) // it removes its addresses, routes and keys itself
-        for (int i = 0; i < 100 && QueryServiceStatus(s, &st) && st.dwCurrentState != SERVICE_STOPPED; i++) Sleep(100);
-    int rc = DeleteService(s) ? 0 : 1;
-    fprintf(stderr, rc ? "axis: delete %s: error %lu\n" : "axis: %s removed\n", svc, GetLastError());
-    CloseServiceHandle(s), CloseServiceHandle(m);
-    return rc;
-}
-
-int main(int argc, char **argv) {
-#ifdef AXISCORE_VERSION
-    if (argc == 2 && !strcmp(argv[1], "--version")) { puts(AXISCORE_VERSION); return 0; }
-#endif
-    if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
-    int result = pq_dispatch(argc, argv);
-    if (result >= 0) return result;
+static int axis_engine(int argc, char **argv, int (*load_conf)(const char *, conf *)) {
     if (argc == 3 && !_stricmp(argv[1], "show")) return show(argv[2]);
+    if (argc != 3 || strcmp(argv[1], "-f")) { fprintf(stderr, "usage: axis -f - | show NAME   (as administrator)\n"); return 2; }
     g_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (argc == 3 && !strcmp(argv[1], "-f")) {
-        SetConsoleCtrlHandler(on_ctrl, TRUE);
-        return run(argv[2]);
-    }
-    if (argc == 3 && !_stricmp(argv[1], "/tunnelservice")) { // started by the service manager
-        snprintf(g_conf, sizeof g_conf, "%s", argv[2]);
-        SERVICE_TABLE_ENTRYA tab[] = { { "", svc_main }, { NULL, NULL } };
-        return StartServiceCtrlDispatcherA(tab) ? 0 : 1;
-    }
-    if (argc == 3 && !_stricmp(argv[1], "/installtunnelservice")) return svc_install(argv[2]);
-    if (argc == 3 && !_stricmp(argv[1], "/uninstalltunnelservice")) return svc_uninstall(argv[2]);
-    fprintf(stderr, "usage: axis show NAME | -f CONF | /installtunnelservice CONF | /uninstalltunnelservice NAME   (as administrator)\n");
-    return 2;
+    if (!g_stop) return 1;
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    return run(argv[2], load_conf, NULL);
 }

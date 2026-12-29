@@ -31,7 +31,7 @@ and use KBUILD_EXTRA_SYMBOLS. Keep the running UDP module in place.
 The local BTF encoder rejected atomic type information, so the external
 build omitted optional module BTF. Do not force module loading.
 
-Build the isolated [E052 stack](../../../lab/privacy/e047-compat.sh)
+Build the isolated [E052 stack](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/e047-compat.sh)
 including the KIF patch. Use the same tree for the service and driver.
 Use disposable signed peers, a free interface name, test host routes,
 separate UDP ports and the normal service on each side. Force the

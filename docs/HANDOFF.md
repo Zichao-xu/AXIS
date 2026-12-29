@@ -3,18 +3,20 @@
 Current state only. Rewrite this page when the state changes; do not append.
 Decisions go to [decisions](kb/decisions/), evidence to [experiments](kb/experiments/), history to git.
 
-Updated 2026-12-29 · AXIS distributes source under [GPL-2.0-only OR Apache-2.0 with Linux-specific GPL-2.0-only files](../LICENSING.md) per [D022](kb/decisions/D022-license-scope.md). Earlier grants remain in effect. The Linux binary module cannot be distributed with its current assembly. Xtrim owns product releases. The [standalone C SDK](../packages/axiscore/) builds from the engine and platform sources. Engine and SDK build rules and CI use no lab code. Run `make ci-check` with PyYAML for the repository and workflow checks.
+Updated 2026-12-29 · AXIS distributes source under [GPL-2.0-only OR Apache-2.0 with Linux-specific GPL-2.0-only files](../LICENSING.md) per [D022](kb/decisions/D022-license-scope.md). Earlier grants remain in effect. The Linux binary module cannot be distributed with its current assembly. Xtrim owns product releases. [D023](kb/decisions/D023-foundation.md) limits the repository to the engine, drivers and verification.
 
 ## Now
 
-- **Role:** AXIS is the core and Xtrim the product ([D020](kb/decisions/D020-core-and-product.md)). Mesh, the client, packages and the iOS adapter now live in Xtrim, which compiles a pinned AXIS revision into its one program, `xtrim`.
+- **Role:** Xtrim owns signed profiles, pairing, services and deployment. The reference engine accepts controller input only. The network test host is built separately. See [the boundary checks](kb/experiments/foundation.md).
 - **Wire:** E047 (wire 247, kernel interface 248), one version, no downgrade ([D013](kb/decisions/D013-one-wire-version.md)).
 - **Engine:** `axis` (formerly `axis-tun`). A controller gives it an interface on standard input and edits peers live over `set=1`, the same on both data paths ([interface](../platform/README.md#interface-to-a-host-application), [E056](kb/experiments/E056-live-peers.md)).
 - **Data paths:** kernel first through the shared `kcore` ([D009](kb/decisions/D009-linux-kernel-data-path.md)–[D012](kb/decisions/D012-shared-kernel-core.md)); userspace is the reference and the only fallback, always with a stated reason ([D016](kb/decisions/D016-no-silent-userspace.md)); Wintun on Windows.
-- **Loss repair:** outside the core. Xtrim v60 carries it as a patch, off by default ([D020](kb/decisions/D020-core-and-product.md)). It ran on the macOS and OpenWrt kernel drivers with simulated loss; natural loss, phones and the Windows kernel driver are open. A new AXIS pin in Xtrim must carry the patch forward.
+- **Loss repair:** outside the core. Xtrim carries it as a patch, off by default ([D020](kb/decisions/D020-core-and-product.md)). It ran on the macOS and OpenWrt kernel drivers with simulated loss; natural loss, phones and the Windows kernel driver are open. Verify the matching Xtrim pin, patch and drivers together before rollout.
 - **Size (principle 11):** within the [D014](kb/decisions/D014-size-budget.md) limits, checked by `make test`.
 
-## Accepted on real devices
+**Integration pending.** Existing products stay on their pinned commits. This revision removes the signed profile CLI and installation assets. Do not switch a consumer without its own profile loader and packaging checks.
+
+## Earlier device acceptance
 
 | Path | Result | Not yet |
 |---|---|---|
@@ -36,4 +38,4 @@ Updated 2026-12-29 · AXIS distributes source under [GPL-2.0-only OR Apache-2.0 
 
 ## Merging and releases
 
-`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. CI builds the engine and drivers without publishing them. Source tags are optional. Preserve historical tags and release assets.
+`gate` (`.github/gate.py`) sums up every check on a commit; merge only when it succeeds. It does not cover Apple silicon: run `make mac` on such a Mac first and record the result in the pull request. CI builds the engine and drivers without publishing them. Source tags are optional. Preserve historical tags and release assets.

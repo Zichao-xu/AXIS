@@ -11,7 +11,7 @@ Each record is kept as written, so older ones describe the system of their day. 
 | What AXIS publishes (source only) | [D020](D020-core-and-product.md) | — |
 | What must hold | [Principles](../../PRINCIPLES.md) | — |
 | Size limits | [D014](D014-size-budget.md), last entry per column | [E052](../experiments/E052-e047-acceptance.md) |
-| What has run on real devices | [Handoff](../../HANDOFF.md#accepted-on-real-devices) | [Experiments](../experiments/README.md) |
+| What has run on real devices | [Handoff](../../HANDOFF.md#earlier-device-acceptance) | [Experiments](../experiments/README.md) |
 
 ## All decisions
 
@@ -41,3 +41,4 @@ Each record is kept as written, so older ones describe the system of their day. 
 | [D020](D020-core-and-product.md) Core and product | Current | | [E056](../experiments/E056-live-peers.md) |
 | [D021](D021-licensing.md) Earlier AGPL edition | Replaced | By D022 for this edition | [E058](../experiments/E058-license-packaging.md) |
 | [D022](D022-license-scope.md) File licenses | Current | [Scope](../../../LICENSING.md) | [E059](../experiments/E059-license-layout.md) |
+| [D023](D023-foundation.md) Connection engine | Current | Refines D020 | [Checks](../experiments/foundation.md) |

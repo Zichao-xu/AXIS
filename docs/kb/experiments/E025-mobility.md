@@ -20,7 +20,7 @@ since resolution. No DNS or OS callbacks were used here.
 
 ## Real IPv4 UDP, simulated device reset
 
-[alternate.c](../../../lab/privacy/alternate.c) reuses E024's local socket
+[alternate.c](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/alternate.c) reuses E024's local socket
 helpers. B destroys and initializes its device. A changes its UDP port.
 The old port stays bound to a test sink. For two, three and four configured
 addresses, test every non-primary position (1 + 2 + 3 = 6 per row).
@@ -59,7 +59,7 @@ history. Only explicitly permitted destinations were tested.
 
 ## Timed study of address changes
 
-[mobility.c](../../../lab/privacy/mobility.c) changes A's endpoint as B
+[mobility.c](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/mobility.c) changes A's endpoint as B
 restarts. A usually retains a working address for B. The candidate drops
 unknown DATA silently and uses fresh v3 handshakes. A's change notification
 is injected locally, never inferred from unknown DATA. The existing key

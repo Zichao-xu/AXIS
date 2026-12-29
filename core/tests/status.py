@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NERV Systems Lab
 # SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
-"""Run as root with axis and the kernel driver. No addresses or routes."""
+"""Run as root with core/build/fixture and the kernel driver. No addresses or routes."""
 import errno
 import re
 import socket
@@ -19,10 +19,9 @@ def query(name):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    keys = [Path(tmp, str(i)) for i in range(2)]
-    pubs = [sp.check_output([exe, "genkey", k]).decode().strip() for k in keys]
-    pair = Path(tmp, "pair")
-    sp.check_call([exe, "pair", keys[0], str(keys[1])+".pub", pair])
+    sp.check_call([exe, "generate", tmp])
+    keys = [Path(tmp, "node1"), Path(tmp, "node2")]
+    peers = [Path(tmp, name).read_text().splitlines() for name in ("peer12", "peer21")]
     socks = [socket.socket(type=socket.SOCK_DGRAM) for k in keys]
     for s in socks:
         s.bind(("127.0.0.1", 0))
@@ -31,16 +30,13 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         for i, key in enumerate(keys):
             cfg = Path(tmp, f"ax{Path(tmp).name[-6:]}{i}.conf")
-            keytext,pin,record = sp.check_output([exe, "pq-import", key, str(keys[1-i])+".pub", pair], text=True).splitlines()
-            assert keytext == pubs[1-i]
-            cfg.write_text(f"""[Interface]
-PQIdentity = {key.read_text().strip()}
+            cfg.write_text(f"""{key.read_text().strip()}
 ListenPort = {ports[i]}
 Table = off
 DataPath = {"kernel" if i else "userspace"}
 [Peer]
-PublicKey = {pubs[1-i]}
-PQPeer = {pin}{record}
+{peers[i][0]}
+{peers[i][1]}
 AllowedIPs = 192.0.2.1/32
 Endpoint = 127.0.0.1:{ports[1-i]}
 PersistentKeepalive = 1
@@ -62,13 +58,13 @@ PersistentKeepalive = 1
                 if "latest handshake" in out:
                     break
                 time.sleep(.1)
-            assert "latest handshake" in out and pubs[1-i] in out and str(ports[i]) in out, out
+            assert "latest handshake" in out and peers[i][0] in out and str(ports[i]) in out, out
             path = Path("/var/run/axis", name+".sock")
             with socket.socket(socket.AF_UNIX) as idle:
                 idle.connect(str(path))
                 idle.sendall(b"get=")
                 idle.settimeout(2)
-                assert pubs[1-i] in query(name)
+                assert peers[i][0] in query(name)
                 time.sleep(.6)
                 idle.sendall(b"1\n\nget=1\n\n")
                 data = b""

@@ -10,7 +10,7 @@ unchanged.
 
 ## Mechanism and assumptions
 
-[Timed fixture](../../../lab/privacy/path-proof.c) · [Results](data/E031-path-proof.txt)
+[Timed fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/path-proof.c) · [Results](data/E031-path-proof.txt)
 
 B loses session state. A's NAT mapping simultaneously changes. B remains
 reachable. On an independent mapping event A starts a fresh handshake
@@ -61,7 +61,7 @@ add a round trip. No counter here measures real WAN timing.
 
 ## First arrival and address reuse
 
-[UDP fixture](../../../lab/privacy/path-udp.c) · [Results](data/E031-path-udp.txt)
+[UDP fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/path-udp.c) · [Results](data/E031-path-udp.txt)
 
 Fifty runs used local IPv4 UDP sockets, changing the sender socket to
 represent a new mapping after initial in-memory setup. The old and a
@@ -87,7 +87,7 @@ Even a valid address tag does not detect reverse-path filtering.
 
 ## Security scope and reproduction
 
-[Symbolic runner](../../../lab/privacy/path-model.sh) · [Output](data/E031-model.txt)
+[Symbolic runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/path-model.sh) · [Output](data/E031-model.txt)
 
 ProVerif confirmed that a reply's address matched one authorized by the
 sender in the isolated ideal MAC model. Unique correspondence failed.

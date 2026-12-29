@@ -24,24 +24,16 @@ make test    # Run the core checks
 
 ## Source layout
 
-- [core/](core/) builds the engine and exposes the C API. [platform/](platform/) supplies driver and host integration. The Windows engine and the [standalone SDK](packages/axiscore/) both use the core build's Wintun dependency.
-- [packages/axiscore/](packages/axiscore/) assembles a local SDK from that source. Product apps, installers, Mesh and package feeds live in Xtrim.
-- [lab/](lab/) contains experiments. Engine and SDK builds, tests and CI use no lab code. Only lab benchmarks use libaegis.
+- [core/](core/) provides the C connection engine and a controller-driven reference executable.
+- [platform/](platform/) supplies drivers and host I/O. Xtrim owns enrollment, profiles, installation and updates.
+- [Experiments](docs/kb/experiments/) preserve the evidence and link to the [archived lab](https://github.com/Zichao-xu/AXIS/tree/61cbaf6/lab).
 - `make check` runs the documentation, size and data path checks. `make ci-check` also checks build dependencies, workflow coverage and gate rules with PyYAML.
 
-## Connect two devices
+## Integration
 
-Each device creates a private profile, and one device pairs them. Run these with the `axis` engine:
-
-```sh
-axis init site.conf                            # on each device; exchange the public site.conf.pub files
-axis pair site.conf other.conf.pub link        # on one device; send link to the other
-axis pq-import site.conf other.conf.pub link   # on each device: the peer's values
-axis -f site.conf                              # on each device, as root
-axis show axis0                                # live state
-```
-
-Check the other card's fingerprint through a trusted channel. `pq-import` prints the peer's public key, then a fingerprint and a record: put the first in `PublicKey` and the other two, joined, in `PQPeer`. The [example profile](platform/axis.conf.example) shows the rest. A program can run the engine and change its peers live through [one interface](platform/README.md#interface-to-a-host-application).
+Embed the [device API](core/include/axis/device.h) or start `axis -f -` and use the [controller interface](platform/README.md#interface-to-a-host-application).
+A trusted controller provisions each pair and supplies its secret. The engine checks peers and owns the session across paths.
+For signed profiles, pairing and services use [Xtrim](https://github.com/Zichao-xu/Xtrim) with its own pinned engine. This source revision cannot replace that pin directly.
 
 ## What it does
 
@@ -59,12 +51,12 @@ AXIS moves traffic in the kernel where a driver is available and otherwise in us
 | macOS, Apple silicon | [Kernel extension](platform/macos/kext/README.md), requires reduced system security | Userspace |
 | macOS, Intel | None | Userspace |
 
-See [device test results](docs/HANDOFF.md#accepted-on-real-devices) for what has been tried on real hardware.
+See [device test results](docs/HANDOFF.md#earlier-device-acceptance) for what has been tried on real hardware.
 
 ## Learn more
 
 - **Design:** [principles](docs/PRINCIPLES.md), [protocol](docs/spec/axis-e047.md) and [test vectors](docs/spec/axis-e047-vectors.txt)
-- **Integrate:** [platform](platform/README.md), [C library](packages/axiscore/README.md)
+- **Integrate:** [platform](platform/README.md), [C headers](core/include/axis/)
 - **Review:** [review guide](docs/REVIEW.md), [current status](docs/HANDOFF.md), [experiments](docs/kb/README.md)
 
 ## Third-party code
@@ -76,7 +68,6 @@ See [device test results](docs/HANDOFF.md#accepted-on-real-devices) for what has
 |---|---|---|---|---|
 | `mlkem-native/` | [pq-code-package/mlkem-native](https://github.com/pq-code-package/mlkem-native) | v2.1.0 `4d69d6b0358e678e3a694ea1bb8404a41770f68e` | Apache-2.0 / ISC / MIT | ML-KEM (FIPS 203), with x86 and AArch64 assembly. AXIS builds `mlkem/mlkem_native.c` as a single translation unit. |
 | `mldsa-native/` | [pq-code-package/mldsa-native](https://github.com/pq-code-package/mldsa-native) | v2.1.0 `c9999d77599a9f0f0281ad745ad59a83f177b22c` | Apache-2.0 / ISC / MIT | ML-DSA (FIPS 204) reference code with x86 and AArch64 assembly. |
-| `libaegis/` | [aegis-aead/libaegis](https://github.com/aegis-aead/libaegis) | `9cbf48a77c32184b0695e7f87389add8c862adc0` | MIT | AEGIS implementations used for comparison with AES-256-GCM, with x86 and ARM acceleration. |
 
 The [wolfGuard source note](docs/kb/reference-implementations.md#wolfguard) records the earlier reference copy and its license. Record the upstream version in the commit message when updating a third-party copy.
 
@@ -84,8 +75,8 @@ The [wolfGuard source note](docs/kb/reference-implementations.md#wolfguard) reco
 
 ## License
 
-AXIS-owned engine, shared interfaces, macOS and Windows adapters, and SDK
-files use `GPL-2.0-only OR Apache-2.0`. Linux-specific module code and its
+AXIS-owned engine, shared interfaces, and macOS and Windows adapters
+use `GPL-2.0-only OR Apache-2.0`. Linux-specific module code and its
 dedicated build and test files use `GPL-2.0-only`. See the [file map and
 commercial terms](LICENSING.md) and [full license texts](LICENSES/).
 

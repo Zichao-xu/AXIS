@@ -1,0 +1,50 @@
+(* SPDX-FileCopyrightText: 2026 NERV Systems Lab *)
+(* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 *)
+(* What a passive observer of E047 can link. run.sh selects one case each. *)
+free c: channel.
+const zero, one, two, shortform, longform, normal, retry: bitstring.
+fun hide(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, x: bitstring, n: bitstring; reveal(k, x, hide(k, x, n)) = n.
+fun tag(bitstring, bitstring): bitstring.
+fun seal(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring, n: bitstring; openbox(k, seal(k, m, n), n) = m.
+process
+  new localkey: bitstring; new pair: bitstring; new cookie: bitstring;
+  new x: bitstring; new y: bitstring; new pad: bitstring;
+#if defined(NUMBER) || defined(PAIR_RELEASE) || defined(LOCAL_RELEASE) || defined(PLAIN_NUMBER)
+  (* are two masked receipt numbers adjacent? *)
+  let n = choice[one, two] in
+  out(c, (x, hide(localkey, x, zero), y, hide(localkey, y, n)))
+#if defined(PAIR_RELEASE)
+  ; out(c, pair)
+#elif defined(LOCAL_RELEASE)
+  ; out(c, localkey)
+#elif defined(PLAIN_NUMBER)
+  ; out(c, n)
+#endif
+#elif defined(SLOT) || defined(PLAIN_SLOT)
+  (* do two sealed receipts name the same peer slot? *)
+  new first: bitstring; new second: bitstring;
+  let next = choice[one, two] in
+  out(c, (first, seal(localkey, (x, one), first), second, seal(localkey, (y, next), second)))
+#ifdef PLAIN_SLOT
+  ; out(c, (one, next))
+#endif
+#else
+  (* does a HELLO show whether it carries a cookie? *)
+#ifdef EMPTY_FIELD
+  let f = choice[zero, tag(cookie, x)] in
+#else
+  let f = choice[pad, tag(cookie, x)] in
+#endif
+  out(c, (x, f, tag(pair, (x, f))))
+#if defined(COMPACT)
+  ; out(c, choice[shortform, longform])
+#elif defined(CACHE_FLIGHT)
+  ; out(c, choice[retry, normal])
+#elif defined(SCOPED_FLIGHT)
+  ; out(c, retry)
+#elif defined(COOKIE_RELEASE)
+  ; out(c, cookie)
+#endif
+#endif

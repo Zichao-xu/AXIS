@@ -7,7 +7,7 @@ round trip has a concrete load-control purpose. It increases the packet
 count and leaves HELLO intact. Retain only the measured CONF retry as a
 research candidate. No timer, wire or driver change.
 
-[Fixture](../../../lab/privacy/flights.c) · [Raw results](data/E045-flights.txt)
+[Fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/flights.c) · [Raw results](data/E045-flights.txt)
 
 ## More messages and privacy
 

@@ -26,7 +26,7 @@ missing from its first flight. Compare the purpose of the
 This experiment uses the existing AXIS per-pair secret and a distinct
 lab derivation, with no TLS dependency or shared group key.
 
-[Fixture](../../../lab/privacy/admission.c) · [Results](data/E033-admission.txt)
+[Fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/admission.c) · [Results](data/E033-admission.txt)
 
 * Derive admission keys from P, ordered node IDs and a provisioned
   generation. Authenticate the whole handshake body and mac2 with
@@ -101,7 +101,7 @@ the identical retry is disabled. A negative control runs separately.
 
 ## Model and integration limits
 
-[Runner](../../../lab/privacy/admission-model.sh) · [Output](data/E033-model.txt)
+[Runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/admission-model.sh) · [Output](data/E033-model.txt)
 
 In a separate ideal MAC model, a reply required an earlier legitimate
 send. Unique correspondence failed. Substituting a public key for the

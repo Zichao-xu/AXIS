@@ -37,7 +37,7 @@ closed pending new evidence. No adoption or production changes.
 
 ## Isolated design
 
-The [runner](../../../lab/privacy/biscuit.sh) uses a temporary E037 copy
+The [runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/biscuit.sh) uses a temporary E037 copy
 with experimental version 238 and its own construction label. In v3
 the no-cookie mac2 is zero. Only in this new experiment does that
 16-byte HELLO field carry a fresh marker. A valid cookie uses the
@@ -54,7 +54,7 @@ no prediction draw 16 random bytes. Keep exact retry bytes together.
 Do not restore a consumed prediction after rollback. No session key,
 persistent cursor, clock, address binding or Mesh dependency.
 
-The [receiver](../../../lab/privacy/predict.h) caches one prediction per
+The [receiver](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/predict.h) caches one prediction per
 peer. Four entries per set and one set per peer are experimental sizing
 choices. A full set skips insertion. A hit must still verify C's eight
 bytes and the entire 16-byte pair MAC, including the marker. A failed
@@ -68,8 +68,8 @@ receiver key at provisioning. It derives the sender key during setup.
 
 ## Measured scope
 
-[Raw data](data/E038-predict.txt) · [C trials](../../../lab/privacy/predict.c)
-· [passive model](../../../lab/privacy/predict-model.sh)
+[Raw data](data/E038-predict.txt) · [C trials](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/predict.c)
+· [passive model](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/predict-model.sh)
 
 macOS arm64 median of three run means in µs. Each lookup column uses
 16384 receiver calls cycling through N prepared HELLOs. Refresh is

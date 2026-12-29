@@ -10,7 +10,7 @@ here replaces D008 in all cases. No production changes.
 
 ## Distinguish rebinding from restart
 
-The [UDP fixture](../../../lab/privacy/rebind.c) forwards between
+The [UDP fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/rebind.c) forwards between
 test-owned IPv4 loopback sockets. A keeps its socket. The forwarder
 changes its outgoing source port without a host event. B processes the
 same sealed bytes in two independent receive contexts. One follows the
@@ -45,7 +45,7 @@ change. The v3 wire vectors do not specify these endpoint transitions.
 
 ## Combined failure and traffic cost
 
-The [timed fixture](../../../lab/privacy/nat.c) changes A's external
+The [timed fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/nat.c) changes A's external
 endpoint while B loses state. A can still reach B. No Mesh, new packet
 format, stored keys or external event. Candidates suppress unknown-index
 RESETs. Pre-pair replies remain unchanged. A sends every 10 ms while

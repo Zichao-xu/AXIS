@@ -7,25 +7,10 @@ the shared kernel core, `platform/kernel/kcore.c`; this kext is the macOS I/O ar
 
 IPv4 and IPv6, inside and outside. IPv6 is not accepted on hardware yet.
 
-## Requirements
+## Deployment
 
-Apple silicon. The kext is ad-hoc signed (no Apple Developer ID), so the Mac must allow it:
-
-1. Shut down, hold the power button, open Options (recoveryOS).
-2. Startup Security Utility: Reduced Security, and allow user management of kernel extensions.
-3. Terminal (in recoveryOS): `csrutil disable`. Reboot.
-
-This lowers the Mac's protection: any kext can then load. Undo with `csrutil enable` and Full Security.
-
-## Install, run, remove
-
-```
-sudo ./install.sh              # copies to /Library/Extensions and loads it (approve and reboot the first time)
-sudo axis -f axis.conf     # with DataPath = kernel in [Interface]; the interface is axisN
-sudo ./uninstall.sh
-```
-
-The interface lives as long as `axis` is connected: it goes when the service exits.
+Installation and removal belong to the host product. Use a matching driver and engine.
+Loading it requires reduced system security. The interface lasts until the engine disconnects.
 
 ## Build
 

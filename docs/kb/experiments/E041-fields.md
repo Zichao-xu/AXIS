@@ -43,7 +43,7 @@ bytes. The key schedule commits to the encoded body. As previously
 observed in E021, mac2 is checked under load, outside the body and mac1.
 Do not treat that space as generally authenticated padding under principle 8.
 
-Reran the [E040 fixture](../../../lab/privacy/visibility.c) with assertions
+Reran the [E040 fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/visibility.c) with assertions
 for every position in the first and cookie-bearing HELLO. Each of the six
 original summaries matched E040. All 1,536 simulated connections delivered
 data in both directions. [Aggregate results](data/E041-fields.txt).

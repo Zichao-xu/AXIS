@@ -14,11 +14,11 @@ or [Apache License 2.0](LICENSES/Apache-2.0.txt).
 | --- | --- | --- | --- |
 | `core/src/`, `core/include/`, `core/tools/`, `core/tests/`, `core/Makefile` | GPL-2.0-only OR Apache-2.0 | Building, modifying or sharing the engine, headers and general tests | Choose the GPLv2 option for a GPLv2 module or Apache 2.0 for an Apache build. |
 | `platform/kernel/`, `platform/linux/kmod/axis_uapi.h`, `platform/linux/kmod/kctl/` | GPL-2.0-only OR Apache-2.0 | Using shared driver code, the userspace interface or control tool | Choose the option compatible with the recipient component. |
-| `platform/linux/kmod/` Linux driver, compatibility headers, build files and `test/`, plus `lab/kmod/` | GPL-2.0-only | Distributing Linux-only kernel code, dedicated builds or tests, excluding the shared files above | Use the GPLv2 option for shared inputs. The binary restriction below still applies. |
-| `platform/macos/`, `platform/windows/`, `platform/openwrt/`, `packages/axiscore/` | GPL-2.0-only OR Apache-2.0 | Using host adapters, userspace integration or the C SDK | An Apache build may combine the Apache options. Keep the separate upstream notices. |
-| Root files, `.github/`, `formal/`, other AXIS-owned `lab/`, `docs/` and platform files | GPL-2.0-only OR Apache-2.0 | Using general project tools, examples, records or tests | Choose per file. Historical grants and third-party terms take priority for their own material. |
+| `platform/linux/kmod/` Linux driver, compatibility headers, build files and `test/` | GPL-2.0-only | Distributing Linux-only kernel code, dedicated builds or tests, excluding the shared files above | Use the GPLv2 option for shared inputs. The binary restriction below still applies. |
+| `platform/macos/`, `platform/windows/` | GPL-2.0-only OR Apache-2.0 | Using host adapters and userspace integration | An Apache build may combine the Apache options. Keep the separate upstream notices. |
+| Root files, `.github/`, `formal/`, `docs/` and platform files | GPL-2.0-only OR Apache-2.0 | Using general project tools, examples, records or tests | Choose per file. Historical grants and third-party terms take priority for their own material. |
 | `docs/kb/decisions/D021-licensing.md`, `docs/kb/experiments/E058-license-packaging.md` and the preceding AGPL edition | AGPL-3.0-only | Reusing these historical records or code under that grant | Observe the AGPL terms for covered work. Section 13 applies to remote interaction with a modified network program. |
-| `third_party/`, upstream material in `core/arch/` and `lab/dpbench/ossl-asm/` | Upstream terms per file | Using or distributing those components | Check compatibility separately. No AXIS license choice changes upstream rights. |
+| `third_party/`, upstream material in `core/arch/` | Upstream terms per file | Using or distributing those components | Check compatibility separately. No AXIS license choice changes upstream rights. |
 
 AXIS has no standalone server component. Distributing a GPLv2-covered
 work can trigger source obligations even without a network service.
@@ -63,10 +63,7 @@ grants do not extend automatically to new work.
 ## Other authors
 
 Preserve upstream licenses and notices with applicable copies. The
-OpenSSL and BoringSSL assembly in `core/arch/` and the OpenSSL material in
-`lab/dpbench/ossl-asm/` retain their upstream terms. The headers and
+OpenSSL and BoringSSL assembly in `core/arch/` retain their upstream terms. The headers and
 licenses of mlkem-native and mldsa-native control their respective files,
-including the CC-BY-4.0 documentation. The lab copy of libaegis retains
-Frank Denis's MIT license. The Windows build includes a separate Wintun
-license. SDK and macOS driver archives carry applicable upstream notices
-in `notices/`.
+including the CC-BY-4.0 documentation. The Windows build includes a separate Wintun
+license.

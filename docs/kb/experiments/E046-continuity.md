@@ -27,9 +27,9 @@ remain outside the equivalence claims.
 
 ## E046 · Local counter privacy and cookie presence
 
-[Base experiment](../../../lab/privacy/footprint-scalar.patch) ·
-[Candidate delta](../../../lab/privacy/metadata-private.patch) ·
-[Device fixture](../../../lab/privacy/continuity.c) ·
+[Base experiment](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/footprint-scalar.patch) ·
+[Candidate delta](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/metadata-private.patch) ·
+[Device fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/continuity.c) ·
 [Native results](data/E046-continuity.txt)
 
 The earlier [E042](E042-metadata.md) tracked only receipt numbering.
@@ -91,8 +91,8 @@ No active privacy or general replay guarantee follows.
 
 ## E047 · Limit cookie reuse to one exchange
 
-[Delta](../../../lab/privacy/metadata-scoped.patch) ·
-[Model runner](../../../lab/privacy/continuity-model.sh) ·
+[Delta](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/metadata-scoped.patch) ·
+[Model runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/continuity-model.sh) ·
 [Symbolic results](data/E047-model.txt)
 
 Bind the address cookie to the initiator's current 32-bit index and
@@ -126,7 +126,7 @@ credentials. No proof of past metadata secrecy after general compromise.
 
 ## E048 and E049 · Layout trials on local UDP
 
-[Loopback harness](../../../lab/privacy/layout-udp.c) ·
+[Loopback harness](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/layout-udp.c) ·
 [Native](data/E048-layout.txt) · [Sanitized](data/E049-sanitized.txt)
 
 Each build used 64 independent loopback socket pairs per load condition,

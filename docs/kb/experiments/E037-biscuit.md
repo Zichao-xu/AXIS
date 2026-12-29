@@ -14,7 +14,7 @@ and the kernel peer scan during old-key deletion on this path.
 The [specification](../../spec/axis-v3.md), v3 vectors and device loop
 agree. Stock HELLO carries no pair proof and stock CONF tries all peers.
 This experiment requires E034 C on HELLO. It uses an isolated version
-byte 237 and construction label in a [temporary copy](../../../lab/privacy/biscuit.patch).
+byte 237 and construction label in a [temporary copy](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/biscuit.patch).
 The byte is a lab marker only. No negotiation, v3 fallback or production
 change. No additional network flight or durable recovery data.
 
@@ -54,8 +54,8 @@ change. No additional network flight or durable recovery data.
 
 ## Evidence
 
-[Fixture](../../../lab/privacy/biscuit.c) · [raw runs](data/E037-biscuit.txt)
-· [symbolic checks](../../../lab/privacy/biscuit-model.sh)
+[Fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/biscuit.c) · [raw runs](data/E037-biscuit.txt)
+· [symbolic checks](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/biscuit-model.sh)
 
 macOS arm64, medians of three run means in µs. Same extended biscuit
 and final candidate at the last position. The reference adds the C
