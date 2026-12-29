@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # The kernel resequencer across a rekey. Each new key restarts every lane at sequence 0; the
 # resequencer must keep ordering after that, not pass every packet as late. The path reorders
 # within the 1 ms gap wait (netem jitter); one TCP flow runs across the 120 s rekey. Fails if

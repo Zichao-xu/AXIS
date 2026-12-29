@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // ML-KEM-768 and SHA3-256 for the handshake (D003), from mlkem-native v2.1.0 built as one
 // compilation unit (third_party/mlkem-native), plus HMAC / HKDF and OS randomness.
 #define MLK_CONFIG_FILE "mlkem_config.h" // found via -Isrc

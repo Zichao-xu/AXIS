@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 obj-m := axis_cbench.o
 axis_cbench-y := cbench.o aead_aarch64.o aesv8-armx-linux64.o ghashv8-armx-linux64.o \
 	aes-gcm-armv8_64-linux64.o aes-gcm-armv8-unroll8_64-linux64.o

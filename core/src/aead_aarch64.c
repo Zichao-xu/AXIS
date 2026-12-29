@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AES-256-GCM on AArch64: our per-packet driver around OpenSSL's GCM assembly kernels
 // (arch/aarch64, Apache-2.0). Requires ARMv8 Crypto Extensions (AES + PMULL). Two kernels:
 //   4-way  every ARMv8 core with the Crypto Extensions

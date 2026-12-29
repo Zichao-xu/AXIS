@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS macOS kernel data path (D012): device state. The protocol work is the shared kernel core
 // (platform/kernel/kcore.c); this kext is its I/O: an ifnet, a UDP socket, a kernel control
 // socket for the service, lane workers that seal and send, and a receiver that opens and delivers.

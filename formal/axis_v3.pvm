@@ -1,3 +1,5 @@
+(* SPDX-FileCopyrightText: 2026 NERV Systems Lab *)
+(* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 *)
 (* AXIS v3. Public identifiers, secret AB pair key and compromised C.
    Abstract HMAC, KDF and AEAD. FS releases the pair key after sessions.
    KEM_BROKEN releases both KEM secrets and the KEM-provisioned pair key. *)

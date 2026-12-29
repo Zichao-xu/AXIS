@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Run on an idle Mac with the test kext loaded. No DNS or default route changes.
 set -eu
 [ "$(id -u)" = 0 ] && [ "$(uname)" = Darwin ]

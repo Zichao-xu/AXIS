@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # loss: BIN SIZE PATHS [AFLAGS]; 5 % loss each way on path 1, 2000 pings every 10 ms
 cd /tmp/axis-lab; BIN=$1; SZ=$2; P=$3; shift 3
 sh lab.sh heal 1; sh lab.sh heal 2

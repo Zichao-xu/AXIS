@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // An IPv4 loopback forwarder remaps only the externally visible source.
 // All sockets are test-owned. Replay identical wire bytes to independent
 // userspace and host-compiled kcore receive contexts.

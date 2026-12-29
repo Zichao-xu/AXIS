@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // axis: AXIS tunnel (spec docs/spec/axis-e047.md) over the device layer: one identity, peers
 // with allowed IPs, handshakes on demand, rekeys, cookies, keepalives.
 // One data path on every platform (PRINCIPLES 9): lane l = TUN queue l -> source thread ->

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // A real E047 handshake, host-compiled kernel receive path and service event handler.
 #include <arpa/inet.h>
 #include <stdio.h>

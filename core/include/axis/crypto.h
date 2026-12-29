@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS handshake primitives (D003): ML-KEM-768, SHA3-256 / HMAC / HKDF, randomness.
 #pragma once
 #include <stddef.h>

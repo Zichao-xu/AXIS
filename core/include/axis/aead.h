@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS AEAD: AES-256-GCM (D001), direct-call, per-key precomputation.
 //
 // An axis_aead holds one key's precomputed state. It is NOT safe to use one object from

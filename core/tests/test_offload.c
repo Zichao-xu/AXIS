@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Offload round trip: TSO packet -> split -> (interleave two flows) -> GRO -> split again
 // must reproduce the first split byte for byte; every segment's checksums are checked with
 // an independent RFC 1071 implementation.

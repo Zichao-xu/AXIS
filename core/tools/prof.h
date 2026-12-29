@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // Per-stage lap timer for the data path (E015, H-DP-09). Compiled in only with -DAXIS_PROF:
 // each source thread reads the clock once per stage per batch and charges the interval to
 // that stage; at exit it prints ns per packet by stage. Needs -c 0, so that seal/open run on

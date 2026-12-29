@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Driver-free named pipe test. Run elevated, with the matching axis.exe as argv[1].
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>

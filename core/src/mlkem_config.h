@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // mlkem-native build configuration for AXIS (D003): ML-KEM-768 only, AXIS randomness,
 // native AArch64 / x86-64 backends where the compiler targets them.
 #ifndef AXIS_MLKEM_CONFIG_H

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E046. Self-generated device events only. No sockets or transcript output.
 #include "src/device.c"
 #define main existing_device_tests

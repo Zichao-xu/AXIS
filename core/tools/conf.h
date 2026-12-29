@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // axis configuration file: wg-quick's format with AXIS additions (several Endpoints = paths,
 // Lanes, Workers, Duplicate, DataPath; keys in hex or base64). Shared by axis and the Windows
 // service (D011), so both read the same file the same way.

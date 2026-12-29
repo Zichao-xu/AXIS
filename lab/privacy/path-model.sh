@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E031. Isolate address authorization from origin freshness.
 set -eu
 cd "$(dirname "$0")/../.."

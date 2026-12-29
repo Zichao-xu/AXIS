@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E004: 同一内核、同一 veth 拓扑，只换 AEAD：ESP(AES-256-GCM) vs ESP(ChaCha20-Poly1305) vs 内核 WireGuard。
 # 用来回答"隧道换成 AES-GCM 能快多少"。一次性特权容器内运行。
 set -u

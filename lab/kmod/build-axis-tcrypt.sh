@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 set -e
 K=~/w/owb/build_dir/target-aarch64_cortex-a53_musl/linux-mediatek_filogic/linux-7.3.1
 TC=$(ls -d ~/w/owb/staging_dir/toolchain-aarch64_cortex-a53_gcc-*_musl | head -1)

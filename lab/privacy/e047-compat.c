@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E051. Build separately against each wire. Exchange only synthetic test bytes.
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // axis kernel mode (D011, D012): the device layer stays here (handshakes, rekeying, timers,
 // keepalives, the path set, reset tokens, UAPI); the kernel data path (platform/linux/kmod,
 // platform/macos/kext) seals and opens data. One thread: kernel events in, a 10 Hz tick that polls

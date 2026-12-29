@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // axis-ntctl: drives the AXIS Windows driver over its D011 IOCTLs (test tool, as axis-kctl on Linux).
 //   axis-ntctl port PORT
 //   axis-ntctl peer TXKEY RXKEY LOCAL_INDEX REMOTE_INDEX ENDPOINT_IP:PORT ALLOWED_IP/CIDR[,...]

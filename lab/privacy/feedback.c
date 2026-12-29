@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E028. Sender and receiver observe only their own authenticated events.
 #include "timed.h"
 static const uint64_t ms = S/1000;

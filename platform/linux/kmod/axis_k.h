@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only */
 // Shared state of the AXIS kernel data path (D009 phase 1).
 #pragma once
 #include <linux/netdevice.h>

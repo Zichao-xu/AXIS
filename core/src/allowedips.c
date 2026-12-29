@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Allowed IPs: longest-prefix match over a list kept sorted by prefix length (spec 8.6).
 #include <arpa/inet.h>
 #include <stdio.h>

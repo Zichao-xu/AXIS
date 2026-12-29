@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(OSSLK_ASM))
 #include <string.h>
 #include "osslk_gcm.h"

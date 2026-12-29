@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AXIS data path in the Windows driver (D010 step 2): IP packets from the stack are sealed with
 // the core's dataplane.c and sent over WSK; datagrams from WSK are opened and indicated up.
 // IPv4 and IPv6, inner and outer; sends and receives in batches (one extended-state section and one WSK /

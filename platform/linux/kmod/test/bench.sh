@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # bench.sh NS_A NS_B: latency, TCP and UDP through the tunnel from NS_A to NS_B (10.77.0.2).
 # Fixed CPUs so runs repeat: client on CPU 0, server on CPU 1, receive processing of both veths
 # spread by flow hash over CPUs 2-3 (RPSA / RPSB masks), as RSS would. TCP P4 is not pinned.

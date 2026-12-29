@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // E038, inserted into the disposable E037 fixture. One direction, static roster.
 // 4 ways and one set per peer are experimental cache sizing points.
 enum { WAYS38=4, M2OFF38=AXIS_HS1_MAC1+16 };

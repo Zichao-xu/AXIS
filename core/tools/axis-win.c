@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // axis for Windows: the AXIS service over the kernel data path (D011). The device layer
 // (handshakes, rekeys, timers, paths, RESET) runs here, as in axis's kernel mode on Linux
 // (kmode_core.h, shared); the driver (platform/windows/kmod) seals and opens data. The adapter

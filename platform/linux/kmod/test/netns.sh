@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # Two network namespaces joined by a veth pair, an AXIS kernel device in each (D009 phase 1),
 # after WireGuard's tools/testing/selftests/wireguard/netns.sh. Run as root from the kmod
 # directory after make. Leaves the namespaces up for measurements; "netns.sh down" removes them.

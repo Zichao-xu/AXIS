@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AXIS device: peers, index table, symmetric handshakes, cookies. Spec: D004.
 #include <stdatomic.h>
 #include <stddef.h>

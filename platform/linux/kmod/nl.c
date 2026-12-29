@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only
 // Control interface of the AXIS Linux kernel data path over generic netlink (D011). Root only.
 #include <net/genetlink.h>
 #include <net/sock.h>

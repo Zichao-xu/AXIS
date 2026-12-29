@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 cd /opt/axis
 S() { sync; }
 echo "== env"; uname -r; nproc; grep -m1 'model name' /proc/cpuinfo; free -m | sed -n 2p

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # AXIS core (experimental, D001). Targets:
 #   make / make test  native: macOS (AArch64 or x86_64), Linux AArch64 or Linux x86_64. The AEAD calls
 #                     OpenSSL's assembly directly (arch/); OpenSSL itself is linked only by the

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Check the integrated implementation against the approved limits: the last entry of each column in the D014 ledger.
 set -eu
 cd "$(dirname "$0")/../.."

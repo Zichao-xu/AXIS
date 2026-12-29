@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // afalg_bench: AES-256-GCM through the Linux kernel crypto API (AF_ALG), choosing the
 // implementation by driver name, e.g. "safexcel-gcm-aes" (EIP-197 engine) vs
 // "gcm-aes-ce" (ARMv8 Crypto Extensions in kernel). Experimental (E008).

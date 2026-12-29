@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT OR GPL-2.0
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only */
 // The kernel core's platform functions on Linux (kcore.h): writers run under RTNL (nl.c takes it),
 // readers under RCU (xmit, the lane workers, the UDP receive hook), so a replaced keypair is freed
 // after a grace period.

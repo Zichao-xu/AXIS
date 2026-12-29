@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # AXIS kernel data path (D009 phase 1). The core sources are copied in by the Makefile.
 obj-m := axis.o
 axis-y := main.o nl.o kcore.o dataplane.o

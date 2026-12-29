@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 """Keep the agent-facing documents current: run from the repository root."""
 from hashlib import sha256
 from pathlib import Path
@@ -10,21 +12,33 @@ errors = []
 files = subprocess.run(["git", "ls-files", "*.md"], capture_output=True, text=True, check=True).stdout.split()
 files = [f for f in files if not f.startswith("third_party/") and os.path.exists(f)]
 
-# D021. Keep the complete upstream license texts and the pre-transition notice.
+# D022. Check the official texts, historical grants and module boundaries.
 for name, digest in {
-    "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
     "LICENSE-MIT": "3155a6e4a0ed3a71b40362e4691afae5d01675d69de4ff9d9bd9cafe81cbd756",
     "LICENSE-GPL-2.0": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "LICENSES/AGPL-3.0-only.txt": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "LICENSES/GPL-2.0-only.txt": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+    "LICENSES/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
 }.items():
     if sha256(Path(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != digest:
         errors.append(f"{name}: license text changed")
-for name in ("README.md", "LICENSING.md", "packages/axiscore/README.md", "AGENTS.md", "docs/HANDOFF.md"):
-    if "AGPL-3.0-only" not in Path(name).read_text(encoding="utf-8"):
+dual = "GPL-2.0-only OR Apache-2.0"
+for name in ("LICENSE", "README.md", "LICENSING.md", "packages/axiscore/README.md", "AGENTS.md", "docs/HANDOFF.md"):
+    if dual not in Path(name).read_text(encoding="utf-8"):
         errors.append(f"{name}: missing the current license identifier")
-for folder in ("platform/macos/kext", "platform/windows/kmod"):
-    for path in Path(folder).iterdir():
-        if path.suffix in (".c", ".h", ".inf") and "SPDX-License-Identifier: AGPL-3.0-only" not in path.read_text().splitlines()[0]:
-            errors.append(f"{path}: check the current AXIS license header")
+for name in subprocess.check_output(["git", "ls-files", "platform", "core", "lab/kmod"], text=True).splitlines():
+    p = Path(name)
+    if name.startswith("core/arch/") or (p.suffix not in (".c", ".h", ".S", ".sh", ".ps1", ".inf", ".init", ".py") and p.name not in ("Kbuild", "Makefile")):
+        continue
+    private = name.startswith("lab/kmod/") or (name.startswith("platform/linux/kmod/") and
+              not name.startswith("platform/linux/kmod/kctl/") and p.name != "axis_uapi.h")
+    expected = "GPL-2.0-only" if private else dual
+    lines = p.read_text().splitlines()
+    header = lines[int(lines[0].startswith("#!")):][:2]
+    if len(header) < 2 or not header[0].rstrip(" */").endswith("2026 NERV Systems Lab") or not header[1].rstrip(" */").endswith("SPDX-License-" + "Identifier: " + expected):
+        errors.append(f"{name}: incorrect copyright or license for this layer")
+    if p.name in ("main.c", "cbench.c") and private and 'MODULE_LICENSE("GPL");' not in lines:
+        errors.append(f"{name}: unexpected Linux module declaration")
 
 # Relative links must resolve.
 link = re.compile(r"\]\(([^)\s]+)\)")

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 """No silent way out of the kernel path (D016).
 
 conf.h's leave_kernel is the only code that turns an automatic choice into

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Offline only. Reuse the device simulation, including both real crypto endpoints.
 #include "axis/device.h"
 static int silent;

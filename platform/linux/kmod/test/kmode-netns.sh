@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only
 # D011 acceptance in two network namespaces: axis on the kernel data path (kma) against
 # axis in userspace (kmb; MODE_B=kernel puts kmb on the kernel path too). Real handshakes:
 # signed profile pairs, no session keys given. Run as root from the kmod directory after make

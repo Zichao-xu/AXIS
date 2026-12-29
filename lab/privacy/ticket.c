@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E030. One implicit grant per session versus one per packet. Lab only.
 #include "timed.h"
 enum { BODY=AXIS_OVERHEAD+4, TAG=16 };

@@ -78,6 +78,7 @@ E046 to E053 say "hold", "isolated" or "keep out of production". That was true w
 | [E056](E056-live-peers.md) Live peers | Adopted in [D020](../decisions/D020-core-and-product.md) | Lab, devices |
 | [E057](E057-kernel-ipv6.md) IPv6 in the kernel | Adopted ([D016](../decisions/D016-no-silent-userspace.md)). macOS and OpenWrt not covered | Lab, devices |
 | [E058](E058-license-packaging.md) License checks and SDK notices | [D021](../decisions/D021-licensing.md) | Bench |
+| [E059](E059-license-layout.md) File licenses | [D022](../decisions/D022-license-scope.md) | Bench |
 | [Event queue overrun](event-overrun.md) | Fix adopted | Lab |
 | [macOS receive lengths](macos-rx-sizes.md) | Fix adopted | Devices |
 | [Peer storage alignment](peer-alignment.md) | Fix adopted | Lab |

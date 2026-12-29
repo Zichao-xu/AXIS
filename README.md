@@ -84,6 +84,12 @@ The [wolfGuard source note](docs/kb/reference-implementations.md#wolfguard) reco
 
 ## License
 
-AXIS uses [GNU AGPL version 3 only](LICENSE) (`AGPL-3.0-only`) for its own software in this edition. Commercial use and sale are allowed. If you modify the program and your version supports remote network interaction, prominently offer all remote users its Corresponding Source at no charge under section 13.
+AXIS-owned engine, shared interfaces, macOS and Windows adapters, and SDK
+files use `GPL-2.0-only OR Apache-2.0`. Linux-specific module code and its
+dedicated build and test files use `GPL-2.0-only`. See the [file map and
+commercial terms](LICENSING.md) and [full license texts](LICENSES/).
 
-See [licensing and exceptions](LICENSING.md) for the [historical MIT grant](LICENSE-MIT), the historical Linux kernel GPLv2 option and third-party terms. The current Linux binary module remains unsuitable for distribution under the [existing licensing restriction](platform/linux/kmod/README.md).
+Apache 2.0 permits commercial use under its terms. Contact the maintainers
+for a separate commercial license. Prior grants and third-party licenses
+remain in force. The [current Linux binary module](platform/linux/kmod/README.md)
+cannot be distributed with its present assembly.

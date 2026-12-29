@@ -6,11 +6,10 @@ Use matching protocol and driver interface versions on both ends.
 
 ## License
 
-This edition of the AXIS SDK uses AGPL-3.0-only for AXIS-owned code.
-Read LICENSE and LICENSING.md before redistribution. Keep LICENSE-MIT for
-the earlier contributions and the upstream notices in licenses/. Supply
-matching Corresponding Source when conveying covered binaries. For a
-modified network program, follow section 13 for remote users.
+Choose GPL-2.0-only OR Apache-2.0 for AXIS-owned SDK code. See LICENSE
+and LICENSING.md. Preserve the license texts in LICENSES/, earlier grants
+and the applicable third-party notices in notices/. Apache 2.0 permits
+commercial use under its terms. Contact the maintainers for other terms.
 
 ## Start a tunnel
 

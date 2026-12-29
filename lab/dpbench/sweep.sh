@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # usage: sweep.sh <dpbench binary> <max threads list>
 B=${1:-./dpbench}; TH=${2:-"1 2 4 8"}; D=${D:-1}
 echo "mode,alg,size,batch,threads,secs,Mpps,Gbps,ns_per_pkt_thread,fails"

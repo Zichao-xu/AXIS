@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E040. Offline only. Synthetic IPv4 envelopes around real device messages.
 #define main device_test_main
 #include "tests/test_device.c"

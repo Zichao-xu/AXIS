@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // pipe.h: threading primitives for the AXIS data-plane pipeline (E012, D007). Portable C11 +
 // pthreads: the same pipeline on every platform (PRINCIPLES 9).
 //

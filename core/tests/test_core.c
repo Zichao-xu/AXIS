@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AXIS core tests. Build with -DAXIS_TEST_OPENSSL to also cross-check the AEAD against
 // OpenSSL EVP over many lengths (and to regenerate the known-answer vectors).
 #include <pthread.h>

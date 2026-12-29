@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Installs the test-signed AXIS driver package next to this script and creates one root-enumerated
 # "Axis" adapter (what devcon install does). Experimental: test-signing mode only (D010).
 # Run as administrator: powershell -ExecutionPolicy Bypass -File install.ps1

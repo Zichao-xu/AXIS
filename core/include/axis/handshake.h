@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // AXIS handshake (D005, primitives per D003): KEM first, three messages, stateless responder.
 //   msg1 I->R  hello: ephemeral ML-KEM-768 key plus hint                         1232 bytes
 //   msg2 R->I  resp:  ML-KEM ciphertext and biscuit                            1196 bytes

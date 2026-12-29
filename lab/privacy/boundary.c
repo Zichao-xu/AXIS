@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E032. Two executions fork after the last common observation. No sockets.
 #define PATH_CONTROLS
 #include "path-proof.c"

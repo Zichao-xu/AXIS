@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AXIS E047 test vectors (docs/spec/axis-e047.md). Every random value comes from a
 // deterministic generator and is printed with its role, so a second implementation can feed
 // the same values and compare every message byte for byte.

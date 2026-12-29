@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 name: x86-tiers
 
 # AEAD correctness on every x86-64 tier the runner supports: each tier is checked against

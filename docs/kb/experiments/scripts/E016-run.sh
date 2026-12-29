@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E016 on one Linux 6.2+ host: two privileged containers a (inner sender) and b (inner receiver) on one bridge.
 # Copy main/uso (+ -prof builds) axis-tun and E016-udpb.c (static x86) to /tmp/axis-lab as udpb. GSO=1: sender uses UDP GSO.
 # BINB: receiver binary if it differs (checksum cross-check).

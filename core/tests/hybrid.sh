@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # Disposable Linux VM. Pass the executable and the module built for this VM.
 set -euo pipefail
 X=$(realpath "$1")

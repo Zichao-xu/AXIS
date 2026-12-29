@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // NDIS miniport of the AXIS adapter (D010): registration, attributes, OIDs, send / return.
 // After wireguard-nt driver/device.c: NdisMediumIP, IF_TYPE_PROP_VIRTUAL, internal interface.
 #include <ndis.h>

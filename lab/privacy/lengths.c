@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // E040. Offline corpus statistics only. No payload inspection or endpoint output.
 #include <pcap/pcap.h>
 #include <stdlib.h>

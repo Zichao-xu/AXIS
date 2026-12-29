@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 /* IOCTL interface of the AXIS Windows driver (D010 step 2), shared with tool/axis-ntctl.c.
  * Control device \\.\AxisCtl, administrators only. Step 2 addresses the first adapter. */
 #pragma once

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 #pragma once
 // Direct calls into OpenSSL's AArch64 GCM assembly kernels (macOS only: they are present in
 // Homebrew's static libcrypto.a; the router's libcrypto.so does not export them). E009.

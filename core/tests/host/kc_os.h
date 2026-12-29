@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // Single-threaded adapter for native kcore tests. No driver or kernel privileges.
 #include <stdlib.h>
 typedef int kc_wtok;

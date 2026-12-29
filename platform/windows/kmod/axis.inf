@@ -1,4 +1,5 @@
-; SPDX-License-Identifier: AGPL-3.0-only
+; SPDX-FileCopyrightText: 2026 NERV Systems Lab
+; SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 ; AXIS virtual adapter (D010). Layout after wireguard-nt's wireguard.inf.
 
 [Version]

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // The core's AES-256-GCM (core/src/aead_x86_64.c and its Win64 assembly) in the driver (D010
 // step 3): CPU tier chosen once at load and the core's known-answer test before the driver accepts
 // any adapter. Keypairs are the kernel core's (platform/kernel/kcore.c).

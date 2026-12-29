@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 // The kernel core's platform functions on macOS (kcore.h): readers hold the device's table lock
 // shared, writers exclusive, so a keypair replaced under the exclusive lock is freed at once.
 #pragma once

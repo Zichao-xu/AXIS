@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // AES-256-GCM on x86-64: our per-packet driver around vendored assembly (arch/x86_64,
 // Apache-2.0). Four tiers for bulk data, chosen once from CPUID and the OS-enabled register state:
 //   4  VAES + VPCLMULQDQ, AVX-512 (Ice Lake, Zen 4 and later)     BoringSSL aes-gcm-avx512

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 cd /root/axis-mc/core && make -s linux-x86 >/dev/null 2>&1 && make -s linux-x86 OUT=build64 CFLAGS="-O2 -DAXIS_REPLAY_BITS=65536" >/dev/null 2>&1 && make -s linux-x86 OUT=buildrj2 CFLAGS="-O2 -DAXIS_REPLAY_BITS=65536 -DRJ=2" >/dev/null 2>&1 || { echo build failed; exit 1; }
 ip netns del axa 2>/dev/null; ip netns del axb 2>/dev/null
 ip netns add axa; ip netns add axb

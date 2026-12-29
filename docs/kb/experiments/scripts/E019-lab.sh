@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # D008 testbed on one host: containers pa (A) and pb (B), two bridges (paths 1 and 2).
 # usage: lab.sh up | start BIN [AFLAGS] | cut N | heal N | loss N PCT | ping COUNT INTERVAL | down
 W=/tmp/axis-lab

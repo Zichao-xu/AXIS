@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # usage: wslrun.sh script.sh [files...]  -> runs script as root in WSL, files unpacked in /root/axis-mc
 S=$1; shift
 { echo 'mkdir -p /root/axis-mc && cd /root/axis-mc && base64 -d <<"B64" | tar xzf -'

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // ilv_gcm: AES-256-GCM for AArch64 (ARMv8 Crypto Extensions), direct-call, interleaved.
 // Experimental (E009). Design goals, from E007:
 //   - no per-packet dispatch: key schedule and H^1..H^8 precomputed once per key

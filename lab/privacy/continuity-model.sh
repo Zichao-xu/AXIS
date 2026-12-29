@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 NERV Systems Lab
+# SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 # E046/E047. Test passive disclosures and the E037 proof with an opaque number.
 set -eu
 cd "$(dirname "$0")/../.."

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
+/* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 /* Kernel-mode stdint for the core headers (D010): the WDK's kernel CRT has none, and the
  * user-mode one conflicts with the kernel headers. MSVC C17 in kernel mode also lacks _Alignas and _Static_assert. */
 #pragma once

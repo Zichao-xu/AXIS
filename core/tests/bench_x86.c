@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Single-thread AEAD seal throughput through the public axis_aead API, for the x86-64
 // direct-call tiers vs OpenSSL EVP (build with -DAXIS_AEAD_EVP). One packet per call,
 // 16-byte AD, as the data path uses it. Prints: impl size ns/packet Gb/s.

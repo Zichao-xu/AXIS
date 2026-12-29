@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 NERV Systems Lab
+// SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
 // Independent EVP computation on generated test pairs only. No secret output.
 #include "axis/device.h"
 #include <openssl/evp.h>
