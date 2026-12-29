@@ -33,7 +33,7 @@ make test    # Run the core checks
 
 Embed the [device API](core/include/axis/device.h) or start `axis -f -` and use the [controller interface](platform/README.md#interface-to-a-host-application).
 A trusted controller provisions each pair and supplies its secret. The engine checks peers and owns the session across paths.
-Use [Xtrim](https://github.com/Zichao-xu/Xtrim) for signed profiles, pairing commands and services.
+For signed profiles, pairing and services use [Xtrim](https://github.com/Zichao-xu/Xtrim) with its own pinned engine. This source revision cannot replace that pin directly.
 
 ## What it does
 
@@ -51,7 +51,7 @@ AXIS moves traffic in the kernel where a driver is available and otherwise in us
 | macOS, Apple silicon | [Kernel extension](platform/macos/kext/README.md), requires reduced system security | Userspace |
 | macOS, Intel | None | Userspace |
 
-See [device test results](docs/HANDOFF.md#accepted-on-real-devices) for what has been tried on real hardware.
+See [device test results](docs/HANDOFF.md#earlier-device-acceptance) for what has been tried on real hardware.
 
 ## Learn more
 

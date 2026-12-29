@@ -11,7 +11,7 @@ Each record is kept as written, so older ones describe the system of their day. 
 | What AXIS publishes (source only) | [D020](D020-core-and-product.md) | — |
 | What must hold | [Principles](../../PRINCIPLES.md) | — |
 | Size limits | [D014](D014-size-budget.md), last entry per column | [E052](../experiments/E052-e047-acceptance.md) |
-| What has run on real devices | [Handoff](../../HANDOFF.md#accepted-on-real-devices) | [Experiments](../experiments/README.md) |
+| What has run on real devices | [Handoff](../../HANDOFF.md#earlier-device-acceptance) | [Experiments](../experiments/README.md) |
 
 ## All decisions
 

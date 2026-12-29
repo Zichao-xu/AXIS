@@ -4,7 +4,7 @@ Records are evidence, not rules. Each keeps the conclusion of its day, including
 
 **Outcome.** *Adopted*: a decision or the code took it up. *Not adopted*: tested and left out. *Measurement*: informs, changes nothing by itself.
 
-**Where.** *Bench*: a program on one machine, no tunnel. *Lab*: virtual machines, containers, namespaces or loopback. *Devices*: separate physical machines. A device run is not acceptance; that is recorded only in the [handoff](../../HANDOFF.md#accepted-on-real-devices).
+**Where.** *Bench*: a program on one machine, no tunnel. *Lab*: virtual machines, containers, namespaces or loopback. *Devices*: separate physical machines. A device run is not acceptance; that is recorded only in the [handoff](../../HANDOFF.md#earlier-device-acceptance).
 
 ## Foundations
 

@@ -8,7 +8,7 @@ Build the engine and driver from the same commit (see below). Keep `wintun.dll`
 beside `axis.exe` for userspace fallback. For the packaged client, use
 [Xtrim](https://github.com/Zichao-xu/Xtrim).
 
-Xtrim packages the matching driver, installer and tunnel service. The reference engine
+The host product supplies the matching driver, installer and tunnel service. The reference engine
 uses `axis -f -` under a controller. Windows hardware validation at full capacity is pending.
 
 Build: the driver with the WDK (`axis.vcxproj`, see `.github/workflows/windows-driver.yml`),

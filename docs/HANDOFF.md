@@ -14,7 +14,9 @@ Updated 2026-12-29 · AXIS distributes source under [GPL-2.0-only OR Apache-2.0 
 - **Loss repair:** outside the core. Xtrim carries it as a patch, off by default ([D020](kb/decisions/D020-core-and-product.md)). It ran on the macOS and OpenWrt kernel drivers with simulated loss; natural loss, phones and the Windows kernel driver are open. Verify the matching Xtrim pin, patch and drivers together before rollout.
 - **Size (principle 11):** within the [D014](kb/decisions/D014-size-budget.md) limits, checked by `make test`.
 
-## Accepted on real devices
+**Integration pending.** Existing products stay on their pinned commits. This revision removes the signed profile CLI and installation assets. Do not switch a consumer without its own profile loader and packaging checks.
+
+## Earlier device acceptance
 
 | Path | Result | Not yet |
 |---|---|---|

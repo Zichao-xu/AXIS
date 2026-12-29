@@ -9,7 +9,7 @@ IPv4 and IPv6, inside and outside. IPv6 is not accepted on hardware yet.
 
 ## Deployment
 
-Xtrim packages the experimental driver with its installation and removal scripts.
+Installation and removal belong to the host product. Use a matching driver and engine.
 Loading it requires reduced system security. The interface lasts until the engine disconnects.
 
 ## Build
