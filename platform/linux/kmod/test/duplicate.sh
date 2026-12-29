@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Spec 7.6 on the kernel data path: node 1 lists 10.77.9.9 for both peers, node 3 last, so node 3
 # owns it. Node 1 must stay on the kernel path, send 10.77.9.9 to node 3 only, and accept that
-# source from node 3 only. Disposable Linux VM, as root: duplicate.sh AXIS AXIS.KO [MODE]
+# source from node 3 only. Disposable Linux VM, as root: duplicate.sh FIXTURE AXIS.KO [MODE]
 # MODE is node 1's data path (default auto); MODE=kernel shows what an older build does.
 set -euo pipefail
 X=$(realpath "$1") KO=$(realpath "$2") MODE=${3:-auto}
@@ -20,23 +20,22 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p /run/axis
+"$X" generate "$d"
 for i in 1 2 3; do
     ip netns add dp$i
     ip -n dp$i link set lo up
     mkdir "$d/$i"
-    "$X" init "$d/$i/axis0.conf" >/dev/null
+    cp "$d/node$i" "$d/$i/axis0.conf"
 done
 net=(x 192.0.2 198.51.100)
 peer() { # profile, peer node, its endpoint, its prefixes
-    mapfile -t k < <("$X" pq-import "$d/$1/axis0.conf" "$d/$2/axis0.conf.pub" "$d/link$(( $1 * $2 ))")
-    printf '[Peer]\nPublicKey = %s\nPQPeer = %s%s\nEndpoint = %s:51000\nAllowedIPs = %s\n' "${k[0]}" "${k[1]}" "${k[2]}" "$3" "$4" >>"$d/$1/axis0.conf"
+    printf '[Peer]\n%s\nEndpoint = %s:51000\nAllowedIPs = %s\n' "$(cat "$d/peer$1$2")" "$3" "$4" >>"$d/$1/axis0.conf"
 }
 printf 'Address = 10.77.0.1/32\nListenPort = 51000\n' >>"$d/1/axis0.conf"
 for j in 2 3; do
     ip link add a$j netns dp1 type veth peer b$j netns dp$j
     ip -n dp1 addr add ${net[j-1]}.1/24 dev a$j && ip -n dp1 link set a$j up
     ip -n dp$j addr add ${net[j-1]}.$j/24 dev b$j && ip -n dp$j link set b$j up
-    "$X" pair "$d/1/axis0.conf" "$d/$j/axis0.conf.pub" "$d/link$j"
     printf 'Address = 10.77.0.%s/32, 10.77.9.9/32\nListenPort = 51000\n' $j >>"$d/$j/axis0.conf"
     peer $j 1 ${net[j-1]}.1 10.77.0.1/32
 done

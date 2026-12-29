@@ -5,7 +5,7 @@
 # resequencer must keep ordering after that, not pass every packet as late. The path reorders
 # within the 1 ms gap wait (netem jitter); one TCP flow runs across the 120 s rekey. Fails if
 # the receiving TCP sees much more reordering after the rekey than before it, or an engine ends.
-# Disposable Linux VM, as root, iperf3 installed: reseq.sh AXIS AXIS.KO [SECONDS] [JITTER_US]
+# Disposable Linux VM, as root, iperf3 installed: reseq.sh FIXTURE AXIS.KO [SECONDS] [JITTER_US]
 set -euo pipefail
 X=$(realpath "$1") KO=$(realpath "$2") T=${3:-200} J=${4:-200}
 [[ ! -d /sys/module/axis && -z $(ip netns list) ]]
@@ -21,20 +21,19 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p /run/axis
+"$X" generate "$d"
 for i in 1 2; do
     ip netns add rs$i
     ip -n rs$i link set lo up
-    "$X" init "$d/rs$i.conf" >/dev/null
+    cp "$d/node$i" "$d/rs$i.conf"
 done
 ip link add v1 netns rs1 type veth peer v2 netns rs2
-"$X" pair "$d/rs1.conf" "$d/rs2.conf.pub" "$d/link"
 for i in 1 2; do
     j=$((3-i))
     ip -n rs$i addr add 192.0.2.$i/24 dev v$i
     ip -n rs$i link set v$i up
-    mapfile -t k < <("$X" pq-import "$d/rs$i.conf" "$d/rs$j.conf.pub" "$d/link")
-    printf 'Address = 10.77.0.%s/32\nListenPort = 51000\n[Peer]\nPublicKey = %s\nPQPeer = %s%s\nEndpoint = 192.0.2.%s:51000\nAllowedIPs = 10.77.0.%s/32\n' \
-        $i "${k[0]}" "${k[1]}" "${k[2]}" $j $j >>"$d/rs$i.conf"
+    printf 'Address = 10.77.0.%s/32\nListenPort = 51000\n[Peer]\n%s\nEndpoint = 192.0.2.%s:51000\nAllowedIPs = 10.77.0.%s/32\n' \
+        $i "$(cat "$d/peer$i$j")" $j $j >>"$d/rs$i.conf"
 done
 ip netns exec rs1 tc qdisc add dev v1 root netem delay 10ms "${J}us" limit 100000 # reorders the data
 ip netns exec rs2 tc qdisc add dev v2 root netem delay 10ms limit 100000

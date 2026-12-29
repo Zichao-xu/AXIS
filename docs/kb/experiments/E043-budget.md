@@ -28,7 +28,7 @@ cookie state and E038 marker are not independently available allowances.
 
 ## Comparison
 
-[Counter](../../../lab/privacy/budget.sh) · [output](data/E043-budget.txt).
+[Counter](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/budget.sh) · [output](data/E043-budget.txt).
 UDP payload totals end at the first authenticated empty DATA confirmation.
 Pressure adds one COOKIE and a second HELLO. Loss adds one repeated CONF.
 Exclude business data and network headers. The two E041 rows are checked

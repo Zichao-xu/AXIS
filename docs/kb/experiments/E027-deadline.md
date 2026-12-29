@@ -25,7 +25,7 @@ without a path record remains eligible. No timer or wire changes.
 
 ## Recovery experiment
 
-[Code](../../../lab/privacy/deadline.c) · [Results](data/E027-deadline.txt)
+[Code](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/deadline.c) · [Results](data/E027-deadline.txt)
 
 A sends every 10 ms. B loses session state while A's external mapping
 changes without notification. B remains reachable. No Mesh or saved

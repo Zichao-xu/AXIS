@@ -12,7 +12,7 @@ known peer. These are lab conclusions, not a wire decision.
 
 ## Alternatives
 
-[Source](../../../lab/privacy/private-lookup.c) · [E033 baseline](E033-admission.md)
+[Source](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/private-lookup.c) · [E033 baseline](E033-admission.md)
 
 A tests a full HMAC for every candidate. B uses an eight-byte stable
 lookup field and one full check. C and D reuse the same size budget
@@ -82,7 +82,7 @@ durable store.
 
 ## Privacy and availability
 
-[Checks](data/E034-lookup.txt) · [Symbolic runner](../../../lab/privacy/lookup-model.sh)
+[Checks](data/E034-lookup.txt) · [Symbolic runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/lookup-model.sh)
 · [Results](data/E034-model.txt)
 
 * 1024 fresh HELLOs per candidate had no repeated lookup values. This

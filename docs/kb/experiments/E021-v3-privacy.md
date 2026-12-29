@@ -37,7 +37,7 @@ make -C core -f ../lab/privacy/experiment.mk research
 ```
 
 All six native suites passed, including byte-for-byte vector comparison.
-The [lab](../../../lab/privacy/restart.c) reuses the C device simulator,
+The [lab](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/restart.c) reuses the C device simulator,
 FIFO and cryptography. It has no sockets. Twenty repeat runs passed all
 six admission and five recovery cases. Repeats vary keys, not the network.
 

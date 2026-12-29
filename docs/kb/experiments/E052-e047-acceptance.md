@@ -4,7 +4,7 @@
 
 ## Scope and accounting
 
-[Structure patch](../../../lab/privacy/e047-structure.patch) after E050.
+[Structure patch](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/e047-structure.patch) after E050.
 One two-span HMAC truncation routine now clears the full digest for
 inner tags, admission proofs, cookie checks and reset tokens. One error
 exit wipes partially initialized peers. Preserve named cryptographic
@@ -26,7 +26,7 @@ The subsequent budget decision below supersedes the initial size hold.
 ## Verification
 
 Run the E047 review and compatibility scripts from [E050](E050-e047-review.md)
-and [E051](../../../lab/privacy/e047-compat.sh). Both now include the
+and [E051](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/e047-compat.sh). Both now include the
 structure delta. The compatibility runner also applies the lab KIF patch
 to its private copy. Native and ASan/UBSan passed. Both fixture hashes
 matched and stock v3 vectors passed. See [results](data/E052-review.txt).

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # IPv6 on both data paths (issue 23): both families inside, over IPv4 and over IPv6 outside, full
 # MTU and bulk TCP; then a flow that crosses IPv4 -> IPv6 -> IPv4 outside in one session.
-# n1 is a member, n2 the exit, n3 a host behind the exit. Disposable Linux VM, as root: ipv6.sh AXIS AXIS.KO [pairs|moves]
+# n1 is a member, n2 the exit, n3 a host behind the exit. Disposable Linux VM, as root: ipv6.sh FIXTURE AXIS.KO [pairs|moves]
 set -euo pipefail
 X=$(realpath "$1") KO=$(realpath "$2") PART=${3:-all}
 [[ ! -d /sys/module/axis && -z $(ip netns list) ]]
@@ -25,6 +25,7 @@ echo "ipv6.sh starts" >/dev/kmsg
 n() { local i=$1; shift; ip netns exec "n$i" "$@"; }
 ok() { local what=$1; shift; if "$@" >"$d/out" 2>&1; then echo "ok   $what"; else echo "FAIL $what"; tail -5 "$d/out"; failed=1; fi; }
 mkdir -p /run/axis
+"$X" generate "$d"
 for i in 1 2 3; do
     ip netns add n$i
     n $i sysctl -qw net.ipv6.conf.all.accept_dad=0 net.ipv6.conf.default.accept_dad=0
@@ -36,7 +37,7 @@ for i in 1 2; do
     ip -n n$i addr add 192.0.2.$i/24 dev v$i
     ip -n n$i addr add 2001:db8::$i/64 dev v$i
     ip -n n$i link set v$i up
-    "$X" init "$d/n$i" >/dev/null
+    cp "$d/node$i" "$d/n$i"
 done
 for i in 2 3; do
     ip -n n$i addr add 198.51.100.$i/24 dev w$i
@@ -46,7 +47,6 @@ done
 n 2 sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 ip -n n3 route add 10.77.0.0/24 via 198.51.100.2
 ip -n n3 route add fd77::/64 via 2001:db8:3::2
-"$X" pair "$d/n1" "$d/n2.pub" "$d/link"
 modprobe udp_tunnel
 modprobe ip6_udp_tunnel
 insmod "$KO"
@@ -54,9 +54,8 @@ inner=([1]="10.77.0.1/32, fd77::1/128" [2]="0.0.0.0/0, ::/0")
 start() { # DATAPATH-1 DATAPATH-2 ENDPOINTS-1 ENDPOINTS-2: where 1 finds 2, and 2 finds 1
     local path=("" "$1" "$2") ep=("" "$3" "$4") i k a
     for i in 1 2; do
-        mapfile -t k < <("$X" pq-import "$d/n$i" "$d/n$((3-i)).pub" "$d/link")
-        { cat "$d/n$i"; printf 'Address = 10.77.0.%s/32, fd77::%s/128\nListenPort = 51000\n[Peer]\nPublicKey = %s\nPQPeer = %s%s\nEndpoint = %s\nAllowedIPs = %s\n' \
-            $i $i "${k[0]}" "${k[1]}" "${k[2]}" "${ep[i]}" "${inner[3-i]}"; } >"$d/axis$i.conf"
+        { cat "$d/n$i"; printf 'Address = 10.77.0.%s/32, fd77::%s/128\nListenPort = 51000\n[Peer]\n%s\nEndpoint = %s\nAllowedIPs = %s\n' \
+            $i $i "$(cat "$d/peer$i$((3-i))")" "${ep[i]}" "${inner[3-i]}"; } >"$d/axis$i.conf"
         ip netns exec n$i sh -c 'mount -t tmpfs tmpfs /run/axis && exec "$@"' sh "$X" -M "${path[i]}" -f "$d/axis$i.conf" >"$d/e$i.log" 2>&1 &
         pids+=($!)
     done

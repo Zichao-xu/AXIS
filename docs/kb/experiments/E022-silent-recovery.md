@@ -26,7 +26,7 @@ make -C core test
 make -C core -f ../lab/privacy/experiment.mk research silence
 ```
 
-The [fixture](../../../lab/privacy/silence.c) includes the production
+The [fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/silence.c) includes the production
 device source once to access its internal initiation function, without
 changing the library. Real v3 cryptography, simulated time and FIFO,
 no sockets. Columns are first forward/reverse delivery in ms followed

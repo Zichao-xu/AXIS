@@ -30,7 +30,7 @@ assumptions. It does not rule out a reachable restart address as in
 
 ## Isolated comparison
 
-[Fixture](../../../lab/privacy/feedback.c) · [Raw results](data/E028-feedback.txt)
+[Fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/feedback.c) · [Raw results](data/E028-feedback.txt)
 
 Real v3 messages on a simulated symmetric FIFO, 100 ms device ticks,
 10 ms application cadence, receive before send. A observes on sends.

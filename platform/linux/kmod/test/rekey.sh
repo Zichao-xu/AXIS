@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Issue 20: both peers on the kernel data path start together, so they rekey together every
 # REKEY_AFTER_TIME. A flow every 10 ms each way over 40 ms RTT must cross every rekey without loss.
-# Disposable Linux VM, as root: rekey.sh AXIS AXIS.KO [SECONDS]
+# Disposable Linux VM, as root: rekey.sh FIXTURE AXIS.KO [SECONDS]
 set -euo pipefail
 X=$(realpath "$1") KO=$(realpath "$2") T=${3:-400}
 [[ ! -d /sys/module/axis && -z $(ip netns list) ]]
@@ -19,21 +19,20 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p /run/axis
+"$X" generate "$d"
 for i in 1 2; do
     ip netns add rk$i
     ip -n rk$i link set lo up
-    "$X" init "$d/rk$i.conf" >/dev/null
+    cp "$d/node$i" "$d/rk$i.conf"
 done
 ip link add v1 netns rk1 type veth peer v2 netns rk2
-"$X" pair "$d/rk1.conf" "$d/rk2.conf.pub" "$d/link"
 for i in 1 2; do
     j=$((3-i))
     ip -n rk$i addr add 192.0.2.$i/24 dev v$i
     ip -n rk$i link set v$i up
     ip netns exec rk$i tc qdisc add dev v$i root netem delay 20ms
-    mapfile -t k < <("$X" pq-import "$d/rk$i.conf" "$d/rk$j.conf.pub" "$d/link")
-    printf 'Address = 10.77.0.%s/32\nListenPort = 51000\n[Peer]\nPublicKey = %s\nPQPeer = %s%s\nEndpoint = 192.0.2.%s:51000\nAllowedIPs = 10.77.0.%s/32\n' \
-        $i "${k[0]}" "${k[1]}" "${k[2]}" $j $j >>"$d/rk$i.conf"
+    printf 'Address = 10.77.0.%s/32\nListenPort = 51000\n[Peer]\n%s\nEndpoint = 192.0.2.%s:51000\nAllowedIPs = 10.77.0.%s/32\n' \
+        $i "$(cat "$d/peer$i$j")" $j $j >>"$d/rk$i.conf"
 done
 modprobe udp_tunnel
 modprobe ip6_udp_tunnel

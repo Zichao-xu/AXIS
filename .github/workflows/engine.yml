@@ -3,7 +3,7 @@
 name: engine
 on:
   push:
-    paths: ['core/**', 'platform/**', 'packages/axiscore/**', 'third_party/mlkem-native/**', 'third_party/mldsa-native/**', 'docs/spec/axis-e047-vectors.txt', '.github/workflows/engine.yml']
+    paths: ['core/**', 'platform/**', 'third_party/mlkem-native/**', 'third_party/mldsa-native/**', 'docs/spec/axis-e047-vectors.txt', '.github/workflows/engine.yml']
   workflow_dispatch:
 permissions:
   contents: read

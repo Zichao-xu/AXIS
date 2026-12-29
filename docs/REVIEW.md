@@ -51,7 +51,7 @@ AXIS：对标 WireGuard 的安全传输核心。在 UDP 上运行，使用后量
 - 新会话的第一个数据包要等 2 个 RTT（为了前向保密，§7.3）。
 - 允许地址表是线性扫描，只适合几十个对端。
 - 车道数在启动时确定，运行中不能调整；系统禁用 IPv6 时没有退回 IPv4 的兜底。
-- `lab/` 是实验台，不属于产品代码。
+- [Archived experiments](https://github.com/Zichao-xu/AXIS/tree/61cbaf6/lab) are outside the build.
 
 ## 反馈格式
 

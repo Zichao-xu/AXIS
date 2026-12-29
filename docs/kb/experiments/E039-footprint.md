@@ -8,9 +8,9 @@ variant adds 150. Both exceed principle 11. No evidence supports
 recovering 200–300 lines through local deduplication. No production
 edit, exception or protocol approval.
 
-[Runner](../../../lab/privacy/footprint.sh) · [scalar diff](../../../lab/privacy/footprint-scalar.patch)
-· [parallel increment](../../../lab/privacy/footprint-parallel.patch)
-· [test](../../../lab/privacy/footprint.c) · [results](data/E039-footprint.txt)
+[Runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/footprint.sh) · [scalar diff](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/footprint-scalar.patch)
+· [parallel increment](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/footprint-parallel.patch)
+· [test](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/footprint.c) · [results](data/E039-footprint.txt)
 
 ## Measured sizes
 

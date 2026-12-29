@@ -10,7 +10,6 @@
 // reuseport group steered by lane; macOS has one utun queue, so one lane.
 //
 //   axis show IFACE       # live state of a running tunnel (like `wg show`)
-//   axis -f CONF          # signed offline pairing, see pair.h
 //   axis -f -             # for a controller: the interface on standard input (conf.h), peers
 //                             # over the status socket (edit.h), the end when the input closes
 //     -L forces cookies. Use Lanes, Workers and PersistentKeepalive in the profile.
@@ -1018,31 +1017,25 @@ static void *rx_source(void *arg) {
 #include "kmode.h" // kernel data path (D011, D012)
 #endif
 
-int main(int argc, char **argv) {
+static int axis_engine(int argc, char **argv, int (*load_conf)(const char *, conf *)) {
     static tun_ctx c;
     static conf cf;
     const char *conff = NULL;
     char *routes[64];
     int nr = 0, np, kernel_mode = -1, no_driver = 0;
     int opt;
-#ifdef AXISCORE_VERSION
-    if (argc == 2 && !strcmp(argv[1], "--version")) { puts(AXISCORE_VERSION); return 0; }
-#endif
-    if (argc == 3 && !strcmp(argv[1], "check")) return check_profile(argv[2]);
-    int result = pq_dispatch(argc, argv);
-    if (result >= 0) return result;
     if (argc == 3 && !strcmp(argv[1], "show")) return show(argv[2]);
     while ((opt = getopt(argc, argv, "f:LM:")) != -1) {
         if (opt == 'M') { if ((kernel_mode = data_path(optarg)) < 0) return 2; }
         else if (opt == 'L') c.load.force = 1;
         else if (opt == 'f' && !conff) conff = optarg;
         else {
-            fprintf(stderr, "AXIS: use a paired profile with -f. Raw key flags are disabled.\n");
+            fprintf(stderr, "AXIS: invalid engine options.\n");
             return 2;
         }
     }
     if (!conff || optind != argc) {
-        fprintf(stderr, "usage: axis -f PROFILE [-M auto|kernel|userspace] [-L] | show IFACE | init FILE | pair PROFILE CARD OUTPUT\n");
+        fprintf(stderr, "usage: axis -f - [-M auto|kernel|userspace] [-L] | show IFACE\n");
         return 2;
     }
 restart:

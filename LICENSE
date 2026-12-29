@@ -6,7 +6,7 @@ SPDX header or REUSE.toml annotation. See LICENSING.md for the file map.
 
 Most AXIS software is offered under GPL-2.0-only OR Apache-2.0.
 You may choose either license for those files. Linux-specific kernel
-code, its dedicated build and test files and lab/kmod use GPL-2.0-only.
+code and its dedicated build and test files use GPL-2.0-only.
 
 Full terms
   LICENSES/GPL-2.0-only.txt

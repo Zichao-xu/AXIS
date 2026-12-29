@@ -36,7 +36,7 @@ and 1−p. They sum to one on this pair. This is not a field error rate.
 
 ## A · Starting recovery
 
-[Native witness](../../../lab/privacy/boundary.c) · [Results](data/E032-boundary.txt)
+[Native witness](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/boundary.c) · [Results](data/E032-boundary.txt)
 
 Fork from a common established session. At t=0 A sends through a single
 working outbound route. B receives at 5 ms in the healthy run. In the

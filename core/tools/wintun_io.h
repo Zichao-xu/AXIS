@@ -11,7 +11,7 @@ static void udp_emit(void *ctx, const axis_out *o) {
     if (o->len) udp_write(*(SOCKET *)ctx, &o->to, o->msg, o->len);
 }
 
-static int user_run(conf *cf, km *k, const char *name) {
+static int user_run(conf *cf, km *k, const char *name, void (*ready)(void)) {
     HMODULE dll = LoadLibraryExW(L"wintun.dll", NULL, LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!dll) { fprintf(stderr, "AXIS Core: missing Wintun runtime\n"); return 1; }
 #define LOAD(type, fn) WINTUN_##type##_FUNC *fn = (void *)GetProcAddress(dll, "Wintun" #fn); if (!fn) return 1
@@ -65,7 +65,7 @@ static int user_run(conf *cf, km *k, const char *name) {
     int serving = status_open(&pipe, name);
     if (!serving && cf->controlled) { net_down(); goto finish; } // no way to give it a peer
     HANDLE handles[] = {g_stop, event, GetReadWaitEvent(session), pipe.io.hEvent};
-    svc_state(SERVICE_RUNNING, 0);
+    if (ready) ready();
     fprintf(stderr, "AXIS Core: userspace via Wintun, udp :%d\n", port);
     for (int i = 0; i < k->npeers; i++) {
         axis_out out;

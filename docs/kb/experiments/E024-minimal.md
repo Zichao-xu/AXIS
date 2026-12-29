@@ -51,7 +51,7 @@ make -C core -f ../lab/privacy/experiment.mk minimal
 sh formal/run.sh /path/to/proverif
 ```
 
-[POSIX C fixture](../../../lab/privacy/minimal.c), macOS arm64. Real
+[POSIX C fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/minimal.c), macOS arm64. Real
 IPv4 loopback UDP, ephemeral ports, separate processes. The parent binds
 a fresh socket at B's old address and queues old DATA before fork. Each
 child runs a fresh executable. First exit uses _exit without device

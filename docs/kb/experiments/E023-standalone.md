@@ -17,7 +17,7 @@ make -C core test
 make -C core -f ../lab/privacy/experiment.mk research silence standalone
 ```
 
-[Source](../../../lab/privacy/standalone.c) · [Timed FIFO](../../../lab/privacy/timed.h) ·
+[Source](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/standalone.c) · [Timed FIFO](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/timed.h) ·
 [Full output](data/E023-standalone.txt). Columns are RTT in ms, case, v3,
 cache, watch, combined. Cells show first forward/reverse delivery in ms
 and the count of speculative A handshakes after the colon. Minus one means

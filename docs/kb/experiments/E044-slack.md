@@ -7,7 +7,7 @@ D008 as a measured reference. Its unknown-index response remains an
 open silence conflict. None of the tested policies resolves both missing
 feedback and strict first-arrival silence. No production change.
 
-[Runner](../../../lab/privacy/slack.sh) · [Fixture](../../../lab/privacy/slack.c)
+[Runner](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/slack.sh) · [Fixture](https://github.com/Zichao-xu/AXIS/blob/61cbaf66292da3f7acc90a3e9a7fa64b37b61241/lab/privacy/slack.c)
 · [Results](data/E044-slack.txt)
 
 Reuse [E028](E028-feedback.md), including a simultaneous restart and

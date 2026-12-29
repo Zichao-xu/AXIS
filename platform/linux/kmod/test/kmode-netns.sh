@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # D011 acceptance in two network namespaces: axis on the kernel data path (kma) against
 # axis in userspace (kmb; MODE_B=kernel puts kmb on the kernel path too). Real handshakes:
-# signed profile pairs, no session keys given. Run as root from the kmod directory after make
-# and `make -C ../../../core build/axis`. "kmode-netns.sh down" removes everything.
-X=${X:-../../../core/build/axis}
-pkill -f "axis .*-f /tmp/axis-km[.]" 2>/dev/null; sleep 0.5
+# fresh test pairs, no session keys given. Run as root from the kmod directory after make
+# and `make -C ../../../core build/fixture`. "kmode-netns.sh down" removes everything.
+X=${X:-../../../core/build/fixture}
+pkill -f "fixture .*-f /tmp/axis-km[.]" 2>/dev/null; sleep 0.5
 ip netns del kma 2>/dev/null; ip netns del kmb 2>/dev/null
 [ "$1" = down ] && exit 0
 set -e

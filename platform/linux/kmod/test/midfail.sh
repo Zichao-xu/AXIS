@@ -4,7 +4,7 @@
 # D016 mid-session: when the kernel path stops during a session, the engine says why. Node 1's kernel
 # interface is deleted under a live session. auto must print the cause, restart in userspace as
 # no-driver and carry traffic again; kernel must print the cause and exit non-zero.
-# Disposable Linux VM, as root: midfail.sh AXIS AXIS.KO [MODE]   (MODE = node 1's data path, default auto)
+# Disposable Linux VM, as root: midfail.sh FIXTURE AXIS.KO [MODE]   (MODE = node 1's data path, default auto)
 set -euo pipefail
 X=$(realpath "$1") KO=$(realpath "$2") MODE=${3:-auto}
 [[ ! -d /sys/module/axis && -z $(ip netns list) ]]
@@ -20,19 +20,18 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p /run/axis
+"$X" generate "$d"
 for i in 1 2; do
     ip netns add mf$i
     ip -n mf$i link set lo up
-    "$X" init "$d/axis$i.conf" >/dev/null
+    cp "$d/node$i" "$d/axis$i.conf"
 done
 ip link add va netns mf1 type veth peer vb netns mf2
 ip -n mf1 addr add 192.0.2.1/24 dev va && ip -n mf1 link set va up
 ip -n mf2 addr add 192.0.2.2/24 dev vb && ip -n mf2 link set vb up
-"$X" pair "$d/axis1.conf" "$d/axis2.conf.pub" "$d/link"
 peer() { # node, other node
-    mapfile -t k < <("$X" pq-import "$d/axis$1.conf" "$d/axis$2.conf.pub" "$d/link")
-    printf 'Address = 10.77.0.%s/32\nListenPort = 51000\n[Peer]\nPublicKey = %s\nPQPeer = %s%s\nEndpoint = 192.0.2.%s:51000\nAllowedIPs = 10.77.0.%s/32\n' \
-        "$1" "${k[0]}" "${k[1]}" "${k[2]}" "$2" "$2" >>"$d/axis$1.conf"
+    printf 'Address = 10.77.0.%s/32\nListenPort = 51000\n[Peer]\n%s\nEndpoint = 192.0.2.%s:51000\nAllowedIPs = 10.77.0.%s/32\n' \
+        "$1" "$(cat "$d/peer$1$2")" "$2" "$2" >>"$d/axis$1.conf"
 }
 peer 2 1
 peer 1 2

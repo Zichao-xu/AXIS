@@ -23,14 +23,14 @@ for name, digest in {
     if sha256(Path(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != digest:
         errors.append(f"{name}: license text changed")
 dual = "GPL-2.0-only OR Apache-2.0"
-for name in ("LICENSE", "README.md", "LICENSING.md", "packages/axiscore/README.md", "AGENTS.md", "docs/HANDOFF.md"):
+for name in ("LICENSE", "README.md", "LICENSING.md", "AGENTS.md", "docs/HANDOFF.md"):
     if dual not in Path(name).read_text(encoding="utf-8"):
         errors.append(f"{name}: missing the current license identifier")
-for name in subprocess.check_output(["git", "ls-files", "platform", "core", "lab/kmod"], text=True).splitlines():
+for name in subprocess.check_output(["git", "ls-files", "platform", "core"], text=True).splitlines():
     p = Path(name)
     if name.startswith("core/arch/") or (p.suffix not in (".c", ".h", ".S", ".sh", ".ps1", ".inf", ".init", ".py") and p.name not in ("Kbuild", "Makefile")):
         continue
-    private = name.startswith("lab/kmod/") or (name.startswith("platform/linux/kmod/") and
+    private = (name.startswith("platform/linux/kmod/") and
               not name.startswith("platform/linux/kmod/kctl/") and p.name != "axis_uapi.h")
     expected = "GPL-2.0-only" if private else dual
     lines = p.read_text().splitlines()

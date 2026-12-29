@@ -12,7 +12,7 @@
 #include <process.h>
 #include <stdint.h>
 static uint64_t now_ns(void) { return GetTickCount64() * 1000000ULL; }
-#include "axis/core.h"
+#include "axis/device.h"
 #include "../tools/conf.h"
 #include "../tools/kmode_core.h"
 #include "../tools/status.h"

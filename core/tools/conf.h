@@ -1,8 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 NERV Systems Lab */
 /* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
-// axis configuration file: wg-quick's format with AXIS additions (several Endpoints = paths,
-// Lanes, Workers, Duplicate, DataPath; keys in hex or base64). Shared by axis and the Windows
-// service (D011), so both read the same file the same way.
+// Engine parameters and controller input, shared by both data paths.
 #pragma once
 #include "axis/allowedips.h"
 #include "axis_kif.h"
@@ -12,11 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <stdint.h>
-#ifdef _WIN32
-#define AXIS_CONF_NOMODE 1 // no POSIX modes: the file's ACL is the administrator's to set
-#else
-#define AXIS_CONF_NOMODE 0
-#endif
+#include "axis/device.h"
 
 // HOST:PORT or [V6]:PORT -> sockaddr_in6 (IPv4 as a mapped address)
 static int resolve(const char *hostport, struct sockaddr_in6 *out, int flags) {
@@ -120,123 +114,62 @@ static char *trim(char *t) {
     return t;
 }
 
-static void append(char *dst, size_t cap, const char *v) {
+static inline void append(char *dst, size_t cap, const char *v) {
     size_t n = strlen(dst);
     snprintf(dst + n, cap - n, "%s%s", n ? "," : "", v);
 }
 
-#include "pair.h"
-typedef struct {
-    pq_pair pair;
-    uint8_t pin[32];
-    int present, pub;
-} pairing;
-static int finish_peer(peer_cfg *pc, const pq_identity *id, pairing *rec) {
-    if (!pc) return 0;
-    uint8_t pub[32], secret[32];
-    if (!rec->present || !rec->pub || pq_open(id, &rec->pair, rec->pin, pub, secret)) return -1;
-    int bad = memcmp(pub, pc->pub, 32);
-    if (pc->has_psk)
-        axis_kdf(pc->psk, NULL, NULL, secret, pc->psk, 32);
-    else
-        memcpy(pc->psk, secret, 32);
-    pc->has_psk = 1;
-    axis_wipe(secret, 32);
-    memset(rec, 0, sizeof *rec);
-    return bad;
-}
-
-// wg-quick's format. [Interface] PQIdentity, ListenPort, Address (comma lists, repeatable),
-// Table (off = add no routes); AXIS's own Lanes, Workers, Duplicate (off = no small-packet
-// copies). [Peer] PublicKey, PresharedKey, Endpoint (several = paths, D008), AllowedIPs,
-// PersistentKeepalive. DNS, MTU, Pre/Post hooks belong to whoever brings the interface up.
-// A controller sends "-" on standard input, up to an empty line: PrivateKey (the node key alone)
-// instead of PQIdentity, no peers, and optionally why it needs userspace (DataPath = userspace REASON).
-static int load_conf(const char *path, conf *cf) {
-    int input = !strcmp(path, "-");
-    FILE *f = input ? stdin : fopen(path, "r");
-    if (!f) { perror(path); return -1; }
-    struct stat st;
-    if (!fstat(fileno(f), &st) && (st.st_mode & 077) && !AXIS_CONF_NOMODE && !input) fprintf(stderr, "axis: warning: %s is readable by others and holds a private key\n", path);
-    char line[PQ_LINE];
-    pq_identity id={0}; pairing rec={0};
-    int sec = 0, ln = 0;
-    peer_cfg *p = NULL;
+static void conf_init(conf *cf) {
     memset(cf, 0, sizeof *cf);
     cf->kernel = PATH_AUTO;
-    cf->dup = 1, cf->workers = -1;
-    while (fgets(line, sizeof line, f)) {
-        ln++;
-        if (!strchr(line, '\n') && !feof(f)) goto bad;
-        if (strchr(line, '#')) *strchr(line, '#') = 0;
-        char *t = trim(line), *eq, *k, *v, *sv;
-        if (!*t && input) break;
-        if (!*t) continue;
-        if (!strcasecmp(t, "[Interface]")) {
-            if (sec) goto bad;
-            sec = 1;
-            continue;
-        }
-        if (!strcasecmp(t, "[Peer]")) {
-            if (!cf->has_priv || cf->controlled || cf->npeers == CONF_PEERS || finish_peer(p, &id, &rec)) goto bad;
-            p = &cf->peer[cf->npeers++], sec = 2;
-            continue;
-        }
-        if (!sec || !(eq = strchr(t, '='))) goto bad;
-        *eq = 0, k = trim(t), v = trim(eq + 1);
-        if (sec == 1 && !strcasecmp(k, "PQIdentity")) {
-            if (cf->has_priv || pq_decode(v, &id, sizeof id)) goto bad;
-            memcpy(cf->priv, id.node, 32);
-            cf->has_priv = 1;
-        } else if (sec == 1 && input && !strcasecmp(k, "PrivateKey")) {
-            if (cf->has_priv || parse_key(v, cf->priv)) goto bad;
-            cf->has_priv = cf->controlled = 1;
-        } else if (sec == 2 && !strcasecmp(k, "PQPeer")) {
-            if (rec.present || strlen(v) != 64 + 2 * sizeof rec.pair || parse_hex(v, rec.pin, 32) ||
-                pq_decode(v + 64, &rec.pair, sizeof rec.pair))
-                goto bad;
-            rec.present = 1;
-        } else if (sec == 1 && !strcasecmp(k, "ListenPort"))
-            cf->port = atoi(v);
-        else if (sec == 1 && !strcasecmp(k, "Address"))
-            for (char *a = strtok_r(v, ", ", &sv); a; a = strtok_r(NULL, ", ", &sv)) { if (cf->naddr < 8) snprintf(cf->addr[cf->naddr++], 64, "%s", a); }
-        else if (sec == 1 && !strcasecmp(k, "Table")) cf->table_off = !strcasecmp(v, "off");
-        else if (sec == 1 && !strcasecmp(k, "Lanes")) cf->lanes = atoi(v);
-        else if (sec == 1 && !strcasecmp(k, "Workers")) cf->workers = atoi(v);
-        else if (sec == 1 && !strcasecmp(k, "Duplicate")) cf->dup = strcasecmp(v, "off") != 0;
-        else if (sec == 1 && !strcasecmp(k, "DataPath")) {
-            if ((eq = strchr(v, ' '))) *eq++ = 0;
-            if ((cf->kernel = data_path(v)) < 0) goto bad;
-            while (eq && strcmp(eq, user_reason_name[cf->why])) if (cf->kernel != PATH_USER || ++cf->why == USER_NREASONS) goto bad;
-        }
-        else if (sec == 1 && (!strcasecmp(k, "DNS") || !strcasecmp(k, "MTU") || !strncasecmp(k, "Pre", 3) || !strncasecmp(k, "Post", 4) || !strcasecmp(k, "SaveConfig")))
-            fprintf(stderr, "axis: %s:%d: %s is left to whoever brings the interface up\n", path, ln, k);
-        else if (sec == 2 && !strcasecmp(k, "PublicKey")) { if (rec.pub++ || parse_key(v, p->pub)) goto bad; }
-        else if (sec == 2 && !strcasecmp(k, "PresharedKey")) { if (p->has_psk || parse_key(v, p->psk)) goto bad; p->has_psk = 1; }
-        else if (sec == 2 && !strcasecmp(k, "Endpoint")) append(p->eps, sizeof p->eps, v);
-        else if (sec == 2 && !strcasecmp(k, "AllowedIPs")) append(p->aips, sizeof p->aips, v);
-        else if (sec == 2 && !strcasecmp(k, "PersistentKeepalive")) p->keepalive = strcasecmp(v, "off") ? atoi(v) : 0;
-        else goto bad;
-    }
-    if (ferror(f) || finish_peer(p, &id, &rec)) goto bad;
-    axis_wipe(&id, sizeof id);
-    axis_wipe(line, sizeof line);
-    if (!input) fclose(f);
-    if (cf->has_priv && (cf->npeers || cf->controlled)) return 0;
-    fprintf(stderr, "%s: needs [Interface] PQIdentity and at least one [Peer]\n", path);
-    return -1;
-bad:
-    axis_wipe(&id, sizeof id);
-    axis_wipe(line, sizeof line);
-    axis_wipe(cf, sizeof *cf);
-    fprintf(stderr, "%s:%d: invalid configuration or PQ pairing. Use axis init and axis pair\n", path, ln);
-    if (!input) fclose(f);
-    return -1;
+    cf->dup = 1;
+    cf->workers = -1;
 }
 
-static int check_profile(const char *path) {
-    conf config;
-    int failed = load_conf(path, &config);
-    axis_wipe(&config, sizeof config);
-    return failed ? 2 : 0;
+static int interface_field(conf *cf, const char *k, char *v) {
+    char *eq, *sv;
+    if (!strcasecmp(k, "ListenPort"))
+        cf->port = atoi(v);
+    else if (!strcasecmp(k, "Address"))
+        for (char *a = strtok_r(v, ", ", &sv); a; a = strtok_r(NULL, ", ", &sv)) { if (cf->naddr < 8) snprintf(cf->addr[cf->naddr++], 64, "%s", a); }
+    else if (!strcasecmp(k, "Table")) cf->table_off = !strcasecmp(v, "off");
+    else if (!strcasecmp(k, "Lanes")) cf->lanes = atoi(v);
+    else if (!strcasecmp(k, "Workers")) cf->workers = atoi(v);
+    else if (!strcasecmp(k, "Duplicate")) cf->dup = strcasecmp(v, "off") != 0;
+    else if (!strcasecmp(k, "DataPath")) {
+        if ((eq = strchr(v, ' '))) *eq++ = 0;
+        if ((cf->kernel = data_path(v)) < 0) return -1;
+        while (eq && strcmp(eq, user_reason_name[cf->why])) if (cf->kernel != PATH_USER || ++cf->why == USER_NREASONS) return -1;
+    } else return -1;
+    return 0;
+}
+
+// Read only the interface. The controller supplies authenticated peers via set=1.
+static inline int controller_conf(const char *path, conf *cf) {
+    if (strcmp(path, "-")) { fputs("axis: use -f - with a controller\n", stderr); return -1; }
+    char line[BUFSIZ];
+    int section = 0;
+    conf_init(cf);
+    while (fgets(line, sizeof line, stdin)) {
+        if (!strchr(line, '\n')) break;
+        char *t = trim(line);
+        if (!*t) {
+            if (!cf->has_priv) break;
+            cf->controlled = 1;
+            axis_wipe(line, sizeof line);
+            return 0;
+        }
+        if (!section && !strcasecmp(t, "[Interface]")) { section = 1; continue; }
+        char *eq = strchr(t, '=');
+        if (!section || !eq) break;
+        *eq = 0;
+        char *k = trim(t), *v = trim(eq + 1);
+        if (!strcasecmp(k, "PrivateKey")) {
+            if (cf->has_priv || parse_key(v, cf->priv)) break;
+            cf->has_priv = 1;
+        } else if (interface_field(cf, k, v)) break;
+    }
+    axis_wipe(line, sizeof line);
+    axis_wipe(cf, sizeof *cf);
+    return -1;
 }
